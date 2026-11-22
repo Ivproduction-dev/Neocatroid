@@ -58,6 +58,7 @@ public class EditorListener extends ApplicationAdapter {
 
     private boolean isPcMode = false;
     private boolean readyDispatched = false;
+    private int engineResetRetries = 0;
 
     public EditorListener(EditorActivity activity) {
         this.activity = activity;
@@ -124,6 +125,16 @@ public class EditorListener extends ApplicationAdapter {
 
     public void resetEngine(FileHandle sceneToLoad, ThreeDManager.SceneSettings settings) {
         Gdx.app.postRunnable(() -> {
+            if (!ThreeDManager.isGraphicsContextUsable()) {
+                if (engineResetRetries < 30) {
+                    engineResetRetries++;
+                    resetEngine(sceneToLoad, settings);
+                } else {
+                    Gdx.app.error("EditorListener", "OpenGL context unusable, 3D engine reset abandoned");
+                }
+                return;
+            }
+            engineResetRetries = 0;
             if (threeDManager != null) {
                 threeDManager.dispose();
             }

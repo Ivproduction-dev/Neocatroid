@@ -107,9 +107,9 @@ object TransformerSuggestionEngine {
         val contextTokens = buildContextTokens(script, parentBrick)
 
         val existingTypes = if (parentBrick is CompositeBrick) {
-            parentBrick.nestedBricks.map { it.javaClass.simpleName }.toMutableSet()
+            parentBrick.nestedBricks.filterNotNull().map { it.javaClass.simpleName }.toMutableSet()
         } else {
-            script.brickList.map { it.javaClass.simpleName }.toMutableSet()
+            script.brickList.filterNotNull().map { it.javaClass.simpleName }.toMutableSet()
         }
 
         val inputArray = FloatArray(window) { i ->

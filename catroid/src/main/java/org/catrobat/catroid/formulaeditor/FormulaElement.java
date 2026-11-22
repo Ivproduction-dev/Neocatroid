@@ -1416,7 +1416,8 @@ public class FormulaElement implements Serializable {
             case BATTERY_PERCENT: {
                 try {
                     android.content.IntentFilter filter = new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED);
-                    android.content.Intent batteryStatus = CatroidApplication.getAppContext().registerReceiver(null, filter);
+                    android.content.Intent batteryStatus = CatroidApplication.getAppContext().registerReceiver(null, filter,
+                            android.content.Context.RECEIVER_NOT_EXPORTED);
                     if (batteryStatus == null) return 0.0;
                     int level = batteryStatus.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1);
                     int scale = batteryStatus.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, -1);
@@ -1426,7 +1427,8 @@ public class FormulaElement implements Serializable {
             case BATTERY_CHARGING: {
                 try {
                     android.content.IntentFilter filter = new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED);
-                    android.content.Intent batteryStatus = CatroidApplication.getAppContext().registerReceiver(null, filter);
+                    android.content.Intent batteryStatus = CatroidApplication.getAppContext().registerReceiver(null, filter,
+                            android.content.Context.RECEIVER_NOT_EXPORTED);
                     if (batteryStatus == null) return FALSE;
                     int status = batteryStatus.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1);
                     boolean charging = status == android.os.BatteryManager.BATTERY_STATUS_CHARGING
@@ -1437,7 +1439,8 @@ public class FormulaElement implements Serializable {
             case BATTERY_TEMP: {
                 try {
                     android.content.IntentFilter filter = new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED);
-                    android.content.Intent batteryStatus = CatroidApplication.getAppContext().registerReceiver(null, filter);
+                    android.content.Intent batteryStatus = CatroidApplication.getAppContext().registerReceiver(null, filter,
+                            android.content.Context.RECEIVER_NOT_EXPORTED);
                     if (batteryStatus == null) return 0.0;
                     int temp = batteryStatus.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 0);
                     return (double) (temp / 10.0);
@@ -1446,7 +1449,8 @@ public class FormulaElement implements Serializable {
             case BATTERY_VOLTAGE: {
                 try {
                     android.content.IntentFilter filter = new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED);
-                    android.content.Intent batteryStatus = CatroidApplication.getAppContext().registerReceiver(null, filter);
+                    android.content.Intent batteryStatus = CatroidApplication.getAppContext().registerReceiver(null, filter,
+                            android.content.Context.RECEIVER_NOT_EXPORTED);
                     if (batteryStatus == null) return 0.0;
                     int voltage = batteryStatus.getIntExtra(android.os.BatteryManager.EXTRA_VOLTAGE, 0);
                     return (double) (voltage / 1000.0);
@@ -1455,7 +1459,8 @@ public class FormulaElement implements Serializable {
             case BATTERY_STATE: {
                 try {
                     android.content.IntentFilter filter = new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED);
-                    android.content.Intent batteryStatus = CatroidApplication.getAppContext().registerReceiver(null, filter);
+                    android.content.Intent batteryStatus = CatroidApplication.getAppContext().registerReceiver(null, filter,
+                            android.content.Context.RECEIVER_NOT_EXPORTED);
                     if (batteryStatus == null) return "Unknown";
                     int status = batteryStatus.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1);
                     switch (status) {

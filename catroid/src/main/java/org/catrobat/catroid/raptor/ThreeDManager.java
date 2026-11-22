@@ -549,12 +549,34 @@ public class ThreeDManager implements Disposable {
         return initialized;
     }
 
+    public static int queryMaxTextureUnits() {
+        try {
+            java.nio.IntBuffer buffer = BufferUtils.newIntBuffer(1);
+            buffer.put(0, 0);
+            Gdx.gl.glGetIntegerv(com.badlogic.gdx.graphics.GL20.GL_MAX_TEXTURE_IMAGE_UNITS, buffer);
+            return buffer.get(0);
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    public static boolean isGraphicsContextUsable() {
+        return queryMaxTextureUnits() > 0;
+    }
+
     public void init() {
         init(new SceneSettings());
     }
 
     public void init(SceneSettings settings) {
         this.currentSettings = settings;
+
+        int maxTextureUnits = queryMaxTextureUnits();
+        if (maxTextureUnits <= 0) {
+            Gdx.app.error("ThreeDManager", "OpenGL context not usable (texture units=" + maxTextureUnits
+                    + "); 3D engine initialization skipped");
+            return;
+        }
 
         modelBuilder = new com.badlogic.gdx.graphics.g3d.utils.ModelBuilder();
         defaultShaderProvider = new DefaultShaderProvider();

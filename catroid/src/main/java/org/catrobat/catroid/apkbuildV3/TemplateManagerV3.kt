@@ -13,9 +13,9 @@ import java.util.concurrent.TimeUnit
 object TemplateManagerV3 {
     private const val TAG = "TemplateManagerV3"
     private const val TEMPLATE_RUNTIME_URL =
-        "https://raw.githubusercontent.com/Ivproduction-dev/Neocatroid-Template/main/template_runtime.apk"
+        "https://raw.githubusercontent.com/Ivproduction-dev/Neocatroid-Template/main/catroid-runtime-template.apk"
     private const val TEMPLATE_RUNTIME_MEDIA_URL =
-        "https://media.githubusercontent.com/media/Ivproduction-dev/Neocatroid-Template/main/template_runtime.apk"
+        "https://media.githubusercontent.com/media/Ivproduction-dev/Neocatroid-Template/main/catroid-runtime-template.apk"
     private const val LFS_POINTER_PREFIX = "version https://git-lfs.github.com/spec/v1"
     private const val CACHE_DIR_NAME = "v3_template"
     private const val CACHE_FILE_NAME = "template_runtime_v3.apk"
@@ -26,6 +26,7 @@ object TemplateManagerV3 {
     private const val PIN_SIZE_KEY = "template_size"
     private const val TEMPLATE_MARKER = "apk_runtime_v4.marker"
     private const val LOCAL_TEMPLATE_NAME = "template_runtime.apk"
+    private const val REPOSITORY_TEMPLATE_NAME = "catroid-runtime-template.apk"
     private const val MIN_TEMPLATE_VERSION_CODE = 1
 
     data class TemplateCacheStatus(val cached: Boolean, val sizeBytes: Long)
@@ -283,9 +284,12 @@ object TemplateManagerV3 {
 
     private fun localTemplateOverride(context: Context): File? {
         if (!BuildConfig.DEBUG) return null
+        val externalFilesDir = context.getExternalFilesDir(null)
         val candidates = listOfNotNull(
-            context.getExternalFilesDir(null)?.let { File(it, LOCAL_TEMPLATE_NAME) },
-            File(context.filesDir, LOCAL_TEMPLATE_NAME)
+            externalFilesDir?.let { File(it, LOCAL_TEMPLATE_NAME) },
+            externalFilesDir?.let { File(it, REPOSITORY_TEMPLATE_NAME) },
+            File(context.filesDir, LOCAL_TEMPLATE_NAME),
+            File(context.filesDir, REPOSITORY_TEMPLATE_NAME)
         )
         val found = candidates.firstOrNull { it.isFile && it.length() > 0 && isValidTemplateApk(it) }
         if (found != null) {

@@ -27,7 +27,11 @@ object ProjectScanner {
         for (scene in scenes) {
             for (sprite in scene.spriteList) {
                 for (script in sprite.scriptList) {
-                    for (brick in script.brickList) {
+                    val brickList = script.brickList ?: continue
+                    for (brick in brickList) {
+                        if (brick == null) {
+                            continue
+                        }
                         collectBrickTree(brick, allBricks)
                     }
                 }
@@ -99,7 +103,11 @@ object ProjectScanner {
     private fun collectBrickTree(brick: Brick, out: MutableList<Brick>) {
         brick.addToFlatList(out)
         if (brick is CompositeBrick) {
-            for (nested in brick.nestedBricks) {
+            val nestedBricks = brick.nestedBricks ?: return
+            for (nested in nestedBricks) {
+                if (nested == null) {
+                    continue
+                }
                 nested.addToFlatList(out)
             }
         }

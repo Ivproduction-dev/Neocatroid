@@ -288,7 +288,7 @@ object AiProjectAssistant {
         for (script in sprite.scriptList) {
             val suggestions = predictNext(script, 1)
             if (script.brickList.isNotEmpty()) {
-                val lastBrick = script.brickList.last()
+                val lastBrick = script.brickList.last() ?: continue
                 for (s in suggestions) {
                     if (s.brickType !in existingTypes) {
                         results[lastBrick] = AnalysisResult(

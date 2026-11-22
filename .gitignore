@@ -153,6 +153,13 @@ buildSrc/build/
 /newcatroid/NewCatroid/
 /build-log.txt
 
+# local-only web converter and player bundle (never commit)
+/converter/
+/neocatroid-player/
+
+# local browser-automation logs (never commit)
+/.playwright-cli/
+
 !catroid/src/full/assets/
 !catroid/src/full/assets/**/
 !catroid/src/full/assets/**

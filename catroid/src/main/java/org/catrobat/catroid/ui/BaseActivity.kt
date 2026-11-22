@@ -42,7 +42,7 @@ import androidx.appcompat.view.menu.MenuBuilder
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.danvexteam.lunoscript_annotations.LunoClass
-import com.google.android.gms.analytics.HitBuilders.ScreenViewBuilder
+import com.google.firebase.analytics.FirebaseAnalytics
 import org.catrobat.catroid.CatroidApplication
 import org.catrobat.catroid.cast.CastManager
 import org.catrobat.catroid.content.MyActivityManager
@@ -201,9 +201,16 @@ abstract class BaseActivity : AppCompatActivity(), PermissionHandlingActivity {
     }
 
     protected fun googleAnalyticsTrackScreenResume() {
-        val googleTracker = (application as CatroidApplication).defaultTracker
-        googleTracker.setScreenName(this.javaClass.name)
-        googleTracker.send(ScreenViewBuilder().build())
+        try {
+            FirebaseAnalytics.getInstance().logEvent(
+                FirebaseAnalytics.Event.SCREEN_VIEW,
+                Bundle().apply {
+                    putString(FirebaseAnalytics.Param.SCREEN_NAME, this@BaseActivity.javaClass.name)
+                }
+            )
+        } catch (e: Exception) {
+            Log.w("BaseActivity", "Screen view tracking failed: ${e.message}")
+        }
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {

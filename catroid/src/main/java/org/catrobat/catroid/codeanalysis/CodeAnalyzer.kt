@@ -52,8 +52,11 @@ class CodeAnalyzer(private val context: Context) {
         return results
     }
 
-    private fun analyzeBrickList(brickList: List<Brick>, results: MutableMap<Brick, AnalysisResult>) {
+    private fun analyzeBrickList(brickList: List<Brick?>, results: MutableMap<Brick, AnalysisResult>) {
         for (brick in brickList.toList()) {
+            if (brick == null) {
+                continue
+            }
             if (brick.isCommentedOut) {
                 continue
             }

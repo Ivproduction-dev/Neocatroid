@@ -366,7 +366,8 @@ public final class SensorHandler implements SensorEventListener, SensorCustomEve
 				android.content.IntentFilter intentFilter =
 						new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED);
 				android.content.Intent batteryStatus =
-						CatroidApplication.getAppContext().registerReceiver(null, intentFilter);
+						CatroidApplication.getAppContext().registerReceiver(null, intentFilter,
+								Context.RECEIVER_NOT_EXPORTED);
 				if (batteryStatus == null) return 0.0;
 				int level = batteryStatus.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1);
 				int scale = batteryStatus.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, -1);

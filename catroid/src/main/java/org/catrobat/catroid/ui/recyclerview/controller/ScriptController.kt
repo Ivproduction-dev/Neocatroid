@@ -718,6 +718,9 @@ class ScriptController {
     ) {
         val script = scriptToUnpack.clone()
         for (brick in script.brickList) {
+            if (brick == null) {
+                continue
+            }
             when {
                 projectManager.currentProject.isCastProject && CastManager.unsupportedBricks.contains(
                     brick.javaClass

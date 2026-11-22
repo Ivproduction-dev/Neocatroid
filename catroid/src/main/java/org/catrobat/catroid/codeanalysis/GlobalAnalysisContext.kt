@@ -108,7 +108,7 @@ class GlobalAnalysisContext {
     }
 
     private fun propagateInBrickList(
-        bricks: List<Brick>?,
+        bricks: List<Brick?>?,
         initialState: Map<String, StaticValue>,
         depth: Int = 0
     ): Map<String, StaticValue> {
@@ -116,6 +116,9 @@ class GlobalAnalysisContext {
         var currentState = initialState.toMap()
 
         for (brick in bricks) {
+            if (brick == null) {
+                continue
+            }
             incomingStates[brick] = currentState
 
             if (CodeAnalyzer.isBrickCommented(brick)) {

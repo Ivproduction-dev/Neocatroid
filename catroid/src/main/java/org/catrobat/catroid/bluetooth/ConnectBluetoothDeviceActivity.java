@@ -333,10 +333,10 @@ public class ConnectBluetoothDeviceActivity extends AppCompatActivity {
 		newDevicesListView.setOnItemClickListener(deviceClickListener);
 
 		IntentFilter filter = new IntentFilter(android.bluetooth.BluetoothDevice.ACTION_FOUND);
-		this.registerReceiver(receiver, filter);
+		this.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED);
 
 		filter = new IntentFilter(BluetoothAdapter.ACTION_DISCOVERY_FINISHED);
-		this.registerReceiver(receiver, filter);
+		this.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED);
 
 		boolean showMultiplayerInformationDialog = PreferenceManager.getDefaultSharedPreferences(this)
 				.getBoolean(SHOW_MULTIPLAYER_BLUETOOTH_DIALOG_KEY, true);

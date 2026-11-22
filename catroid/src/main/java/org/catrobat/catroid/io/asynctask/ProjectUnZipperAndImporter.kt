@@ -435,6 +435,9 @@ private fun warmUpBricks(project: Project, context: Context) {
                 projectManager.setCurrentSprite(sprite)
                 for (script in sprite.scriptList) {
                     for (brick in script.brickList) {
+                        if (brick == null) {
+                            continue
+                        }
                         try {
                             brick.getView(context)
                             brickCount++

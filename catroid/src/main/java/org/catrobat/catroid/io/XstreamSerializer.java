@@ -1200,6 +1200,7 @@ public final class XstreamSerializer {
 					}
 				}
 			}
+			removeNullBricks(project);
 			project.checkForInvisibleSprites();
 			project.setDirectory(projectDir);
 			setFileReferences(project);
@@ -1209,6 +1210,77 @@ public final class XstreamSerializer {
 					+ "\nException: " + e.getLocalizedMessage());
 		} finally {
 			loadSaveLock.unlock();
+		}
+	}
+
+	private static void removeNullBricks(Project project) {
+		if (project == null) {
+			return;
+		}
+		List<Scene> sceneList = project.getSceneList();
+		if (sceneList != null) {
+			for (Scene scene : sceneList) {
+				removeNullBricks(scene);
+			}
+		}
+		removeNullBricks(project.getGlobalScene());
+	}
+
+	private static void removeNullBricks(Scene scene) {
+		if (scene == null) {
+			return;
+		}
+		removeNullBricks(scene.getSpriteList());
+	}
+
+	private static void removeNullBricks(List<Sprite> spriteList) {
+		if (spriteList == null) {
+			return;
+		}
+		for (Sprite sprite : spriteList) {
+			if (sprite == null) {
+				continue;
+			}
+			List<Script> scriptList = sprite.getScriptList();
+			if (scriptList == null) {
+				continue;
+			}
+			for (Script script : scriptList) {
+				if (script == null) {
+					continue;
+				}
+				List<Brick> brickList = script.getBrickList();
+				if (brickList == null) {
+					continue;
+				}
+				brickList.removeIf(Objects::isNull);
+				for (Brick brick : brickList) {
+					removeNullBricks(brick);
+				}
+			}
+		}
+	}
+
+	private static void removeNullBricks(Brick brick) {
+		if (!(brick instanceof CompositeBrick)) {
+			return;
+		}
+		CompositeBrick compositeBrick = (CompositeBrick) brick;
+		List<Brick> nestedBricks = compositeBrick.getNestedBricks();
+		if (nestedBricks != null) {
+			nestedBricks.removeIf(Objects::isNull);
+			for (Brick nested : nestedBricks) {
+				removeNullBricks(nested);
+			}
+		}
+		if (compositeBrick.hasSecondaryList()) {
+			List<Brick> secondaryNestedBricks = compositeBrick.getSecondaryNestedBricks();
+			if (secondaryNestedBricks != null) {
+				secondaryNestedBricks.removeIf(Objects::isNull);
+				for (Brick nested : secondaryNestedBricks) {
+					removeNullBricks(nested);
+				}
+			}
 		}
 	}
 

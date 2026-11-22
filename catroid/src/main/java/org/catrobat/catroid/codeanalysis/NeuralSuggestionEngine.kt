@@ -98,9 +98,9 @@ object NeuralSuggestionEngine {
         val actualWindow = maxTokens.coerceIn(1, window)
 
         val existingTypes = if (parentBrick is CompositeBrick) {
-            parentBrick.nestedBricks.map { it.javaClass.simpleName }.toMutableSet()
+            parentBrick.nestedBricks.filterNotNull().map { it.javaClass.simpleName }.toMutableSet()
         } else {
-            script.brickList.map { it.javaClass.simpleName }.toMutableSet()
+            script.brickList.filterNotNull().map { it.javaClass.simpleName }.toMutableSet()
         }
 
         val inputBuffer = ByteBuffer.allocateDirect(4 * actualWindow).apply {

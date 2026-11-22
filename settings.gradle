@@ -22,6 +22,9 @@
  */
 
 include ':catroid'
+if (file('converter').exists()) {
+    include ':converter'
+}
 include ':core'
 include ':desktop'
 include ':lunoscript-processor'

@@ -425,6 +425,7 @@ public class StageListener implements ApplicationListener {
 
 
 	private ThreeDManager threeDManager;
+	private boolean threeDInitScheduled = false;
 
 	private String neo3DSceneId;
 	private float neo3DLastDragX;
@@ -442,13 +443,31 @@ public class StageListener implements ApplicationListener {
 
 	public ThreeDManager getThreeDManager() {
 		ensureThreeDInitialized();
-		return threeDManager;
+		return threeDManager != null && threeDManager.isInitialized() ? threeDManager : null;
 	}
 
 	private void ensureThreeDInitialized() {
-		if (threeDManager != null && !threeDManager.isInitialized()) {
-			threeDManager.init();
+		if (threeDManager == null || threeDManager.isInitialized()) {
+			return;
 		}
+		if (!ThreeDManager.isGraphicsContextUsable()) {
+			scheduleThreeDInitialization();
+			return;
+		}
+		threeDManager.init();
+	}
+
+	private void scheduleThreeDInitialization() {
+		if (threeDInitScheduled) {
+			return;
+		}
+		threeDInitScheduled = true;
+		Gdx.app.postRunnable(() -> {
+			threeDInitScheduled = false;
+			if (threeDManager != null && !threeDManager.isInitialized()) {
+				threeDManager.init();
+			}
+		});
 	}
 
 	public SceneManager getSceneManager() {

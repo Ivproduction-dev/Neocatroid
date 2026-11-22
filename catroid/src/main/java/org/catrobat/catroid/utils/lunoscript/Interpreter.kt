@@ -3114,8 +3114,8 @@ class Interpreter(
             
             if (script.obj is Script) {
                 LunoValue.List(
-                    script.obj.brickList.map { scene ->
-                        LunoValue.NativeObject(scene) 
+                    script.obj.brickList.filterNotNull().map { scene ->
+                        LunoValue.NativeObject(scene)
                     }.toMutableList()
                 )
             } else {

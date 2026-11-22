@@ -73,7 +73,9 @@ public abstract class Script implements Serializable, Cloneable {
 		clone.brickList = new ArrayList<>();
 
 		for (Brick brick : brickList) {
-			clone.brickList.add(brick.clone());
+			if (brick != null) {
+				clone.brickList.add(brick.clone());
+			}
 		}
 
 		clone.commentedOut = commentedOut;
@@ -111,7 +113,9 @@ public abstract class Script implements Serializable, Cloneable {
 	public void setCommentedOut(boolean commentedOut) {
 		this.commentedOut = commentedOut;
 		for (Brick brick : brickList) {
-			brick.setCommentedOut(commentedOut);
+			if (brick != null) {
+				brick.setCommentedOut(commentedOut);
+			}
 		}
 	}
 
@@ -303,7 +307,7 @@ public abstract class Script implements Serializable, Cloneable {
 			int index = 0;
 			for (Brick brick : brickList) {
 				++index;
-				if (brick.getBrickID().equals(parentId)) {
+				if (brick != null && brick.getBrickID().equals(parentId)) {
 					found = true;
 					break;
 				}

@@ -73,16 +73,19 @@ object AipContextManager {
 
                     for (brick in script.brickList) {
                         if (tokens.size >= maxTok) break
+                        if (brick == null) continue
                         tokens.add(brick.javaClass.simpleName)
                         if (brick is CompositeBrick) {
                             for (nested in brick.nestedBricks) {
                                 if (tokens.size >= maxTok) break
+                                if (nested == null) continue
                                 tokens.add("  " + nested.javaClass.simpleName)
                             }
                             if (brick.hasSecondaryList()) {
                                 tokens.add("  Else")
                                 for (nested in brick.secondaryNestedBricks) {
                                     if (tokens.size >= maxTok) break
+                                    if (nested == null) continue
                                     tokens.add("  " + nested.javaClass.simpleName)
                                 }
                             }
@@ -113,6 +116,7 @@ object AipContextManager {
     fun buildSimpleContext(script: Script): List<String> {
         val flat = mutableListOf<String>()
         for (brick in script.brickList) {
+            if (brick == null) continue
             addBrickToContext(flat, brick)
         }
         return flat
@@ -122,6 +126,7 @@ object AipContextManager {
         if (parentBrick is CompositeBrick) {
             val flat = mutableListOf<String>()
             for (brick in parentBrick.nestedBricks) {
+                if (brick == null) continue
                 addBrickToContext(flat, brick)
             }
             return flat
@@ -133,11 +138,13 @@ object AipContextManager {
         flat.add(brick.javaClass.simpleName)
         if (brick is CompositeBrick) {
             for (nested in brick.nestedBricks) {
+                if (nested == null) continue
                 addBrickToContext(flat, nested)
             }
             if (brick.hasSecondaryList()) {
                 flat.add("Else")
                 for (nested in brick.secondaryNestedBricks) {
+                    if (nested == null) continue
                     addBrickToContext(flat, nested)
                 }
             }
@@ -146,7 +153,7 @@ object AipContextManager {
     }
 
     fun getExistingTypes(script: Script): Set<String> =
-        script.brickList.map { it.javaClass.simpleName }.toSet()
+        script.brickList.filterNotNull().map { it.javaClass.simpleName }.toSet()
 
     fun countTokens(sequence: List<String>): Int = sequence.size
 }

@@ -42,8 +42,6 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.danvexteam.lunoscript_annotations.LunoClass;
-import com.google.android.gms.analytics.GoogleAnalytics;
-import com.google.android.gms.analytics.Tracker;
 import com.huawei.agconnect.AGConnectInstance;
 import com.huawei.agconnect.config.AGConnectServicesConfig;
 import com.huawei.hms.mlsdk.common.MLApplication;
@@ -71,9 +69,6 @@ public class CatroidApplication extends Application {
 
 	private static Context context;
 	public static String defaultSystemLanguage;
-
-	private static GoogleAnalytics googleAnalytics;
-	private static Tracker googleTracker;
 
 	public static boolean IS_SAFE_MODE = false;
 	private boolean pluginsLoaded = false;
@@ -135,9 +130,6 @@ public class CatroidApplication extends Application {
 
 		defaultSystemLanguage = Locale.getDefault().toLanguageTag();
 
-		googleAnalytics = GoogleAnalytics.getInstance(this);
-		googleAnalytics.setDryRun(BuildConfig.DEBUG);
-
 		setupHuaweiMobileServices();
 		CustomFormulaManager.INSTANCE.initialize();
         AiAgentManager.getInstance().init(this);
@@ -179,14 +171,6 @@ public class CatroidApplication extends Application {
 		} catch (Exception e) {
 			Log.e(TAG, "Huawei Mobile Services not available, skipping HMS init", e);
 		}
-	}
-
-	public synchronized Tracker getDefaultTracker() {
-		if (googleTracker == null) {
-			googleTracker = googleAnalytics.newTracker(R.xml.global_tracker);
-		}
-
-		return googleTracker;
 	}
 
 	public static CatroidApplication getInstance() {
