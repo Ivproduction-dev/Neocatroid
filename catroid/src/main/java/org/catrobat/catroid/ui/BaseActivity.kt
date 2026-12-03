@@ -202,7 +202,7 @@ abstract class BaseActivity : AppCompatActivity(), PermissionHandlingActivity {
 
     protected fun googleAnalyticsTrackScreenResume() {
         try {
-            FirebaseAnalytics.getInstance().logEvent(
+            FirebaseAnalytics.getInstance(this).logEvent(
                 FirebaseAnalytics.Event.SCREEN_VIEW,
                 Bundle().apply {
                     putString(FirebaseAnalytics.Param.SCREEN_NAME, this@BaseActivity.javaClass.name)
