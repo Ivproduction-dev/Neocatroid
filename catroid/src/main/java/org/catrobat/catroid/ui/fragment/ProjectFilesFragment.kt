@@ -148,7 +148,7 @@ class ProjectFilesFragment : Fragment() {
         val dir = currentDir
         val insideFolder = root != null && dir != null &&
             dir.absolutePath != root.absolutePath
-        parentFolderAdapter.setFolder(if (insideFolder && dir != null) dir.name else null)
+        parentFolderAdapter.setVisible(insideFolder)
     }
 
     private fun enterFolder(folder: File) {
@@ -434,7 +434,8 @@ class ProjectFilesFragment : Fragment() {
             )
             return
         }
-        if (file.exists() && file.delete()) {
+        val deleted = if (file.isDirectory) file.deleteRecursively() else file.delete()
+        if (deleted) {
             updateFilesList(dir)
             org.catrobat.catroid.collab.SyncWorker.markDirty()
             Toast.makeText(requireContext(), "Файл удален", Toast.LENGTH_SHORT).show()

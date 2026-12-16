@@ -3,7 +3,6 @@ package org.catrobat.catroid.ui.adapter
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import org.catrobat.catroid.R
 
@@ -11,15 +10,15 @@ class ProjectFilesParentAdapter(
     private val onNavigateUp: () -> Unit
 ) : RecyclerView.Adapter<ProjectFilesParentAdapter.ViewHolder>() {
 
-    private var folderName: String? = null
+    private var visible = false
 
-    fun setFolder(name: String?) {
-        if (folderName == name) return
-        folderName = name
+    fun setVisible(show: Boolean) {
+        if (visible == show) return
+        visible = show
         notifyDataSetChanged()
     }
 
-    override fun getItemCount(): Int = if (folderName == null) 0 else 1
+    override fun getItemCount(): Int = if (visible) 1 else 0
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
         val view = LayoutInflater.from(parent.context)
@@ -28,11 +27,8 @@ class ProjectFilesParentAdapter(
     }
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
-        holder.folderName.text = folderName.orEmpty()
         holder.itemView.setOnClickListener { onNavigateUp() }
     }
 
-    class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
-        val folderName: TextView = view.findViewById(R.id.parent_folder_name)
-    }
+    class ViewHolder(view: View) : RecyclerView.ViewHolder(view)
 }

@@ -6499,7 +6499,9 @@ where it goes well
     <string name="v3_allow_split_screen">Allow split screen</string>
     <string name="v3_allow_pip">Allow picture-in-picture mode</string>
     <string name="v3_pip_requires_split_screen">PIP requires split screen to be allowed</string>
+    <string name="project_files_menu_more">More options</string>
     <string name="project_files_menu_rename">Rename</string>
+    <string name="project_files_parent_folder">..</string>
     <string name="project_files_menu_open_code">Open code</string>
     <string name="project_files_menu_copy_name">Copy name</string>
     <string name="project_files_rename_title">Rename file</string>

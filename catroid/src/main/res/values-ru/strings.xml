@@ -7063,7 +7063,9 @@ Catrobat — это визуальный язык программировани
     <string name="v3_allow_split_screen">Разрешить разделение экрана</string>
     <string name="v3_allow_pip">Разрешить режим PIP (картинка в картинке)</string>
     <string name="v3_pip_requires_split_screen">PIP требует разрешения разделения экрана</string>
+    <string name="project_files_menu_more">Дополнительно</string>
     <string name="project_files_menu_rename">Переименовать</string>
+    <string name="project_files_parent_folder">..</string>
     <string name="project_files_menu_open_code">Открыть код</string>
     <string name="project_files_menu_copy_name">Скопировать имя</string>
     <string name="project_files_rename_title">Переименовать файл</string>

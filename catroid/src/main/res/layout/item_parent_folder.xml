@@ -39,6 +39,7 @@
             android:ellipsize="end"
             android:fontFamily="sans-serif-medium"
             android:singleLine="true"
+            android:text="@string/project_files_parent_folder"
             android:textColor="@color/solid_white"
             android:textSize="16sp"
             android:textStyle="bold"

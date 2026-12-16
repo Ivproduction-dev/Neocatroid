@@ -31,7 +31,7 @@ class FilesAdapter(
         val fileName: TextView = view.findViewById(R.id.file_name)
         val fileSize: TextView = view.findViewById(R.id.file_size)
         val fileIcon: ImageView = view.findViewById(R.id.file_icon)
-        val deleteButton: ImageButton = view.findViewById(R.id.deleteButton)
+        val fileMenuButton: ImageButton = view.findViewById(R.id.file_menu_button)
 
     }
 
@@ -52,7 +52,6 @@ class FilesAdapter(
             project?.getFile(fileName) ?: project?.getLib(fileName)
         }
         val lockName = resolveLockName(file, dir, fileName)
-        holder.deleteButton.visibility = View.VISIBLE
 
         if (file?.isDirectory == true) {
             holder.fileIcon.setImageResource(R.drawable.folder_copy_24px)
@@ -93,38 +92,37 @@ class FilesAdapter(
             }
         }
 
-        holder.deleteButton.setOnClickListener {
-            val fileLocker = org.catrobat.catroid.collab.ScriptLockManager.projectFileLockerOf(lockName)
-            if (fileLocker != null) {
-                val context = holder.itemView.context
-                org.catrobat.catroid.utils.ToastUtil.showError(
-                    context,
-                    context.getString(R.string.collab_locked_by, fileLocker.name)
-                )
-                return@setOnClickListener
-            }
-            onDelete(fileName)
-        }
-
-        holder.itemView.setOnClickListener { view ->
-            val openFolder = onOpenFolder
-            if (file?.isDirectory == true && openFolder != null) {
-                openFolder.invoke(fileName)
-                return@setOnClickListener
-            }
-            val popup = androidx.appcompat.widget.PopupMenu(view.context, view)
-            popup.menu.add(0, 1, 0, view.context.getString(R.string.project_files_menu_rename))
-            popup.menu.add(0, 2, 1, view.context.getString(R.string.project_files_menu_open_code))
-            popup.menu.add(0, 3, 2, view.context.getString(R.string.project_files_menu_copy_name))
+        holder.fileMenuButton.setOnClickListener { anchor ->
+            val popup = androidx.appcompat.widget.PopupMenu(anchor.context, anchor)
+            popup.menu.add(0, 1, 0, anchor.context.getString(R.string.delete))
+            popup.menu.add(0, 2, 1, anchor.context.getString(R.string.project_files_menu_rename))
             popup.setOnMenuItemClickListener { item ->
                 when (item.itemId) {
-                    1 -> onRename(fileName)
-                    2 -> onOpen(fileName)
-                    3 -> onCopy(fileName)
+                    1 -> {
+                        val fileLocker = org.catrobat.catroid.collab.ScriptLockManager.projectFileLockerOf(lockName)
+                        if (fileLocker != null) {
+                            val context = anchor.context
+                            org.catrobat.catroid.utils.ToastUtil.showError(
+                                context,
+                                context.getString(R.string.collab_locked_by, fileLocker.name)
+                            )
+                        } else {
+                            onDelete(fileName)
+                        }
+                    }
+                    2 -> onRename(fileName)
                 }
                 true
             }
             popup.show()
+        }
+
+        holder.itemView.setOnClickListener {
+            if (file?.isDirectory == true && onOpenFolder != null) {
+                onOpenFolder.invoke(fileName)
+            } else {
+                onOpen(fileName)
+            }
         }
 
         holder.itemView.setOnLongClickListener {
