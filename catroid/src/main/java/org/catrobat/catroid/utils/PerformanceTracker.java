@@ -16,6 +16,8 @@ public class PerformanceTracker {
     public static final AtomicLong activeThreads = new AtomicLong(0);
     public static final AtomicLong totalBlockTimeNs = new AtomicLong(0);
 
+    public static volatile int renderCalls = 0;
+
     private static long lastLogTime = System.currentTimeMillis();
 
     public static void recordFrame(long physicsNs, long logicNs, long renderNs) {
@@ -49,8 +51,8 @@ public class PerformanceTracker {
         long avgThreads = activeThreads.get() / f;
 
         Log.i("CAT_PROFILER", String.format(
-                "FPS: %d | Threads: %d | Logic: %.2fms (Blocks alone: %.2fms) | Render: %.2fms | Physics: %.2fms | Formulas: %d | Blocks: %d",
-                f, avgThreads, avgLogic, avgBlock, avgRender, avgPhysics, formulaEvaluations.get(), blocksExecuted.get()
+                "FPS: %d | Threads: %d | Logic: %.2fms (Blocks alone: %.2fms) | Render: %.2fms | Physics: %.2fms | Formulas: %d | Blocks: %d | DrawCalls: %d",
+                f, avgThreads, avgLogic, avgBlock, avgRender, avgPhysics, formulaEvaluations.get(), blocksExecuted.get(), renderCalls
         ));
     }
 
@@ -63,5 +65,6 @@ public class PerformanceTracker {
         blocksExecuted.set(0);
         activeThreads.set(0);
         totalBlockTimeNs.set(0);
+        renderCalls = 0;
     }
 }

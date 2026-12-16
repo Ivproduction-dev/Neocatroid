@@ -38,6 +38,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 
 import androidx.annotation.CallSuper;
 import androidx.annotation.LayoutRes;
@@ -47,6 +48,14 @@ import androidx.appcompat.app.AppCompatActivity;
 public abstract class BrickBaseType implements Brick {
 
 	private static final long serialVersionUID = 1L;
+
+	private static final AtomicLong runtimeBrickId = new AtomicLong(1L);
+	private static final ThreadLocal<Boolean> runtimeCloneEnabled = new ThreadLocal<Boolean>() {
+		@Override
+		protected Boolean initialValue() {
+			return Boolean.FALSE;
+		}
+	};
 
 	public transient View view;
 	private transient CheckBox checkbox;
@@ -83,10 +92,20 @@ public abstract class BrickBaseType implements Brick {
 		clone.checkbox = null;
 		clone.parent = null;
 		clone.commentedOut = commentedOut;
-		clone.brickId = UUID.randomUUID();
+		clone.brickId = Boolean.TRUE.equals(runtimeCloneEnabled.get())
+				? new UUID(runtimeBrickId.getAndIncrement(), 0L)
+				: UUID.randomUUID();
 		clone.lockHash = lockHash;
 		clone.lockSalt = lockSalt;
 		return clone;
+	}
+
+	public static void beginRuntimeClone() {
+		runtimeCloneEnabled.set(Boolean.TRUE);
+	}
+
+	public static void endRuntimeClone() {
+		runtimeCloneEnabled.set(Boolean.FALSE);
 	}
 
 	@Override

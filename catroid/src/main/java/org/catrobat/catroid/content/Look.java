@@ -1627,6 +1627,7 @@ public class Look extends Image {
 	private final transient Vector2 cornerTmp2 = new Vector2();
 	private final transient Vector2 cornerTmp3 = new Vector2();
 	private final transient Vector2 cornerTmp4 = new Vector2();
+	private final transient Matrix4 cornerProjection = new Matrix4();
 
 	private void drawCornerMesh(Batch batch) {
 		Drawable drawable = getDrawable();
@@ -1654,7 +1655,7 @@ public class Look extends Image {
 		boolean wasDrawing = batch.isDrawing();
 		if (wasDrawing) batch.end();
 
-		Matrix4 proj = batch.getProjectionMatrix().cpy();
+		Matrix4 proj = cornerProjection.set(batch.getProjectionMatrix());
 		ShaderProgram shader = getCornerShader();
 		if (!shader.isCompiled()) {
 			if (wasDrawing) batch.begin();

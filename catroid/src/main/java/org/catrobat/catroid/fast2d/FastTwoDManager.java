@@ -48,6 +48,9 @@ public class FastTwoDManager implements Disposable {
     private final Map<String, Texture> textureCache = new HashMap<>();
 
     public void init(SpriteBatch batch) {
+        if (world != null) {
+            dispose();
+        }
         physicsWorld = new com.badlogic.gdx.physics.box2d.World(new Vector2(0, -9.8f), true);
 
         renderSystem = new Fast2DRenderSystem(batch);

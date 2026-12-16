@@ -69,6 +69,75 @@ public class LightmapRenderer {
     private boolean shaderLogged;
     private boolean diagLogged;
 
+    private IPhysicsWorld raycastWorld;
+    private final LightRaycaster physicsRaycaster = new LightRaycaster() {
+        @Override
+        public float castRay(float startX, float startY, float endX, float endY,
+                java.util.Set<String> ignoredSpriteNames, float[] outHitPoint) {
+            return raycastWorld.castLightRay(startX, startY, endX, endY, ignoredSpriteNames, outHitPoint);
+        }
+    };
+    private float[] fanRingX = new float[0];
+    private float[] fanRingY = new float[0];
+    private final List<ShadowProxyBodies.SpriteInfo> proxyInfos = new ArrayList<>();
+    private final List<PooledSpriteInfo> proxyInfoPool = new ArrayList<>();
+
+    private static final class PooledSpriteInfo implements ShadowProxyBodies.SpriteInfo {
+        Sprite spriteRef;
+        Look lookRef;
+        boolean bodyFlag;
+
+        @Override
+        public Sprite sprite() {
+            return spriteRef;
+        }
+
+        @Override
+        public String name() {
+            return spriteRef.getName();
+        }
+
+        @Override
+        public float centerX() {
+            return lookRef.getX() + lookRef.getWidth() / 2f;
+        }
+
+        @Override
+        public float centerY() {
+            return lookRef.getY() + lookRef.getHeight() / 2f;
+        }
+
+        @Override
+        public float halfWidth() {
+            return lookRef.getWidth() / 2f;
+        }
+
+        @Override
+        public float halfHeight() {
+            return lookRef.getHeight() / 2f;
+        }
+
+        @Override
+        public float angleDegrees() {
+            return lookRef.getRotation();
+        }
+
+        @Override
+        public boolean isVisible() {
+            return lookRef.isVisible();
+        }
+
+        @Override
+        public boolean isBackground() {
+            return false;
+        }
+
+        @Override
+        public boolean hasRealBody() {
+            return bodyFlag;
+        }
+    }
+
     public void render(LightManager2D manager, OrthographicCamera camera, IPhysicsWorld physicsWorld) {
         if (manager == null || camera == null) {
             return;
@@ -176,17 +245,10 @@ public class LightmapRenderer {
         lightFbo.begin();
         try {
             ScreenUtils.clear(ambient, ambient, ambient, 1f);
-            final IPhysicsWorld world = physicsWorld;
             LightRaycaster raycaster = null;
-            if (world != null) {
-                raycaster = new LightRaycaster() {
-                    @Override
-                    public float castRay(float startX, float startY, float endX, float endY,
-                            java.util.Set<String> ignoredSpriteNames, float[] outHitPoint) {
-                        return world.castLightRay(startX, startY, endX, endY, ignoredSpriteNames,
-                                outHitPoint);
-                    }
-                };
+            if (physicsWorld != null) {
+                raycastWorld = physicsWorld;
+                raycaster = physicsRaycaster;
             }
 
             Gdx.gl.glEnable(GL20.GL_BLEND);
@@ -194,11 +256,12 @@ public class LightmapRenderer {
             shapes.setProjectionMatrix(lightCam.combined);
             shapes.begin(ShapeRenderer.ShapeType.Filled);
             try {
+                ensureFanArrays(ShadowCaster.DEFAULT_RAY_COUNT);
                 for (Light2D light : active) {
                     LightRaycaster lightRays = (light.isShadowsEnabled() && raycaster != null)
                             ? raycaster : null;
                     ShadowCaster.ShadowFan fan = shadowCaster.computeFan(light, lightRays,
-                            manager.getNoShadowSprites(), ShadowCaster.DEFAULT_RAY_COUNT);
+                            manager.getNoShadowSprites(), ShadowCaster.DEFAULT_RAY_COUNT, fanRingX, fanRingY);
                     drawFan(light, fan);
                 }
             } finally {
@@ -216,6 +279,14 @@ public class LightmapRenderer {
                 restoreDefaultBlend();
             } catch (Throwable ignored) {
             }
+        }
+    }
+
+    private void ensureFanArrays(int rayCount) {
+        int needed = rayCount + 1;
+        if (fanRingX.length < needed) {
+            fanRingX = new float[needed];
+            fanRingY = new float[needed];
         }
     }
 
@@ -288,7 +359,8 @@ public class LightmapRenderer {
         if (world == null) {
             return;
         }
-        List<ShadowProxyBodies.SpriteInfo> infos = new ArrayList<>(sprites.size());
+        proxyInfos.clear();
+        int poolIndex = 0;
         for (Sprite sprite : sprites) {
             if (sprite == null || sprite.look == null || sprite == backgroundSprite) {
                 continue;
@@ -301,60 +373,21 @@ public class LightmapRenderer {
             } catch (Exception e) {
                 continue;
             }
-            infos.add(new ShadowProxyBodies.SpriteInfo() {
-                @Override
-                public Sprite sprite() {
-                    return current;
-                }
-
-                @Override
-                public String name() {
-                    return current.getName();
-                }
-
-                @Override
-                public float centerX() {
-                    return look.getX() + look.getWidth() / 2f;
-                }
-
-                @Override
-                public float centerY() {
-                    return look.getY() + look.getHeight() / 2f;
-                }
-
-                @Override
-                public float halfWidth() {
-                    return look.getWidth() / 2f;
-                }
-
-                @Override
-                public float halfHeight() {
-                    return look.getHeight() / 2f;
-                }
-
-                @Override
-                public float angleDegrees() {
-                    return look.getRotation();
-                }
-
-                @Override
-                public boolean isVisible() {
-                    return look.isVisible();
-                }
-
-                @Override
-                public boolean isBackground() {
-                    return false;
-                }
-
-                @Override
-                public boolean hasRealBody() {
-                    return hasBody;
-                }
-            });
+            PooledSpriteInfo info;
+            if (poolIndex < proxyInfoPool.size()) {
+                info = proxyInfoPool.get(poolIndex);
+            } else {
+                info = new PooledSpriteInfo();
+                proxyInfoPool.add(info);
+            }
+            poolIndex++;
+            info.spriteRef = current;
+            info.lookRef = look;
+            info.bodyFlag = hasBody;
+            proxyInfos.add(info);
         }
         try {
-            shadowProxies.sync(world, infos);
+            shadowProxies.sync(world, proxyInfos);
         } catch (Throwable throwable) {
             Gdx.app.error(TAG, "Shadow proxy sync failed", throwable);
         }

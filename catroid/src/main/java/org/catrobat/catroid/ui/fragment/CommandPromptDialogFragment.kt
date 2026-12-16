@@ -15,6 +15,9 @@ import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import androidx.appcompat.app.AlertDialog
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.updatePadding
 import androidx.fragment.app.DialogFragment
 import org.catrobat.catroid.ProjectManager
 import org.catrobat.catroid.databinding.DialogCommandPromptBinding
@@ -97,6 +100,8 @@ class CommandPromptDialogFragment : DialogFragment(), CommandOutputListener {
 
         if (!this::commandManager.isInitialized) return
 
+        applySystemInsets(binding.root)
+
         commandManager.outputListener = this
 
         binding.sendButton.setOnClickListener { submitCommand() }
@@ -160,7 +165,10 @@ class CommandPromptDialogFragment : DialogFragment(), CommandOutputListener {
 
     override fun onOpenEditor(file: File) {
         val dialog = android.app.Dialog(requireContext(), android.R.style.Theme_DeviceDefault_NoActionBar_Fullscreen)
-        dialog.setContentView(org.catrobat.catroid.R.layout.dialog_nano_editor)
+        val nanoRoot = LayoutInflater.from(requireContext())
+            .inflate(org.catrobat.catroid.R.layout.dialog_nano_editor, null)
+        dialog.setContentView(nanoRoot)
+        applySystemInsets(nanoRoot)
 
         val titleView = dialog.findViewById<android.widget.TextView>(org.catrobat.catroid.R.id.nano_title)
         val editorInput = dialog.findViewById<EditText>(org.catrobat.catroid.R.id.nano_editor_input)
@@ -213,6 +221,21 @@ class CommandPromptDialogFragment : DialogFragment(), CommandOutputListener {
 
     private fun updatePrompt() {
         binding.terminalPrompt.text = "$displayPath $ "
+    }
+
+    private fun applySystemInsets(root: View) {
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, windowInsets ->
+            val bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime())
+            view.updatePadding(
+                left = bars.left,
+                top = bars.top,
+                right = bars.right,
+                bottom = maxOf(bars.bottom, ime.bottom)
+            )
+            windowInsets
+        }
+        ViewCompat.requestApplyInsets(root)
     }
 
     override fun onDestroyView() {

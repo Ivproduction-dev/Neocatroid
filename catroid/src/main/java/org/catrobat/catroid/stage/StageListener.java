@@ -44,11 +44,9 @@ import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
-import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.g3d.Model;
 import com.badlogic.gdx.graphics.g3d.ModelBatch;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
-import com.badlogic.gdx.graphics.glutils.FrameBuffer;
 import com.badlogic.gdx.graphics.glutils.HdpiMode;
 import com.badlogic.gdx.graphics.glutils.HdpiUtils;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
@@ -224,15 +222,12 @@ public class StageListener implements ApplicationListener {
 	private float virtualWidth;
 	private float virtualHeight;
 
-	private Mesh fullscreenQuad;
-
 	private float time = 0f;
 
 	private Texture axes;
 
 	private boolean makeTestPixels = false;
 	private CountDownLatch testPixelsLatch;
-	private SpriteBatch postProcessBatch;
 	private byte[] testPixels;
 	private int testX = 0;
 	private int testY = 0;
@@ -400,7 +395,6 @@ public class StageListener implements ApplicationListener {
 	private final Map<Integer, Sprite> clonesByIndex = new HashMap<>();
 	private final SpriteController spriteController = new SpriteController();
 
-	private ShaderProgram postProcessShader;
 	private String lastFragmentShaderCode = null;
 
 	private final String POST_PROCESS_VERTEX_SHADER = ""
@@ -476,14 +470,12 @@ public class StageListener implements ApplicationListener {
 
 	private com.badlogic.gdx.graphics.g3d.Environment environment;
 
-	private FrameBuffer sceneFbo;
-	private FrameBuffer postProcessFbo;
-	private TextureRegion fboRegion;
-
 	private InputMultiplexer inputMultiplexer;
 
 	private Mesh vmScreenMesh;
 	private float vmX, vmY, vmWidth, vmHeight;
+	private boolean vmDefaultsInitialized = false;
+	private int lastBatchRenderCalls = 0;
 
 	private Look.BrightnessContrastHueShader brightnessContrastHueShader;
 
@@ -601,25 +593,8 @@ public class StageListener implements ApplicationListener {
 
 		axes = new Texture(Gdx.files.internal("stage/red_pixel.bmp"));
 
-		if (fullscreenQuad == null) {
-			float[] vertices = {
-					-1.0f, -1.0f,
-					0.0f,  0.0f,
-					1.0f, -1.0f,
-					1.0f,  0.0f,
-					1.0f,  1.0f,
-					1.0f,  1.0f,
-					-1.0f,  1.0f,
-					0.0f,  1.0f
-			};
-
-			short[] indices = { 0, 1, 2, 2, 3, 0 };
-			fullscreenQuad = new Mesh(true, 4, indices.length,
-					new VertexAttribute(VertexAttributes.Usage.Position, 2, "a_position"),
-					new VertexAttribute(VertexAttributes.Usage.TextureCoordinates, 2, "a_texCoord0"));
-
-			fullscreenQuad.setVertices(vertices);
-			fullscreenQuad.setIndices(indices);
+		if (!vmDefaultsInitialized) {
+			vmDefaultsInitialized = true;
 
 			vmWidth = virtualWidth;
 			vmHeight = virtualHeight;
@@ -816,8 +791,12 @@ public class StageListener implements ApplicationListener {
 			newX = Math.max(cameraBoundsMinX, Math.min(cameraBoundsMaxX, newX));
 			newY = Math.max(cameraBoundsMinY, Math.min(cameraBoundsMaxY, newY));
 		}
-		return new float[] {newX - camera.position.x, newY - camera.position.y};
+		cameraFollowDelta[0] = newX - camera.position.x;
+		cameraFollowDelta[1] = newY - camera.position.y;
+		return cameraFollowDelta;
 	}
+
+	private final float[] cameraFollowDelta = new float[2];
 
 	private boolean cameraFollowSkipped = false;
 
@@ -983,23 +962,6 @@ public class StageListener implements ApplicationListener {
 		virtualWidthHalf = virtualWidth / 2;
 		virtualHeightHalf = virtualHeight / 2;
 
-		if (sceneFbo != null) {
-			sceneFbo.dispose();
-		}
-		sceneFbo = new FrameBuffer(Pixmap.Format.RGBA8888,
-				Math.round(virtualWidth),
-				Math.round(virtualHeight),
-				false);
-		if (postProcessFbo != null) {
-			postProcessFbo.dispose();
-		}
-		postProcessFbo = new FrameBuffer(Pixmap.Format.RGBA8888,
-				Math.round(virtualWidth),
-				Math.round(virtualHeight),
-				false);
-		fboRegion = new TextureRegion(sceneFbo.getColorBufferTexture());
-		fboRegion.flip(false, true);
-
 		camera = new OrthographicCamera();
 		cameraPositioner = new CameraPositioner(camera, virtualHeightHalf, virtualWidthHalf);
 		viewPort = new ExtendViewport(virtualWidth, virtualHeight, camera);
@@ -1016,9 +978,6 @@ public class StageListener implements ApplicationListener {
         if (transitionManager == null) {
             transitionManager = new TransitionManager();
         }
-		if (postProcessBatch == null) {
-			postProcessBatch = new SpriteBatch();
-		}
 
 		stage = new Stage(viewPort, batch);
 
@@ -1273,6 +1232,18 @@ public class StageListener implements ApplicationListener {
 
 	private VmMonitorActor vmMonitorActor;
 
+	private boolean isActorKeptInBackup(Object actor) {
+		if (actor == null) {
+			return false;
+		}
+		for (StageBackup backup : stageBackupMap.values()) {
+			if (backup != null && (backup.penActor == actor || backup.plotActor == actor)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	private void initActors(List<Sprite> sprites) {
 		vmMonitorActor = new VmMonitorActor(vncSwizzleShader);
 
@@ -1303,10 +1274,16 @@ public class StageListener implements ApplicationListener {
 			}
 		}
 
+		if (penActor != null && !isActorKeptInBackup(penActor)) {
+			penActor.dispose();
+		}
 		penActor = new PenActor();
 		stage.addActor(penActor);
 		penActor.setZIndex(Z_LAYER_PEN_ACTOR);
 
+		if (plotActor != null && !isActorKeptInBackup(plotActor)) {
+			plotActor.dispose();
+		}
 		plotActor = new PlotActor();
 		stage.addActor(plotActor);
 		plotActor.setZIndex(Z_LAYER_PEN_ACTOR);
@@ -1365,10 +1342,6 @@ public class StageListener implements ApplicationListener {
 		copy.cloneIndex = next;
 		sprites.add(copy);
 		clonesByIndex.put(next, copy);
-		if (!copy.getLookList().isEmpty()) {
-			int currentLookDataIndex = cloneMe.getLookList().indexOf(cloneMe.look.getLookData());
-			copy.look.setLookData(copy.getLookList().get(currentLookDataIndex));
-		}
 		ensurePhysicsBodyClean(copy);
 		copy.initializeEventThreads(EventId.START_AS_CLONE);
 		copy.initConditionScriptTriggers();
@@ -1404,10 +1377,6 @@ public class StageListener implements ApplicationListener {
 		copy.cloneIndex = next;
 		sprites.add(copy);
 		clonesByIndex.put(next, copy);
-		if (!copy.getLookList().isEmpty()) {
-			int currentLookDataIndex = cloneMe.getLookList().indexOf(cloneMe.look.getLookData());
-			copy.look.setLookData(copy.getLookList().get(currentLookDataIndex));
-		}
 		ensurePhysicsBodyClean(copy);
 		copy.initializeEventThreads(EventId.START_AS_CLONE);
 		copy.initConditionScriptTriggers();
@@ -2236,7 +2205,7 @@ public class StageListener implements ApplicationListener {
 		}
 
 		for (Sprite sprite : sprites) {
-			sprite.look.refreshTextures(true);
+			sprite.look.refreshTextures(sprite.look.needsCustomShader());
 		}
 	}
 
@@ -2725,6 +2694,13 @@ public class StageListener implements ApplicationListener {
 
         long endRender = System.nanoTime();
 
+        if (batch instanceof SpriteBatch) {
+            int renderCalls = ((SpriteBatch) batch).renderCalls;
+            PerformanceTracker.renderCalls += renderCalls >= lastBatchRenderCalls
+                    ? renderCalls - lastBatchRenderCalls : renderCalls;
+            lastBatchRenderCalls = renderCalls;
+        }
+
         PerformanceTracker.recordFrame(
                 framePhysicsTime,
                 frameLogicTime,
@@ -2810,18 +2786,6 @@ public class StageListener implements ApplicationListener {
             virtualWidthHalf = virtualWidth / 2f;
             virtualHeightHalf = virtualHeight / 2f;
 
-            if (sceneFbo != null) sceneFbo.dispose();
-            sceneFbo = new FrameBuffer(Pixmap.Format.RGBA8888, Math.round(virtualWidth), Math.round(virtualHeight), false);
-
-            if (postProcessFbo != null) postProcessFbo.dispose();
-            postProcessFbo = new FrameBuffer(Pixmap.Format.RGBA8888, Math.round(virtualWidth), Math.round(virtualHeight), false);
-
-            if (fboRegion != null) {
-                fboRegion.setTexture(sceneFbo.getColorBufferTexture());
-            } else {
-                fboRegion = new TextureRegion(sceneFbo.getColorBufferTexture());
-            }
-            fboRegion.flip(false, true);
             initScreenMode();
 
             if (stage != null) {
@@ -3042,21 +3006,11 @@ public class StageListener implements ApplicationListener {
 		if (!finished) {
 			this.finish();
 		}
-		if (fullscreenQuad != null) {
-			fullscreenQuad.dispose();
-		}
-		if (postProcessFbo != null) {
-			postProcessFbo.dispose();
-		}
 
 		if (threeDManager != null && threeDManager.isInitialized()) {
 			threeDManager.dispose();
 		}
 		teardownNeo3DEngine();
-
-		if (postProcessShader != null) {
-			postProcessShader.dispose();
-		}
 
 		StageActivity stageActivity = StageActivity.activeStageActivity.get();
 		if (stageActivity != null) {
@@ -3097,7 +3051,6 @@ public class StageListener implements ApplicationListener {
 		org.catrobat.catroid.content.UdpManager.shutdown();
 		org.catrobat.catroid.content.LocalServer.stopAll();
 
-		sceneFbo.dispose();
 		GlobalShaderManager.INSTANCE.dispose();
 		GlobalShaderManager.INSTANCE.clear();
         org.catrobat.catroid.content.RenderTextureManager.INSTANCE.clearAll();
@@ -3118,9 +3071,6 @@ public class StageListener implements ApplicationListener {
 			plotActor.dispose();
 		}
 
-		if (postProcessBatch != null) {
-			postProcessBatch.dispose();
-		}
 		if (lightmapRenderer != null) {
 			try {
 				if (com.badlogic.gdx.Gdx.app != null

@@ -43,6 +43,7 @@ class PlotActor : Actor() {
     private val camera: OrthographicCamera
     private val screenRatio: Float
     private var region: TextureRegion? = null
+    private var hasContent = false
 
     init {
         val header = ProjectManager.getInstance().currentProject.xmlHeader
@@ -64,13 +65,29 @@ class PlotActor : Actor() {
 
     override fun draw(batch: Batch, parentAlpha: Float) {
         val buf = buffer ?: return
-        buf.begin()
         val listener = StageActivity.activeStageActivity.get()?.stageListener ?: return
+
+        var hasData = hasContent
+        if (!hasData) {
+            for (sprite in listener.spritesFromStage) {
+                val plot = sprite.plot
+                plot.setViewportSize(stage.viewport.camera)
+                if (plot.hasDataToDraw()) {
+                    hasData = true
+                }
+            }
+        }
+        if (!hasData) {
+            return
+        }
+
+        buf.begin()
         for (sprite in listener.spritesFromStage) {
             val plot = sprite.plot
             plot.drawLinesForSprite(screenRatio, stage.viewport.camera)
         }
         buf.end()
+        hasContent = true
 
         val r = region ?: TextureRegion(buf.colorBufferTexture).also {
             it.flip(false, true)
@@ -81,6 +98,7 @@ class PlotActor : Actor() {
 
     fun reset() {
         val buf = buffer ?: return
+        hasContent = false
         buf.begin()
         Gdx.gl20.glClear(GL20.GL_COLOR_BUFFER_BIT)
         buf.end()

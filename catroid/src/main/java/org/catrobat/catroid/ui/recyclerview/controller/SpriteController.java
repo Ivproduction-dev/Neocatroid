@@ -36,6 +36,7 @@ import org.catrobat.catroid.content.Scene;
 import org.catrobat.catroid.content.Script;
 import org.catrobat.catroid.content.Sprite;
 import org.catrobat.catroid.content.bricks.Brick;
+import org.catrobat.catroid.content.bricks.BrickBaseType;
 import org.catrobat.catroid.content.bricks.UserDefinedBrick;
 import org.catrobat.catroid.formulaeditor.UserList;
 import org.catrobat.catroid.formulaeditor.UserVariable;
@@ -145,9 +146,12 @@ public class SpriteController {
 
 		for (Script script : spriteToCopy.getScriptList()) {
 			try {
+				BrickBaseType.beginRuntimeClone();
 				sprite.addScript(scriptController.copy(script, currentProject, currentScene, sprite));
 			} catch (CloneNotSupportedException | IOException exception) {
 				Log.e(TAG, Log.getStackTraceString(exception));
+			} finally {
+				BrickBaseType.endRuntimeClone();
 			}
 		}
 
@@ -206,9 +210,12 @@ public class SpriteController {
 
 		for (Script script : spriteToCopy.getScriptList()) {
 			try {
+				BrickBaseType.beginRuntimeClone();
 				sprite.addScript(scriptController.copy(script, currentProject, currentScene, sprite));
 			} catch (CloneNotSupportedException | IOException exception) {
 				Log.e(TAG, Log.getStackTraceString(exception));
+			} finally {
+				BrickBaseType.endRuntimeClone();
 			}
 		}
 

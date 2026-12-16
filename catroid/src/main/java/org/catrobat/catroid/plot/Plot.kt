@@ -90,6 +90,16 @@ class Plot
         return drawQueue.size > 2 || (!drawQueue.isEmpty && drawQueue.last().size > 2)
     }
 
+    fun hasDataToDraw(): Boolean {
+        return canDraw()
+    }
+
+    fun setViewportSize(camera: Camera?) {
+        if (camera == null) return
+        width = camera.viewportWidth
+        height = camera.viewportHeight
+    }
+
     private fun updateQueue(){
         if (drawQueue.isEmpty || drawQueue.size == 1) return
         if(drawQueue.first().size == 1)

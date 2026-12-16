@@ -25,6 +25,15 @@ public class ShadowCaster {
 
     public ShadowFan computeFan(Light2D light, LightRaycaster raycaster, Set<String> noShadowSprites,
             int rayCount) {
+        if (rayCount <= 0) {
+            rayCount = DEFAULT_RAY_COUNT;
+        }
+        return computeFan(light, raycaster, noShadowSprites, rayCount,
+                new float[rayCount + 1], new float[rayCount + 1]);
+    }
+
+    public ShadowFan computeFan(Light2D light, LightRaycaster raycaster, Set<String> noShadowSprites,
+            int rayCount, float[] ringX, float[] ringY) {
         if (light == null) {
             return new ShadowFan(new float[1], new float[1], 0, false);
         }
@@ -43,8 +52,6 @@ public class ShadowCaster {
             sweepAngle = (float) (Math.PI / 2.0);  // 90 deg cone
         }
 
-        float[] ringX = new float[rayCount + 1];
-        float[] ringY = new float[rayCount + 1];
         boolean anyHit = false;
         if (raycaster == null || radius <= 0f) {
             fillSector(centerX, centerY, radius, startAngle, sweepAngle, ringX, ringY, rayCount);

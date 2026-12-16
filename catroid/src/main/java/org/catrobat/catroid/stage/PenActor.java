@@ -66,6 +66,7 @@ public class PenActor extends Actor {
     private float penAlpha = 1f;
     private int currentBlendMode = 0;
     private boolean needsFlush = false;
+    private boolean hasContent = false;
 
     private final Array<PenCommand> commandQueue = new Array<>(false, 1000);
 
@@ -254,11 +255,16 @@ public class PenActor extends Actor {
 
             buffer.end();
             needsFlush = false;
+            hasContent = true;
 
             Gdx.gl.glEnable(GL20.GL_BLEND);
             Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
 
             batch.begin();
+        }
+
+        if (!hasContent) {
+            return;
         }
 
         batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
@@ -268,6 +274,7 @@ public class PenActor extends Actor {
     public void reset() {
         if (buffer == null) return;
         commandQueue.clear();
+        hasContent = false;
         buffer.begin();
         Gdx.gl20.glClearColor(0f, 0f, 0f, 0f);
         Gdx.gl20.glClear(GL20.GL_COLOR_BUFFER_BIT);
@@ -281,14 +288,19 @@ public class PenActor extends Actor {
 
         buffer.begin();
         bufferBatch.begin();
+        boolean stamped = false;
         for (Sprite sprite : listener.getSpritesFromStage()) {
             if (sprite != null && sprite.penConfiguration != null && sprite.penConfiguration.hasStamp()) {
                 sprite.look.draw(bufferBatch, 1.0f);
                 sprite.penConfiguration.setStamp(false);
+                stamped = true;
             }
         }
         bufferBatch.end();
         buffer.end();
+        if (stamped) {
+            hasContent = true;
+        }
     }
 
     public FrameBuffer getBuffer() {
