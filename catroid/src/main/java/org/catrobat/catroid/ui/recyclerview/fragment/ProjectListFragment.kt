@@ -299,9 +299,11 @@ class ProjectListFragment : RecyclerViewFragment<ProjectData?>(), ProjectLoadLis
                 return true
             }
             R.id.menu_collab -> {
-                val act = activity as? androidx.appcompat.app.AppCompatActivity ?: return true
-                val curName = org.catrobat.catroid.ProjectManager.getInstance().currentProject?.name.orEmpty()
-                org.catrobat.catroid.collab.CollabDialog(act, curName).show()
+                if (org.catrobat.catroid.collab.CollabUi.ENABLED) {
+                    val act = activity as? androidx.appcompat.app.AppCompatActivity ?: return true
+                    val curName = org.catrobat.catroid.ProjectManager.getInstance().currentProject?.name.orEmpty()
+                    org.catrobat.catroid.collab.CollabDialog(act, curName).show()
+                }
                 return true
             }
             else -> return super.onOptionsItemSelected(item)

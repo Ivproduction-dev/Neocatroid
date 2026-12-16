@@ -617,8 +617,10 @@ class MainMenuActivity : BaseCastActivity(), ProjectLoadListener {
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         when (item.itemId) {
             R.id.menu_collab -> {
-                val currentProjectName = ProjectManager.getInstance().currentProject?.name ?: ""
-                org.catrobat.catroid.collab.CollabDialog(this, currentProjectName).show()
+                if (org.catrobat.catroid.collab.CollabUi.ENABLED) {
+                    val currentProjectName = ProjectManager.getInstance().currentProject?.name ?: ""
+                    org.catrobat.catroid.collab.CollabDialog(this, currentProjectName).show()
+                }
                 return true
             }
             R.id.menu_ai_chat -> {
