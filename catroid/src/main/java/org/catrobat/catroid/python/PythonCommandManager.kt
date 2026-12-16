@@ -29,6 +29,7 @@ class PythonCommandManager(
     var currentWorkingDirectory: File = project.filesDir
     private val mainThreadHandler = Handler(Looper.getMainLooper())
     private val aliases = mutableMapOf<String, String>()
+    private val commandHistory = mutableListOf<String>()
 
     fun executeCommandForResult(commandLine: String, onResult: (String) -> Unit) {
         val trimmedCommand = commandLine.trim()
@@ -93,6 +94,8 @@ class PythonCommandManager(
         val cmd = finalParts.first().lowercase()
         val args = finalParts.drop(1)
 
+        commandHistory.add(trimmedCommand)
+        if (commandHistory.size > 100) commandHistory.removeAt(0)
         outputListener?.onOutput("\n> $trimmedCommand\n")
 
 
@@ -117,6 +120,16 @@ class PythonCommandManager(
             "grep" -> handleGrep(args)
             "find" -> handleFind(args)
             "unzip" -> handleUnzip(args)
+            "head" -> handleHeadTail(args, true)
+            "tail" -> handleHeadTail(args, false)
+            "wc" -> handleWc(args)
+            "du" -> handleDu(args)
+            "df" -> handleDf()
+            "zip" -> handleZip(args)
+            "tar" -> handleTar(args)
+            "md5sum" -> handleMd5sum(args)
+            "date" -> handleDate()
+            "history" -> handleHistory()
             "sysinfo", "neofetch", "uname" -> handleSysInfo()
             "top", "free" -> handleMemoryInfo()
             "ml", "pocketensor", "pt" -> handleMlCommands(args)
@@ -131,7 +144,7 @@ class PythonCommandManager(
                 if (cmd.startsWith("./")) {
                     handleSh(listOf(cmd.removePrefix("./")), trimmedCommand)
                 } else {
-                    executePythonScript(trimmedCommand)
+                    printError("$cmd: command not found")
                 }
             }
         }
@@ -153,6 +166,11 @@ class PythonCommandManager(
             |  echo        - Print text or write to file (>, >>)
             |  find        - Find files by name
             |  unzip       - Extract zip archives
+            |  zip, tar    - Create archives, tar also lists and extracts
+            |  head, tail  - Show first or last lines of a file
+            |  wc          - Count lines, words and bytes
+            |  du, df      - Show disk usage and free space
+            |  md5sum      - Show MD5 checksum of a file
             |
             | TEXT & SYSTEM:
             |  nano, vi    - Open text editor
@@ -164,6 +182,8 @@ class PythonCommandManager(
             |  logcat      - View internal app logs
             |  sysinfo     - Display device information
             |  free        - Display memory usage
+            |  date        - Show current date and time
+            |  history     - Show command history
             |  clear       - Clear python environment & terminal
             |
             | ML, VM & PYTHON:
@@ -172,7 +192,7 @@ class PythonCommandManager(
             | GIT:
             |  git         - Version control (init, clone, status, add, commit, log, pull, push, remote)
             |
-            | NOTE: Any unknown command will be evaluated as a Python script
+            | NOTE: Unknown commands print command not found
         """.trimMargin()
 
         printOutput(helpText)
@@ -783,6 +803,285 @@ class PythonCommandManager(
         }.start()
     }
 
+
+    private fun handleHeadTail(args: List<String>, isHead: Boolean) {
+        val name = if (isHead) "head" else "tail"
+        var count = 10
+        var path: String? = null
+        var i = 0
+        while (i < args.size) {
+            when {
+                args[i] == "-n" && i + 1 < args.size -> {
+                    count = args[i + 1].toIntOrNull() ?: return printError("$name: invalid number '${args[i + 1]}'")
+                    i += 2
+                }
+                args[i].startsWith("-") && args[i].length > 1 && args[i].drop(1).all { it.isDigit() } -> {
+                    count = args[i].drop(1).toInt()
+                    i++
+                }
+                else -> {
+                    path = args[i]
+                    i++
+                }
+            }
+        }
+        if (path == null) return printError("$name: missing operand")
+        val file = getFile(path!!)
+        if (!file.exists()) return printError("$name: $path: No such file")
+        if (file.isDirectory) return printError("$name: $path: Is a directory")
+        try {
+            val lines = file.readLines()
+            val selected = if (isHead) lines.take(count.coerceAtLeast(0)) else lines.takeLast(count.coerceAtLeast(0))
+            if (selected.isEmpty()) printComplete() else printOutput(selected.joinToString("\n"))
+        } catch (e: Exception) {
+            printError("$name: ${e.message}")
+        }
+    }
+
+    private fun handleWc(args: List<String>) {
+        if (args.isEmpty()) return printError("wc: missing operand")
+        val file = getFile(args[0])
+        if (!file.exists()) return printError("wc: ${args[0]}: No such file")
+        if (file.isDirectory) return printError("wc: ${args[0]}: Is a directory")
+        try {
+            val text = file.readText()
+            val lines = if (text.isEmpty()) 0 else text.count { it == '\n' } + if (text.endsWith("\n")) 0 else 1
+            val words = text.split("\\s+".toRegex()).count { it.isNotEmpty() }
+            printOutput("$lines $words ${file.length()} ${args[0]}")
+        } catch (e: Exception) {
+            printError("wc: ${e.message}")
+        }
+    }
+
+    private fun handleDu(args: List<String>) {
+        val target = if (args.isNotEmpty()) getFile(args[0]) else currentWorkingDirectory
+        if (!target.exists()) return printError("du: cannot access '${args.firstOrNull()}': No such file or directory")
+        Thread {
+            try {
+                val size = if (target.isDirectory) target.walkTopDown().filter { it.isFile }.sumOf { it.length() } else target.length()
+                printOutput("$size\t${args.firstOrNull() ?: "."}")
+            } catch (e: Exception) {
+                printError("du: ${e.message}")
+            }
+        }.start()
+    }
+
+    private fun handleDf() {
+        val total = currentWorkingDirectory.totalSpace
+        val free = currentWorkingDirectory.usableSpace
+        printOutput("Filesystem 1K-blocks Used Available\n${currentWorkingDirectory.absolutePath} ${total / 1024} ${(total - free) / 1024} ${free / 1024}")
+    }
+
+    private fun handleZip(args: List<String>) {
+        if (args.size < 2) return printError("Usage: zip <archive.zip> <file or directory> [...]")
+        val archive = getFile(args[0])
+        val sources = args.drop(1).map { getFile(it) }
+        val missing = sources.firstOrNull { !it.exists() }
+        if (missing != null) return printError("zip: ${missing.name}: No such file or directory")
+        Thread {
+            try {
+                archive.parentFile?.mkdirs()
+                java.util.zip.ZipOutputStream(archive.outputStream()).use { zos ->
+                    for (source in sources) {
+                        val base = source.parentFile ?: currentWorkingDirectory
+                        val files = if (source.isDirectory) source.walkTopDown().toList() else listOf(source)
+                        for (file in files) {
+                            val entryName = file.relativeTo(base).path.replace(File.separator, "/") + if (file.isDirectory) "/" else ""
+                            zos.putNextEntry(java.util.zip.ZipEntry(entryName))
+                            if (file.isFile) file.inputStream().use { it.copyTo(zos) }
+                            zos.closeEntry()
+                        }
+                    }
+                }
+                printOutput("Archive created: ${archive.name}")
+            } catch (e: Exception) {
+                printError("zip error: ${e.message}")
+            }
+        }.start()
+    }
+
+    private fun handleTar(args: List<String>) {
+        if (args.size < 2) return printError("Usage: tar -cf <archive.tar> <file or directory> [...] | tar -tf <archive.tar> | tar -xf <archive.tar>")
+        val mode = args[0].removePrefix("-")
+        val archive = getFile(args[1])
+        Thread {
+            try {
+                when (mode) {
+                    "cf" -> {
+                        if (args.size < 3) return@Thread printError("tar: missing file operand")
+                        val sources = args.drop(2).map { getFile(it) }
+                        val missing = sources.firstOrNull { !it.exists() }
+                        if (missing != null) return@Thread printError("tar: ${missing.name}: No such file or directory")
+                        archive.parentFile?.mkdirs()
+                        archive.outputStream().use { out ->
+                            for (source in sources) {
+                                val base = source.parentFile ?: currentWorkingDirectory
+                                val files = if (source.isDirectory) source.walkTopDown().toList() else listOf(source)
+                                for (file in files) {
+                                    val entryName = file.relativeTo(base).path.replace(File.separator, "/") + if (file.isDirectory) "/" else ""
+                                    writeTarEntry(out, file, entryName)
+                                }
+                            }
+                            out.write(ByteArray(1024))
+                        }
+                        printOutput("Archive created: ${archive.name}")
+                    }
+                    "tf", "xf" -> {
+                        if (!archive.exists()) return@Thread printError("tar: ${args[1]}: No such file")
+                        val names = mutableListOf<String>()
+                        archive.inputStream().use { input ->
+                            val header = ByteArray(512)
+                            while (true) {
+                                val read = readFully(input, header)
+                                if (read < 512 || header.all { it == 0.toByte() }) break
+                                val name = tarName(header)
+                                val size = tarSize(header)
+                                val isDirectory = header[156] == '5'.code.toByte() || name.endsWith("/")
+                                names.add(name)
+                                if (mode == "xf" && name.isNotEmpty()) {
+                                    val target = File(currentWorkingDirectory, name).canonicalFile
+                                    val root = currentWorkingDirectory.canonicalFile
+                                    if (target.path != root.path && !target.path.startsWith(root.path + File.separator)) {
+                                        return@Thread printError("tar: $name: Path outside current directory")
+                                    }
+                                    if (isDirectory) {
+                                        target.mkdirs()
+                                        skipFully(input, paddedTarSize(size))
+                                    } else {
+                                        target.parentFile?.mkdirs()
+                                        target.outputStream().use { copyFully(input, it, size) }
+                                        skipFully(input, paddedTarSize(size) - size)
+                                    }
+                                } else {
+                                    skipFully(input, paddedTarSize(size))
+                                }
+                            }
+                        }
+                        if (mode == "tf") {
+                            if (names.isEmpty()) printComplete() else printOutput(names.joinToString("\n"))
+                        } else {
+                            printOutput("Archive extracted successfully.")
+                        }
+                    }
+                    else -> printError("tar: unsupported mode '${args[0]}'")
+                }
+            } catch (e: Exception) {
+                printError("tar error: ${e.message}")
+            }
+        }.start()
+    }
+
+    private fun writeTarEntry(out: java.io.OutputStream, file: File, entryName: String) {
+        val header = ByteArray(512)
+        fun put(offset: Int, length: Int, value: String) {
+            val bytes = value.toByteArray(Charsets.UTF_8)
+            System.arraycopy(bytes, 0, header, offset, minOf(bytes.size, length))
+        }
+        val nameBytes = entryName.toByteArray(Charsets.UTF_8)
+        if (nameBytes.size > 100) throw IllegalArgumentException("tar: path too long: $entryName")
+        put(0, 100, entryName)
+        put(100, 8, if (file.isDirectory) "0000755\u0000" else "0000644\u0000")
+        put(108, 8, "0000000\u0000")
+        put(116, 8, "0000000\u0000")
+        put(124, 12, "%011o\u0000".format(if (file.isDirectory) 0 else file.length()))
+        put(136, 12, "%011o\u0000".format(file.lastModified() / 1000))
+        for (i in 148 until 156) header[i] = ' '.code.toByte()
+        header[156] = if (file.isDirectory) '5'.code.toByte() else '0'.code.toByte()
+        put(257, 6, "ustar\u0000")
+        put(263, 2, "00")
+        val checksum = header.sumOf { it.toInt() and 0xFF }
+        put(148, 8, "%06o\u0000 ".format(checksum))
+        out.write(header)
+        if (file.isFile) {
+            file.inputStream().use { it.copyTo(out) }
+            val padding = paddedTarSize(file.length()) - file.length()
+            if (padding > 0) out.write(ByteArray(padding.toInt()))
+        }
+    }
+
+    private fun tarName(header: ByteArray): String {
+        fun field(offset: Int, length: Int): String {
+            val end = (offset until offset + length).firstOrNull { header[it] == 0.toByte() } ?: (offset + length)
+            return String(header, offset, end - offset, Charsets.UTF_8)
+        }
+        val prefix = field(345, 155)
+        val name = field(0, 100)
+        return if (prefix.isEmpty()) name else "$prefix/$name"
+    }
+
+    private fun tarSize(header: ByteArray): Long {
+        val text = String(header, 124, 12, Charsets.US_ASCII).trim { it == '\u0000' || it == ' ' }
+        return if (text.isEmpty()) 0 else text.toLong(8)
+    }
+
+    private fun paddedTarSize(size: Long): Long {
+        return ((size + 511) / 512) * 512
+    }
+
+    private fun readFully(input: java.io.InputStream, buffer: ByteArray): Int {
+        var total = 0
+        while (total < buffer.size) {
+            val read = input.read(buffer, total, buffer.size - total)
+            if (read < 0) break
+            total += read
+        }
+        return total
+    }
+
+    private fun copyFully(input: java.io.InputStream, out: java.io.OutputStream, size: Long) {
+        var remaining = size
+        val buffer = ByteArray(8192)
+        while (remaining > 0) {
+            val read = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+            if (read < 0) break
+            out.write(buffer, 0, read)
+            remaining -= read
+        }
+    }
+
+    private fun skipFully(input: java.io.InputStream, size: Long) {
+        var remaining = size
+        val buffer = ByteArray(8192)
+        while (remaining > 0) {
+            val read = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+            if (read < 0) break
+            remaining -= read
+        }
+    }
+
+    private fun handleMd5sum(args: List<String>) {
+        if (args.isEmpty()) return printError("md5sum: missing operand")
+        val file = getFile(args[0])
+        if (!file.exists()) return printError("md5sum: ${args[0]}: No such file")
+        if (file.isDirectory) return printError("md5sum: ${args[0]}: Is a directory")
+        Thread {
+            try {
+                val digest = java.security.MessageDigest.getInstance("MD5")
+                file.inputStream().use { input ->
+                    val buffer = ByteArray(8192)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        digest.update(buffer, 0, read)
+                    }
+                }
+                val hex = digest.digest().joinToString("") { "%02x".format(it) }
+                printOutput("$hex  ${args[0]}")
+            } catch (e: Exception) {
+                printError("md5sum: ${e.message}")
+            }
+        }.start()
+    }
+
+    private fun handleDate() {
+        val format = java.text.SimpleDateFormat("EEE MMM dd HH:mm:ss zzz yyyy", java.util.Locale.US)
+        printOutput(format.format(java.util.Date()))
+    }
+
+    private fun handleHistory() {
+        if (commandHistory.isEmpty()) printComplete()
+        else printOutput(commandHistory.mapIndexed { index, command -> "${index + 1}  $command" }.joinToString("\n"))
+    }
 
     private fun handleSysInfo() {
         val osName = android.os.Build.VERSION.RELEASE
