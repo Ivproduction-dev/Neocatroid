@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/actions_dialog_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <View
+        android:id="@+id/actions_dialog_scrim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/project_files_actions_scrim"
+        android:clickable="true"
+        android:focusable="true"
+        android:importantForAccessibility="no" />
+
+    <LinearLayout
+        android:id="@+id/actions_dialog_card"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:layout_marginHorizontal="@dimen/project_files_actions_card_margin_horizontal"
+        android:background="@drawable/bg_project_files_actions_card"
+        android:clickable="true"
+        android:elevation="8dp"
+        android:focusable="true"
+        android:orientation="horizontal"
+        android:paddingStart="@dimen/project_files_actions_card_padding_horizontal"
+        android:paddingTop="@dimen/project_files_actions_card_padding_vertical"
+        android:paddingEnd="@dimen/project_files_actions_card_padding_horizontal"
+        android:paddingBottom="@dimen/project_files_actions_card_padding_vertical">
+
+        <org.catrobat.catroid.ui.widgets.ActionTileView
+            android:id="@+id/action_add_file"
+            style="@style/NeoCatroid.ActionTile">
+
+            <ImageView
+                android:id="@+id/action_add_file_icon"
+                style="@style/NeoCatroid.ActionTileIcon"
+                android:src="@drawable/ic_action_add_file"
+                app:tint="@color/solid_white" />
+
+            <TextView
+                android:id="@+id/action_add_file_label"
+                style="@style/NeoCatroid.ActionTileLabel"
+                android:text="@string/project_files_action_add_file" />
+        </org.catrobat.catroid.ui.widgets.ActionTileView>
+
+        <org.catrobat.catroid.ui.widgets.ActionTileView
+            android:id="@+id/action_create_folder"
+            style="@style/NeoCatroid.ActionTile">
+
+            <ImageView
+                android:id="@+id/action_create_folder_icon"
+                style="@style/NeoCatroid.ActionTileIcon"
+                android:src="@drawable/ic_action_create_folder"
+                app:tint="@color/solid_white" />
+
+            <TextView
+                android:id="@+id/action_create_folder_label"
+                style="@style/NeoCatroid.ActionTileLabel"
+                android:text="@string/project_files_action_create_folder" />
+        </org.catrobat.catroid.ui.widgets.ActionTileView>
+
+        <org.catrobat.catroid.ui.widgets.ActionTileView
+            android:id="@+id/action_open_terminal"
+            style="@style/NeoCatroid.ActionTile">
+
+            <ImageView
+                android:id="@+id/action_open_terminal_icon"
+                style="@style/NeoCatroid.ActionTileIcon"
+                android:src="@drawable/ic_action_terminal"
+                app:tint="@color/solid_white" />
+
+            <TextView
+                android:id="@+id/action_open_terminal_label"
+                style="@style/NeoCatroid.ActionTileLabel"
+                android:text="@string/project_files_action_terminal" />
+        </org.catrobat.catroid.ui.widgets.ActionTileView>
+
+    </LinearLayout>
+
+</FrameLayout>

@@ -49,7 +49,7 @@ import org.catrobat.catroid.CatroidApplication
 import org.catrobat.catroid.ProjectManager
 import org.catrobat.catroid.R
 import org.catrobat.catroid.content.Project
-import org.catrobat.catroid.databinding.FragmentProjectFilesBinding
+import org.catrobat.catroid.databinding.FragmentProjectLibsBinding
 import org.catrobat.catroid.io.asynctask.saveProjectSerial
 import org.catrobat.catroid.libraries.LibraryManager
 import org.catrobat.catroid.stage.StageActivity
@@ -66,7 +66,7 @@ import kotlin.random.Random
 class ProjectLibsFragment : Fragment() {
 
     private val projectManager: ProjectManager by inject()
-    private var _binding: FragmentProjectFilesBinding? = null
+    private var _binding: FragmentProjectLibsBinding? = null
     private val binding get() = _binding!!
     private var project: Project? = null
     private var sceneName: String? = null
@@ -82,7 +82,7 @@ class ProjectLibsFragment : Fragment() {
         container: ViewGroup?,
         savedInstanceState: Bundle?
     ): View {
-        _binding = FragmentProjectFilesBinding.inflate(inflater, container, false)
+        _binding = FragmentProjectLibsBinding.inflate(inflater, container, false)
         recyclerView = binding.recyclerViewFiles
         binding.projectFilesCmd.hide()
         return binding.root

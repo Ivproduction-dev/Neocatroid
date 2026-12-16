@@ -13,6 +13,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.danvexteam.lunoscript_annotations.LunoClass
 import org.catrobat.catroid.R
 import org.catrobat.catroid.content.Project
+import java.io.File
 
 @LunoClass
 class FilesAdapter(
@@ -21,7 +22,9 @@ class FilesAdapter(
     private val onDelete: (String) -> Unit,
     private val onCopy: (String) -> Unit,
     private val onOpen: (String) -> Unit,
-    private val onRename: (String) -> Unit
+    private val onRename: (String) -> Unit,
+    private val directoryProvider: (() -> File?)? = null,
+    private val onOpenFolder: ((String) -> Unit)? = null
 ) : RecyclerView.Adapter<FilesAdapter.ViewHolder>() {
 
     class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
@@ -42,7 +45,13 @@ class FilesAdapter(
         val fileName = files[position]
         holder.fileName.text = fileName
 
-        val file = project?.getFile(fileName) ?: project?.getLib(fileName)
+        val dir = directoryProvider?.invoke()
+        val file = if (dir != null) {
+            File(dir, fileName)
+        } else {
+            project?.getFile(fileName) ?: project?.getLib(fileName)
+        }
+        val lockName = resolveLockName(file, dir, fileName)
         holder.deleteButton.visibility = View.VISIBLE
 
         if (file?.isDirectory == true) {
@@ -67,13 +76,13 @@ class FilesAdapter(
         }
 
         val density = holder.itemView.context.resources.displayMetrics.density
-        val locker = org.catrobat.catroid.collab.ScriptLockManager.projectFileLockerOf(fileName)
+        val locker = org.catrobat.catroid.collab.ScriptLockManager.projectFileLockerOf(lockName)
 
         if (locker != null) {
             holder.itemView.alpha = 0.72f
             val color = org.catrobat.catroid.collab.PresenceColors.colorInt(locker.colorHue)
             holder.itemView.foreground = org.catrobat.catroid.collab.PresenceBorderDrawable(listOf(color), density)
-        } else if (org.catrobat.catroid.collab.ScriptLockManager.isProjectFileHeldByMe(fileName)) {
+        } else if (org.catrobat.catroid.collab.ScriptLockManager.isProjectFileHeldByMe(lockName)) {
             holder.itemView.alpha = 1.0f
             val myColor = org.catrobat.catroid.collab.PresenceColors.colorInt(org.catrobat.catroid.collab.PresenceRenderer.myHue)
             holder.itemView.foreground = org.catrobat.catroid.collab.PresenceBorderDrawable(listOf(myColor), density)
@@ -85,7 +94,7 @@ class FilesAdapter(
         }
 
         holder.deleteButton.setOnClickListener {
-            val fileLocker = org.catrobat.catroid.collab.ScriptLockManager.projectFileLockerOf(fileName)
+            val fileLocker = org.catrobat.catroid.collab.ScriptLockManager.projectFileLockerOf(lockName)
             if (fileLocker != null) {
                 val context = holder.itemView.context
                 org.catrobat.catroid.utils.ToastUtil.showError(
@@ -98,6 +107,11 @@ class FilesAdapter(
         }
 
         holder.itemView.setOnClickListener { view ->
+            val openFolder = onOpenFolder
+            if (file?.isDirectory == true && openFolder != null) {
+                openFolder.invoke(fileName)
+                return@setOnClickListener
+            }
             val popup = androidx.appcompat.widget.PopupMenu(view.context, view)
             popup.menu.add(0, 1, 0, view.context.getString(R.string.project_files_menu_rename))
             popup.menu.add(0, 2, 1, view.context.getString(R.string.project_files_menu_open_code))
@@ -116,6 +130,16 @@ class FilesAdapter(
         holder.itemView.setOnLongClickListener {
             onCopy(fileName)
             true
+        }
+    }
+
+    private fun resolveLockName(file: File?, dir: File?, fallback: String): String {
+        if (dir == null || file == null) return fallback
+        val filesDir = project?.getFilesDir() ?: return fallback
+        return try {
+            file.relativeTo(filesDir).path
+        } catch (e: IllegalArgumentException) {
+            fallback
         }
     }
 

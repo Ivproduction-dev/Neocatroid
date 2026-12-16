@@ -6505,6 +6505,15 @@ where it goes well
     <string name="project_files_rename_title">Rename file</string>
     <string name="project_files_renamed">File renamed</string>
     <string name="project_files_rename_error">Failed to rename file</string>
+    <string name="project_files_action_add_file">Add file</string>
+    <string name="project_files_action_create_folder">Create folder</string>
+    <string name="project_files_action_terminal">Open terminal</string>
+    <string name="project_files_create_folder_title">New folder</string>
+    <string name="project_files_create_folder_hint">Folder name</string>
+    <string name="project_files_create_folder_error">Failed to create folder</string>
+    <string name="project_files_create_folder_error_name">Enter a folder name</string>
+    <string name="project_files_create_folder_error_chars">Invalid characters in folder name</string>
+    <string name="project_files_create_folder_error_exists">A folder with this name already exists</string>
     <string name="clipboard_tool_trim">Object only</string>
     <string name="v3_neoui_field_x">X %:</string>
     <string name="v3_neoui_field_y">Y %:</string>

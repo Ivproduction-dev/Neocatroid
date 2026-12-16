@@ -7069,6 +7069,15 @@ Catrobat — это визуальный язык программировани
     <string name="project_files_rename_title">Переименовать файл</string>
     <string name="project_files_renamed">Файл переименован</string>
     <string name="project_files_rename_error">Не удалось переименовать файл</string>
+    <string name="project_files_action_add_file">Добавить файл</string>
+    <string name="project_files_action_create_folder">Создать папку</string>
+    <string name="project_files_action_terminal">Открыть терминал</string>
+    <string name="project_files_create_folder_title">Новая папка</string>
+    <string name="project_files_create_folder_hint">Имя папки</string>
+    <string name="project_files_create_folder_error">Не удалось создать папку</string>
+    <string name="project_files_create_folder_error_name">Введите имя папки</string>
+    <string name="project_files_create_folder_error_chars">Недопустимые символы в имени папки</string>
+    <string name="project_files_create_folder_error_exists">Папка с таким именем уже существует</string>
     <string name="clipboard_tool_trim">Только объект</string>
     <string name="v3_neoui_field_x">X %:</string>
     <string name="v3_neoui_field_y">Y %:</string>

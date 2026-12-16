@@ -21,6 +21,7 @@
     <color name="advertising_button_background">#5A5A5C</color>
     <color name="button_bottom_bar">#48484A</color>
     <color name="button_border_top">#5A5A5C</color>
+    <color name="project_files_actions_scrim">#33000000</color>
 
     <!-- Accent Colors -->
     <color name="accent">#B0BEC5</color>

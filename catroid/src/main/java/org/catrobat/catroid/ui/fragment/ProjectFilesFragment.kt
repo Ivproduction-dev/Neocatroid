@@ -40,8 +40,10 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.fragment.app.Fragment
+import androidx.recyclerview.widget.ConcatAdapter
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.danvexteam.lunoscript_annotations.LunoClass
@@ -58,6 +60,8 @@ import org.catrobat.catroid.ui.BottomBar.hideBottomBar
 import org.catrobat.catroid.ui.PROJECT_DIR
 import org.catrobat.catroid.ui.ProjectUploadActivity
 import org.catrobat.catroid.ui.adapter.FilesAdapter
+import org.catrobat.catroid.ui.adapter.ProjectFilesParentAdapter
+import org.catrobat.catroid.ui.dialogs.ProjectFilesActionsDialog
 import org.catrobat.catroid.utils.SimpleTextEditorActivity
 import org.catrobat.catroid.utils.Utils
 import org.koin.android.ext.android.inject
@@ -75,7 +79,10 @@ class ProjectFilesFragment : Fragment() {
     private var sceneName: String? = null
     private lateinit var recyclerView: RecyclerView
     private lateinit var filesAdapter: FilesAdapter
+    private lateinit var parentFolderAdapter: ProjectFilesParentAdapter
     private var filesList = mutableListOf<String>()
+    private var filesRootDir: File? = null
+    private var currentDir: File? = null
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -99,7 +106,13 @@ class ProjectFilesFragment : Fragment() {
         setupRecyclerView()
 
         project?.let { proj ->
-            updateFilesList(File(proj.directory, "files").absoluteFile)
+            val root = File(proj.directory, "files").absoluteFile
+            if (!root.exists()) {
+                root.mkdirs()
+            }
+            filesRootDir = root
+            currentDir = root
+            reloadCurrentDirectory()
         }
 
         hideBottomBar(requireActivity())
@@ -107,14 +120,106 @@ class ProjectFilesFragment : Fragment() {
 
     private fun setupAdd() {
         binding.projectFilesAdd.setOnClickListener {
-            handleAdd()
+            showActionsDialog()
         }
-        binding.projectFilesCmd.setOnClickListener {
-            handleCmd()
+    }
+
+    private fun showActionsDialog() {
+        if (!isAdded) return
+        ProjectFilesActionsDialog(
+            context = requireContext(),
+            onAddFile = { handleAdd() },
+            onCreateFolder = { handleCreateFolder() },
+            onOpenTerminal = { handleCmd() }
+        ).show()
+    }
+
+    private fun reloadCurrentDirectory() {
+        val dir = currentDir ?: return
+        val names = dir.listFiles()?.map { it.name } ?: emptyList()
+        filesList.clear()
+        filesList.addAll(names)
+        filesAdapter.notifyDataSetChanged()
+        updateParentFolderCard()
+    }
+
+    private fun updateParentFolderCard() {
+        val root = filesRootDir
+        val dir = currentDir
+        val insideFolder = root != null && dir != null &&
+            dir.absolutePath != root.absolutePath
+        parentFolderAdapter.setFolder(if (insideFolder && dir != null) dir.name else null)
+    }
+
+    private fun enterFolder(folder: File) {
+        if (!folder.isDirectory) return
+        currentDir = folder.absoluteFile
+        reloadCurrentDirectory()
+    }
+
+    private fun openChildFolder(folderName: String) {
+        val dir = currentDir ?: return
+        val folder = File(dir, folderName)
+        if (folder.isDirectory) {
+            enterFolder(folder)
         }
-        binding.projectFilesNew.setOnClickListener {
-            handleNewFile()
+    }
+
+    private fun navigateUp() {
+        val root = filesRootDir ?: return
+        val dir = currentDir ?: return
+        if (dir.absolutePath == root.absolutePath) return
+        currentDir = dir.parentFile?.absoluteFile ?: root
+        reloadCurrentDirectory()
+    }
+
+    private fun handleCreateFolder() {
+        val dir = currentDir ?: return
+        val context = requireContext()
+        val nameInput = EditText(context).apply {
+            hint = context.getString(R.string.project_files_create_folder_hint)
+            setSingleLine(true)
+            setTextColor(ContextCompat.getColor(context, R.color.solid_white))
+            setHintTextColor(ContextCompat.getColor(context, R.color.text_secondary))
         }
+        val density = resources.displayMetrics.density
+        val container = android.widget.FrameLayout(context).apply {
+            setPadding(
+                (16 * density).toInt(),
+                (8 * density).toInt(),
+                (16 * density).toInt(),
+                0
+            )
+            addView(nameInput)
+        }
+
+        AlertDialog.Builder(context)
+            .setTitle(R.string.project_files_create_folder_title)
+            .setView(container)
+            .setPositiveButton(R.string.ok) { _, _ ->
+                val rawName = nameInput.text.toString().trim()
+                if (rawName.isEmpty()) {
+                    Toast.makeText(context, R.string.project_files_create_folder_error_name, Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                if ("[\\\\/:*?\"<>|]".toRegex().containsMatchIn(rawName)) {
+                    Toast.makeText(context, R.string.project_files_create_folder_error_chars, Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                val folder = File(dir, rawName)
+                if (folder.exists()) {
+                    Toast.makeText(context, R.string.project_files_create_folder_error_exists, Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                if (folder.mkdirs()) {
+                    org.catrobat.catroid.collab.SyncWorker.markDirty()
+                    enterFolder(folder)
+                } else {
+                    Toast.makeText(context, R.string.project_files_create_folder_error, Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton(R.string.cancel_button_text, null)
+            .show()
     }
 
     private fun handleNewFile() {
@@ -183,14 +288,19 @@ class ProjectFilesFragment : Fragment() {
     }
 
     private fun setupRecyclerView() {
-        filesAdapter = FilesAdapter(project, filesList,
-            { fileName -> deleteFile(fileName) },
-            { fileName -> copyFile(fileName) },
-            { fileName -> openFile(fileName) },
-            { fileName -> renameFile(fileName) }
+        parentFolderAdapter = ProjectFilesParentAdapter { navigateUp() }
+        filesAdapter = FilesAdapter(
+            project = project,
+            files = filesList,
+            onDelete = { fileName -> deleteFile(fileName) },
+            onCopy = { fileName -> copyFile(fileName) },
+            onOpen = { fileName -> openFile(fileName) },
+            onRename = { fileName -> renameFile(fileName) },
+            directoryProvider = { currentDir },
+            onOpenFolder = { folderName -> openChildFolder(folderName) }
         )
         recyclerView.layoutManager = LinearLayoutManager(requireContext())
-        recyclerView.adapter = filesAdapter
+        recyclerView.adapter = ConcatAdapter(parentFolderAdapter, filesAdapter)
     }
 
     private fun handleCmd() {
@@ -211,7 +321,7 @@ class ProjectFilesFragment : Fragment() {
 
     private fun openFile(fileName: String) {
         project?.let {
-            val fileDirectory = File(it.directory, "files")
+            val fileDirectory = currentDir ?: File(it.directory, "files")
             val file = File(fileDirectory, fileName)
 
             if (!file.exists()) {
@@ -255,7 +365,7 @@ class ProjectFilesFragment : Fragment() {
 
     private fun renameFile(fileName: String) {
         project?.let {
-            val dir = File(it.directory, "files")
+            val dir = currentDir ?: File(it.directory, "files")
             val file = File(dir, fileName)
             if (!file.exists()) {
                 Toast.makeText(requireContext(), "Файл не найден", Toast.LENGTH_SHORT).show()
@@ -308,7 +418,15 @@ class ProjectFilesFragment : Fragment() {
     }
 
     private fun deleteFile(fileName: String) {
-        val locker = org.catrobat.catroid.collab.ScriptLockManager.projectFileLockerOf(fileName)
+        val dir = currentDir ?: return
+        val file = File(dir.absolutePath, fileName)
+        val root = filesRootDir ?: dir
+        val lockName = try {
+            file.relativeTo(root).path
+        } catch (e: IllegalArgumentException) {
+            fileName
+        }
+        val locker = org.catrobat.catroid.collab.ScriptLockManager.projectFileLockerOf(lockName)
         if (locker != null) {
             org.catrobat.catroid.utils.ToastUtil.showError(
                 requireContext(),
@@ -316,17 +434,13 @@ class ProjectFilesFragment : Fragment() {
             )
             return
         }
-        project?.let {
-            val dir = File(it.directory, "files")
-            val file = File(dir.absolutePath, fileName)
-            if (file.exists() && file.delete()) {
-                updateFilesList(dir)
-                org.catrobat.catroid.collab.SyncWorker.markDirty()
-                Toast.makeText(requireContext(), "Файл удален", Toast.LENGTH_SHORT).show()
-            } else {
-                Toast.makeText(requireContext(), "Ошибка при удалении файла", Toast.LENGTH_SHORT)
-                    .show()
-            }
+        if (file.exists() && file.delete()) {
+            updateFilesList(dir)
+            org.catrobat.catroid.collab.SyncWorker.markDirty()
+            Toast.makeText(requireContext(), "Файл удален", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(requireContext(), "Ошибка при удалении файла", Toast.LENGTH_SHORT)
+                .show()
         }
     }
 
@@ -365,7 +479,15 @@ class ProjectFilesFragment : Fragment() {
         }
         hideBottomBar(requireActivity())
         project?.let { proj ->
-            updateFilesList(File(proj.directory, "files").absoluteFile)
+            val root = filesRootDir
+                ?: File(proj.directory, "files").absoluteFile.also { filesRootDir = it }
+            if (currentDir?.exists() != true) {
+                currentDir = root
+                reloadCurrentDirectory()
+            } else {
+                updateFilesList(currentDir ?: root)
+                updateParentFolderCard()
+            }
         }
         val sid = org.catrobat.catroid.collab.CollabSession.sessionId
         if (org.catrobat.catroid.collab.CollabSession.isActive && sid != null) {
@@ -406,7 +528,7 @@ class ProjectFilesFragment : Fragment() {
         val proj = project ?: return
         val fileName = getFileName(uri)
 
-        val filesDir = File(proj.directory, "files")
+        val filesDir = currentDir ?: File(proj.directory, "files")
 
         if (!filesDir.exists()) {
             filesDir.mkdirs()
