@@ -18,7 +18,7 @@ import java.io.File
 @LunoClass
 class FilesAdapter(
     private val project: Project?,
-    private val files: List<String>,
+    private val files: MutableList<String>,
     private val onDelete: (String) -> Unit,
     private val onCopy: (String) -> Unit,
     private val onOpen: (String) -> Unit,
@@ -96,6 +96,7 @@ class FilesAdapter(
             val popup = androidx.appcompat.widget.PopupMenu(anchor.context, anchor)
             popup.menu.add(0, 1, 0, anchor.context.getString(R.string.delete))
             popup.menu.add(0, 2, 1, anchor.context.getString(R.string.project_files_menu_rename))
+            popup.menu.add(0, 3, 2, anchor.context.getString(R.string.project_files_menu_copy_name))
             popup.setOnMenuItemClickListener { item ->
                 when (item.itemId) {
                     1 -> {
@@ -111,6 +112,7 @@ class FilesAdapter(
                         }
                     }
                     2 -> onRename(fileName)
+                    3 -> onCopy(fileName)
                 }
                 true
             }
@@ -124,11 +126,15 @@ class FilesAdapter(
                 onOpen(fileName)
             }
         }
+    }
 
-        holder.itemView.setOnLongClickListener {
-            onCopy(fileName)
-            true
-        }
+    fun moveItem(fromPosition: Int, toPosition: Int): Boolean {
+        if (fromPosition !in files.indices || toPosition !in files.indices) return false
+        if (fromPosition == toPosition) return false
+        val item = files.removeAt(fromPosition)
+        files.add(toPosition, item)
+        notifyItemMoved(fromPosition, toPosition)
+        return true
     }
 
     private fun resolveLockName(file: File?, dir: File?, fallback: String): String {

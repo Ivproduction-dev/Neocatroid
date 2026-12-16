@@ -47,6 +47,7 @@ import androidx.core.content.FileProvider
 import androidx.core.view.doOnLayout
 import androidx.fragment.app.Fragment
 import androidx.recyclerview.widget.ConcatAdapter
+import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.danvexteam.lunoscript_annotations.LunoClass
@@ -63,6 +64,7 @@ import org.catrobat.catroid.ui.BottomBar.hideBottomBar
 import org.catrobat.catroid.ui.PROJECT_DIR
 import org.catrobat.catroid.ui.ProjectUploadActivity
 import org.catrobat.catroid.ui.adapter.FilesAdapter
+import org.catrobat.catroid.ui.adapter.FilesDragCallback
 import org.catrobat.catroid.ui.adapter.ProjectFilesParentAdapter
 import org.catrobat.catroid.ui.animation.DeckShuffleAnimator
 import org.catrobat.catroid.ui.dialogs.ProjectFilesActionsDialog
@@ -145,10 +147,38 @@ class ProjectFilesFragment : Fragment() {
         val dir = currentDir ?: return
         val names = dir.listFiles()?.map { it.name } ?: emptyList()
         filesList.clear()
-        filesList.addAll(names)
+        filesList.addAll(orderedNames(dir, names))
         filesAdapter.notifyDataSetChanged()
         updateParentFolderCard()
     }
+
+    private fun orderedNames(dir: File, names: List<String>): List<String> {
+        val saved = filesOrderPrefs().getString(dir.absolutePath, null) ?: return names
+        if (saved.isEmpty()) return names
+        val ordered = mutableListOf<String>()
+        val present = names.toSet()
+        for (name in saved.split('\n')) {
+            if (name in present && name !in ordered) {
+                ordered.add(name)
+            }
+        }
+        for (name in names) {
+            if (name !in ordered) {
+                ordered.add(name)
+            }
+        }
+        return ordered
+    }
+
+    private fun saveCurrentOrder() {
+        val dir = currentDir ?: return
+        filesOrderPrefs().edit()
+            .putString(dir.absolutePath, filesList.joinToString("\n"))
+            .apply()
+    }
+
+    private fun filesOrderPrefs() =
+        requireContext().getSharedPreferences("project_files_order", Context.MODE_PRIVATE)
 
     private fun updateParentFolderCard() {
         val root = filesRootDir
@@ -377,6 +407,12 @@ class ProjectFilesFragment : Fragment() {
         )
         recyclerView.layoutManager = LinearLayoutManager(requireContext())
         recyclerView.adapter = ConcatAdapter(parentFolderAdapter, filesAdapter)
+        val dragCallback = FilesDragCallback(
+            filesAdapter = filesAdapter,
+            parentItemCount = { parentFolderAdapter.itemCount },
+            onOrderChanged = { saveCurrentOrder() }
+        )
+        ItemTouchHelper(dragCallback).attachToRecyclerView(recyclerView)
     }
 
     private fun handleCmd() {

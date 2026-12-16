@@ -39,6 +39,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
 import androidx.fragment.app.Fragment
+import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.transition.Visibility
@@ -57,6 +58,7 @@ import org.catrobat.catroid.ui.BottomBar.hideBottomBar
 import org.catrobat.catroid.ui.PROJECT_DIR
 import org.catrobat.catroid.ui.ProjectUploadActivity
 import org.catrobat.catroid.ui.adapter.FilesAdapter
+import org.catrobat.catroid.ui.adapter.FilesDragCallback
 import org.catrobat.catroid.utils.Utils
 import org.koin.android.ext.android.inject
 import java.io.File
@@ -121,6 +123,12 @@ class ProjectLibsFragment : Fragment() {
         )
         recyclerView.layoutManager = LinearLayoutManager(requireContext())
         recyclerView.adapter = filesAdapter
+        val dragCallback = FilesDragCallback(
+            filesAdapter = filesAdapter,
+            parentItemCount = { 0 },
+            onOrderChanged = {}
+        )
+        ItemTouchHelper(dragCallback).attachToRecyclerView(recyclerView)
     }
 
     private fun renameFile(fileName: String) {
