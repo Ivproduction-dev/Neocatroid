@@ -128,7 +128,7 @@ public class LookData implements Cloneable, Nameable, Serializable {
 
 	@Override
 	public int hashCode() {
-		return Objects.hash(lookId);
+		return lookId == null ? 0 : lookId.hashCode();
 	}
 
 	public String getName() {

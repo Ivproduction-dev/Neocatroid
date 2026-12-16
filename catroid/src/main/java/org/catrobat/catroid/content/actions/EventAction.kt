@@ -33,10 +33,14 @@ abstract class EventAction : AsynchronousAction() {
     var wait = false
 
     override fun initialize() {
-        event = getEventId()?.let { EventWrapper(it, wait) }
-        if (event != null) {
+        val eventId = getEventId()
+        val currentEvent = eventId?.let { EventWrapper(it, wait) }
+        event = currentEvent
+        if (currentEvent != null && eventId != null) {
             receivingSprites.forEach { sprite ->
-                sprite.look.fire(event)
+                if (sprite.idToEventThreadMap?.containsKey(eventId) == true) {
+                    sprite.look.fire(currentEvent)
+                }
             }
         }
     }

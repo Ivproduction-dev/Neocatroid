@@ -30,6 +30,9 @@ public class SetLookEventId extends EventId {
 	public final Sprite sprite;
 	public final LookData lookData;
 
+	private transient volatile int cachedHashCode;
+	private transient volatile boolean cachedHashCodeValid;
+
 	public SetLookEventId(Sprite sprite, LookData lookData) {
 		this.sprite = sprite;
 		this.lookData = lookData;
@@ -54,9 +57,13 @@ public class SetLookEventId extends EventId {
 
 	@Override
 	public int hashCode() {
-		int result = super.hashCode();
-		result = 31 * result + sprite.hashCode();
-		result = 31 * result + (lookData != null ? lookData.hashCode() : 0);
-		return result;
+		if (!cachedHashCodeValid) {
+			int result = super.hashCode();
+			result = 31 * result + sprite.hashCode();
+			result = 31 * result + (lookData != null ? lookData.hashCode() : 0);
+			cachedHashCode = result;
+			cachedHashCodeValid = true;
+		}
+		return cachedHashCode;
 	}
 }

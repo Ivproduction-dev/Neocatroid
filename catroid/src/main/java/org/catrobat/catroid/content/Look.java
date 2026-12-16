@@ -819,8 +819,13 @@ public class Look extends Image {
 			setPosition(newX, newY);
 			setOrigin(getWidth() / 2f, getHeight() / 2f);
 			TextureRegion region = lookData.getTextureRegion();
-			TextureRegionDrawable drawable = new TextureRegionDrawable(region);
-			setDrawable(drawable);
+			Drawable currentDrawable = getDrawable();
+			if (currentDrawable instanceof TextureRegionDrawable) {
+				((TextureRegionDrawable) currentDrawable).setRegion(region);
+			} else {
+				TextureRegionDrawable drawable = new TextureRegionDrawable(region);
+				setDrawable(drawable);
+			}
 			flipLookDataIfNeeded(getRotationMode());
 			if (refreshShader) {
 				refreshShader();
