@@ -47,8 +47,11 @@ import org.powermock.core.classloader.annotations.PrepareForTest;
 import org.powermock.modules.junit4.PowerMockRunner;
 
 import java.io.File;
+import java.util.Collections;
 
 import static junit.framework.Assert.assertEquals;
+import static junit.framework.Assert.assertFalse;
+import static junit.framework.Assert.assertTrue;
 
 import static org.mockito.Mockito.when;
 
@@ -149,5 +152,51 @@ public class WhenBackgroundChangesScriptTest {
 		}
 
 		assertEquals((float) position, sprite.look.getXInUserInterfaceDimensionUnit());
+	}
+
+	@Test
+	public void testListenerRegisteredAfterSceneStartReceivesEventInSameFrame() {
+		final int position = 15;
+		SetBackgroundBrick setBackgroundBrick = new SetBackgroundBrick();
+		setBackgroundBrick.setLook(bg2);
+		startScript.addBrick(setBackgroundBrick);
+		whenBgChangesScript.addBrick(new SetXBrick(position));
+
+		Sprite.recalculateLookListener(Collections.<Sprite>emptyList());
+		assertFalse(Sprite.hasLookListener());
+
+		sprite.initializeEventThreads(EventId.START);
+		assertTrue(Sprite.hasLookListener());
+
+		while (!sprite.look.haveAllThreadsFinished()) {
+			sprite.look.act(1.0f);
+		}
+
+		assertEquals((float) position, sprite.look.getXInUserInterfaceDimensionUnit());
+	}
+
+	@Test
+	public void testSceneStartWithoutLookListenerScriptsKeepsFlagDown() {
+		Sprite plainSprite = new Sprite("plainSprite");
+		plainSprite.addScript(new StartScript());
+
+		Sprite.recalculateLookListener(Collections.<Sprite>emptyList());
+		assertFalse(Sprite.hasLookListener());
+
+		plainSprite.initializeEventThreads(EventId.START);
+		assertFalse(Sprite.hasLookListener());
+	}
+
+	@Test
+	public void testRecalculatePicksUpListenersOfRestoredSprites() {
+		whenBgChangesScript.addBrick(new SetXBrick(15));
+		sprite.initializeEventThreads(EventId.START);
+		assertTrue(Sprite.hasLookListener());
+
+		Sprite.recalculateLookListener(Collections.<Sprite>emptyList());
+		assertFalse(Sprite.hasLookListener());
+
+		Sprite.recalculateLookListener(Collections.singletonList(sprite));
+		assertTrue(Sprite.hasLookListener());
 	}
 }

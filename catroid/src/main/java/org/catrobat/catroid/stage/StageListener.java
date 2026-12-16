@@ -534,6 +534,7 @@ public class StageListener implements ApplicationListener {
 		sprites = new CopyOnWriteArrayList<>(scene.getSpriteList());
 		loadGlobalSprites();
 		LookAtlas.invalidate();
+		Sprite.recalculateLookListener(sprites);
 
 		resetConditionScriptTriggers();
 
@@ -2204,6 +2205,10 @@ public class StageListener implements ApplicationListener {
 			setSchedulerStateForAllLooks(ThreadScheduler.RUNNING);
 			SoundManager.getInstance().resume();
 			MidiSoundManager.getInstance().resume();
+		}
+
+		if (sprites != null) {
+			Sprite.recalculateLookListener(sprites);
 		}
 
 		for (Sprite sprite : sprites) {

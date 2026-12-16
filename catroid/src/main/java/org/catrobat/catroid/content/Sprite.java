@@ -56,6 +56,7 @@ import org.catrobat.catroid.content.bricks.WhenFirebaseChangedBrick;
 import org.catrobat.catroid.content.bricks.WhenFirebaseChildChangedBrick;
 import org.catrobat.catroid.content.bricks.WhenFirestoreChangedBrick;
 import org.catrobat.catroid.content.eventids.EventId;
+import org.catrobat.catroid.content.eventids.SetLookEventId;
 import org.catrobat.catroid.embroidery.RunningStitch;
 import org.catrobat.catroid.formulaeditor.Formula;
 import org.catrobat.catroid.formulaeditor.FormulaElement;
@@ -106,6 +107,8 @@ public class Sprite implements Nameable, Serializable {
 	private static final long serialVersionUID = 1L;
 
 	private static final String TAG = Sprite.class.getSimpleName();
+
+	private static volatile boolean hasLookListener;
 
 	public transient Look look = new Look(this);
 	public transient PenConfiguration penConfiguration = new PenConfiguration();
@@ -749,7 +752,36 @@ public class Sprite implements Nameable, Serializable {
 		if (script.isCommentedOut()) {
 			return;
 		}
-		idToEventThreadMap.put(script.createEventId(this), createSequenceAction(script));
+		EventId eventId = script.createEventId(this);
+		if (eventId instanceof SetLookEventId) {
+			hasLookListener = true;
+		}
+		idToEventThreadMap.put(eventId, createSequenceAction(script));
+	}
+
+	public static boolean hasLookListener() {
+		return hasLookListener;
+	}
+
+	public static void recalculateLookListener(Iterable<Sprite> spriteList) {
+		boolean found = false;
+		if (spriteList != null) {
+			for (Sprite sprite : spriteList) {
+				if (sprite == null || sprite.idToEventThreadMap == null) {
+					continue;
+				}
+				for (EventId eventId : sprite.idToEventThreadMap.keySet()) {
+					if (eventId instanceof SetLookEventId) {
+						found = true;
+						break;
+					}
+				}
+				if (found) {
+					break;
+				}
+			}
+		}
+		hasLookListener = found;
 	}
 
 	public ActionFactory getActionFactory() {
