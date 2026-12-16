@@ -293,6 +293,10 @@ class ProjectActivity : BaseCastActivity() {
         menu.findItem(R.id.from_local).isVisible = false
         menu.findItem(R.id.edit).isVisible = false
         menu.findItem(R.id.scene_transition).isVisible = false
+        menu.findItem(R.id.project_libs).isVisible = false
+        menu.findItem(R.id.show_details).isVisible = false
+        menu.findItem(R.id.new_scene).isVisible = false
+        menu.findItem(R.id.new_group).isVisible = false
         for (index in 0 until menu.size()) {
             val item = menu.getItem(index)
             item.icon?.let { icon ->

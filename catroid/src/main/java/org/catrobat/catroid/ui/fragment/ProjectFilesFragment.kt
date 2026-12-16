@@ -169,9 +169,22 @@ class ProjectFilesFragment : Fragment() {
             if (mode != sortMode) {
                 sortMode = mode
                 filesOrderPrefs().edit().putInt(SORT_MODE_KEY, mode.ordinal).apply()
-                reloadCurrentDirectory()
+                applySortOrder()
             }
         }.show()
+    }
+
+    private fun applySortOrder() {
+        val dir = currentDir ?: return
+        if (deckShuffleRunning) return
+        val target = orderedNames(dir, filesList)
+        for (targetIndex in target.indices) {
+            val currentIndex = filesList.indexOf(target[targetIndex])
+            if (currentIndex < 0 || currentIndex == targetIndex) continue
+            val name = filesList.removeAt(currentIndex)
+            filesList.add(targetIndex, name)
+            filesAdapter.notifyItemMoved(currentIndex, targetIndex)
+        }
     }
 
     private fun reloadCurrentDirectory() {
