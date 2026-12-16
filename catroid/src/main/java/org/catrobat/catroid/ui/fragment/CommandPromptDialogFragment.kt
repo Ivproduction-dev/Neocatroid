@@ -118,7 +118,7 @@ class CommandPromptDialogFragment : DialogFragment(), CommandOutputListener {
 
         binding.terminalOutput.typeface = Typeface.MONOSPACE
 
-        val welcomeMsg = "Shell 1.2\nLinux coreutils available (ls, cd, cp, rm, cat, nano, etc.)\n\n"
+        val welcomeMsg = "Shell 1.3\nLinux coreutils available (ls, cd, cp, rm, cat, nano, etc.)\n\n"
         binding.terminalOutput.text = SyntaxHighlighter.highlight(welcomeMsg)
         updatePrompt()
     }
