@@ -24,7 +24,7 @@ class FilesAdapter(
     private val onOpen: (String) -> Unit,
     private val onRename: (String) -> Unit,
     private val directoryProvider: (() -> File?)? = null,
-    private val onOpenFolder: ((String) -> Unit)? = null
+    private val onOpenFolder: ((String, View) -> Unit)? = null
 ) : RecyclerView.Adapter<FilesAdapter.ViewHolder>() {
 
     class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
@@ -117,9 +117,9 @@ class FilesAdapter(
             popup.show()
         }
 
-        holder.itemView.setOnClickListener {
+        holder.itemView.setOnClickListener { card ->
             if (file?.isDirectory == true && onOpenFolder != null) {
-                onOpenFolder.invoke(fileName)
+                onOpenFolder.invoke(fileName, card)
             } else {
                 onOpen(fileName)
             }

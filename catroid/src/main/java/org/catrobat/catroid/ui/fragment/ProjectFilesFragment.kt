@@ -28,6 +28,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.PointF
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
@@ -38,10 +39,12 @@ import android.view.ViewGroup
 import android.widget.Toast
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.RelativeLayout
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.view.doOnLayout
 import androidx.fragment.app.Fragment
 import androidx.recyclerview.widget.ConcatAdapter
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -61,6 +64,7 @@ import org.catrobat.catroid.ui.PROJECT_DIR
 import org.catrobat.catroid.ui.ProjectUploadActivity
 import org.catrobat.catroid.ui.adapter.FilesAdapter
 import org.catrobat.catroid.ui.adapter.ProjectFilesParentAdapter
+import org.catrobat.catroid.ui.animation.DeckShuffleAnimator
 import org.catrobat.catroid.ui.dialogs.ProjectFilesActionsDialog
 import org.catrobat.catroid.utils.SimpleTextEditorActivity
 import org.catrobat.catroid.utils.Utils
@@ -80,9 +84,12 @@ class ProjectFilesFragment : Fragment() {
     private lateinit var recyclerView: RecyclerView
     private lateinit var filesAdapter: FilesAdapter
     private lateinit var parentFolderAdapter: ProjectFilesParentAdapter
+    private lateinit var deckShuffle: DeckShuffleAnimator
     private var filesList = mutableListOf<String>()
     private var filesRootDir: File? = null
     private var currentDir: File? = null
+    private var deckShuffleRunning = false
+    private var transitionOverlay: View? = null
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -151,26 +158,94 @@ class ProjectFilesFragment : Fragment() {
         parentFolderAdapter.setVisible(insideFolder)
     }
 
-    private fun enterFolder(folder: File) {
-        if (!folder.isDirectory) return
-        currentDir = folder.absoluteFile
-        reloadCurrentDirectory()
-    }
-
-    private fun openChildFolder(folderName: String) {
-        val dir = currentDir ?: return
-        val folder = File(dir, folderName)
-        if (folder.isDirectory) {
-            enterFolder(folder)
+    private fun enterFolder(folder: File, anchorView: View? = null) {
+        if (!folder.isDirectory || deckShuffleRunning) return
+        if (!isAdded || _binding == null || !::deckShuffle.isInitialized || recyclerView.width == 0) {
+            currentDir = folder.absoluteFile
+            reloadCurrentDirectory()
+            return
+        }
+        val anchor = anchorPoint(anchorView)
+        deckShuffleRunning = true
+        showTransitionOverlay()
+        recyclerView.itemAnimator?.endAnimations()
+        deckShuffle.animateOut(anchor) {
+            if (!isAdded || _binding == null) {
+                finishDeckShuffle()
+                return@animateOut
+            }
+            currentDir = folder.absoluteFile
+            reloadCurrentDirectory()
+            recyclerView.post {
+                if (!isAdded || _binding == null) {
+                    finishDeckShuffle()
+                    return@post
+                }
+                recyclerView.doOnLayout {
+                    if (!isAdded || _binding == null) {
+                        finishDeckShuffle()
+                        return@doOnLayout
+                    }
+                    deckShuffle.animateIn(anchor) { finishDeckShuffle() }
+                }
+            }
         }
     }
 
-    private fun navigateUp() {
+    private fun openChildFolder(folderName: String, anchor: View) {
+        val dir = currentDir ?: return
+        val folder = File(dir, folderName)
+        if (folder.isDirectory) {
+            enterFolder(folder, anchor)
+        }
+    }
+
+    private fun navigateUp(anchor: View) {
         val root = filesRootDir ?: return
         val dir = currentDir ?: return
         if (dir.absolutePath == root.absolutePath) return
-        currentDir = dir.parentFile?.absoluteFile ?: root
-        reloadCurrentDirectory()
+        enterFolder(dir.parentFile?.absoluteFile ?: root, anchor)
+    }
+
+    private fun anchorPoint(view: View?): PointF {
+        val fallback = PointF(recyclerView.width / 2f, recyclerView.height / 2f)
+        if (view == null || !view.isAttachedToWindow || !recyclerView.isAttachedToWindow) return fallback
+        val rvLocation = IntArray(2)
+        val viewLocation = IntArray(2)
+        recyclerView.getLocationInWindow(rvLocation)
+        view.getLocationInWindow(viewLocation)
+        return PointF(
+            viewLocation[0] - rvLocation[0] + view.width / 2f,
+            viewLocation[1] - rvLocation[1] + view.height / 2f
+        )
+    }
+
+    private fun showTransitionOverlay() {
+        if (transitionOverlay != null) return
+        val overlay = View(requireContext()).apply {
+            isClickable = true
+            isFocusable = true
+            setOnTouchListener { _, _ -> true }
+        }
+        binding.root.addView(
+            overlay,
+            RelativeLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        transitionOverlay = overlay
+    }
+
+    private fun hideTransitionOverlay() {
+        val overlay = transitionOverlay ?: return
+        (overlay.parent as? ViewGroup)?.removeView(overlay)
+        transitionOverlay = null
+    }
+
+    private fun finishDeckShuffle() {
+        deckShuffleRunning = false
+        hideTransitionOverlay()
     }
 
     private fun handleCreateFolder() {
@@ -213,7 +288,7 @@ class ProjectFilesFragment : Fragment() {
                 }
                 if (folder.mkdirs()) {
                     org.catrobat.catroid.collab.SyncWorker.markDirty()
-                    enterFolder(folder)
+                    enterFolder(folder, binding.projectFilesAdd)
                 } else {
                     Toast.makeText(context, R.string.project_files_create_folder_error, Toast.LENGTH_SHORT).show()
                 }
@@ -288,7 +363,8 @@ class ProjectFilesFragment : Fragment() {
     }
 
     private fun setupRecyclerView() {
-        parentFolderAdapter = ProjectFilesParentAdapter { navigateUp() }
+        deckShuffle = DeckShuffleAnimator(recyclerView)
+        parentFolderAdapter = ProjectFilesParentAdapter { anchor -> navigateUp(anchor) }
         filesAdapter = FilesAdapter(
             project = project,
             files = filesList,
@@ -297,7 +373,7 @@ class ProjectFilesFragment : Fragment() {
             onOpen = { fileName -> openFile(fileName) },
             onRename = { fileName -> renameFile(fileName) },
             directoryProvider = { currentDir },
-            onOpenFolder = { folderName -> openChildFolder(folderName) }
+            onOpenFolder = { folderName, anchor -> openChildFolder(folderName, anchor) }
         )
         recyclerView.layoutManager = LinearLayoutManager(requireContext())
         recyclerView.adapter = ConcatAdapter(parentFolderAdapter, filesAdapter)
@@ -503,10 +579,24 @@ class ProjectFilesFragment : Fragment() {
     }
 
     override fun onPause() {
+        if (deckShuffleRunning) {
+            deckShuffle.cancel()
+            finishDeckShuffle()
+        }
         org.catrobat.catroid.collab.ScriptLockManager.removeObserver("project_files_locks")
         org.catrobat.catroid.collab.PresenceRenderer.removeObserver("project_files_presence")
         saveProject()
         super.onPause()
+    }
+
+    override fun onDestroyView() {
+        if (::deckShuffle.isInitialized) {
+            deckShuffle.cancel()
+        }
+        deckShuffleRunning = false
+        hideTransitionOverlay()
+        super.onDestroyView()
+        _binding = null
     }
 
     private fun saveProject() {

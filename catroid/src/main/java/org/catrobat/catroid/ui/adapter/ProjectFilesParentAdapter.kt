@@ -7,7 +7,7 @@ import androidx.recyclerview.widget.RecyclerView
 import org.catrobat.catroid.R
 
 class ProjectFilesParentAdapter(
-    private val onNavigateUp: () -> Unit
+    private val onNavigateUp: (View) -> Unit
 ) : RecyclerView.Adapter<ProjectFilesParentAdapter.ViewHolder>() {
 
     private var visible = false
@@ -27,7 +27,7 @@ class ProjectFilesParentAdapter(
     }
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
-        holder.itemView.setOnClickListener { onNavigateUp() }
+        holder.itemView.setOnClickListener { onNavigateUp(it) }
     }
 
     class ViewHolder(view: View) : RecyclerView.ViewHolder(view)
