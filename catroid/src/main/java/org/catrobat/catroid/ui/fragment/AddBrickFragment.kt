@@ -186,6 +186,21 @@ class AddBrickFragment : ListFragment() {
             }
             true
         }
+
+        listView.setOnScrollListener(object : android.widget.AbsListView.OnScrollListener {
+            override fun onScrollStateChanged(view: android.widget.AbsListView?, scrollState: Int) {
+                val isScrollingNow = scrollState == android.widget.AbsListView.OnScrollListener.SCROLL_STATE_FLING ||
+                        scrollState == android.widget.AbsListView.OnScrollListener.SCROLL_STATE_TOUCH_SCROLL
+                adapter?.isScrolling = isScrollingNow
+            }
+
+            override fun onScroll(
+                view: android.widget.AbsListView?,
+                firstVisibleItem: Int,
+                visibleItemCount: Int,
+                totalItemCount: Int
+            ) {}
+        })
     }
 
     private fun toggleHeaderState(position: Int, brick: org.catrobat.catroid.content.bricks.SubCategoryHeaderBrick) {
@@ -228,6 +243,28 @@ class AddBrickFragment : ListFragment() {
         val isExpanding = visibleList.size > previousVisibleListSize
         previousVisibleListSize = visibleList.size
 
+        val visibleBricksBefore = mutableSetOf<Brick>()
+        if (view != null) {
+            try {
+                val list = listView
+                val first = list.firstVisiblePosition
+                val last = list.lastVisiblePosition
+                val count = list.count
+                if (first >= 0 && last >= 0) {
+                    val start = maxOf(0, first)
+                    val end = minOf(count - 1, last)
+                    if (start <= end) {
+                        for (i in start..end) {
+                            adapter?.getItem(i)?.let {
+                                visibleBricksBefore.add(it)
+                            }
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+
         if (view != null) {
             try {
                 val list = view?.findViewById<android.widget.ListView>(android.R.id.list)
@@ -259,7 +296,7 @@ class AddBrickFragment : ListFragment() {
             adapter = PrototypeBrickAdapter(visibleList)
             listAdapter = adapter
         } else {
-            adapter?.replaceList(visibleList)
+            adapter?.replaceList(visibleList, visibleBricksBefore)
         }
     }
 
