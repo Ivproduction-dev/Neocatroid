@@ -1238,7 +1238,7 @@
         <item name="android:windowAnimationStyle">@null</item>
     </style>
 
-    <style name="NeoCatroid.ActionTile">
+    <style name="ProjectFilesActionTile">
         <item name="android:layout_width">0dp</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:layout_weight">1</item>
@@ -1250,7 +1250,7 @@
         <item name="android:paddingBottom">@dimen/project_files_actions_tile_padding_vertical</item>
     </style>
 
-    <style name="NeoCatroid.ActionTileIcon">
+    <style name="ProjectFilesActionTileIcon">
         <item name="android:layout_width">@dimen/project_files_actions_tile_icon_size</item>
         <item name="android:layout_height">@dimen/project_files_actions_tile_icon_size</item>
         <item name="android:layout_gravity">center_horizontal</item>
@@ -1258,7 +1258,7 @@
         <item name="android:importantForAccessibility">no</item>
     </style>
 
-    <style name="NeoCatroid.ActionTileLabel">
+    <style name="ProjectFilesActionTileLabel">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:gravity">center_horizontal</item>

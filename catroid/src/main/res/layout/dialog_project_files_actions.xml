@@ -32,49 +32,49 @@
 
         <org.catrobat.catroid.ui.widgets.ActionTileView
             android:id="@+id/action_add_file"
-            style="@style/NeoCatroid.ActionTile">
+            style="@style/ProjectFilesActionTile">
 
             <ImageView
                 android:id="@+id/action_add_file_icon"
-                style="@style/NeoCatroid.ActionTileIcon"
+                style="@style/ProjectFilesActionTileIcon"
                 android:src="@drawable/ic_action_add_file"
                 app:tint="@color/solid_white" />
 
             <TextView
                 android:id="@+id/action_add_file_label"
-                style="@style/NeoCatroid.ActionTileLabel"
+                style="@style/ProjectFilesActionTileLabel"
                 android:text="@string/project_files_action_add_file" />
         </org.catrobat.catroid.ui.widgets.ActionTileView>
 
         <org.catrobat.catroid.ui.widgets.ActionTileView
             android:id="@+id/action_create_folder"
-            style="@style/NeoCatroid.ActionTile">
+            style="@style/ProjectFilesActionTile">
 
             <ImageView
                 android:id="@+id/action_create_folder_icon"
-                style="@style/NeoCatroid.ActionTileIcon"
+                style="@style/ProjectFilesActionTileIcon"
                 android:src="@drawable/ic_action_create_folder"
                 app:tint="@color/solid_white" />
 
             <TextView
                 android:id="@+id/action_create_folder_label"
-                style="@style/NeoCatroid.ActionTileLabel"
+                style="@style/ProjectFilesActionTileLabel"
                 android:text="@string/project_files_action_create_folder" />
         </org.catrobat.catroid.ui.widgets.ActionTileView>
 
         <org.catrobat.catroid.ui.widgets.ActionTileView
             android:id="@+id/action_open_terminal"
-            style="@style/NeoCatroid.ActionTile">
+            style="@style/ProjectFilesActionTile">
 
             <ImageView
                 android:id="@+id/action_open_terminal_icon"
-                style="@style/NeoCatroid.ActionTileIcon"
+                style="@style/ProjectFilesActionTileIcon"
                 android:src="@drawable/ic_action_terminal"
                 app:tint="@color/solid_white" />
 
             <TextView
                 android:id="@+id/action_open_terminal_label"
-                style="@style/NeoCatroid.ActionTileLabel"
+                style="@style/ProjectFilesActionTileLabel"
                 android:text="@string/project_files_action_terminal" />
         </org.catrobat.catroid.ui.widgets.ActionTileView>
 
