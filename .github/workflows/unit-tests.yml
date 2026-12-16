@@ -1,0 +1,107 @@
+name: Unit tests
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+  pull_request:
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+  workflow_dispatch:
+    inputs:
+      tests:
+        description: 'Gradle --tests patterns, comma separated (empty = all)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-unit-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Run unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+
+    steps:
+      - name: Checkout repository and submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK packages
+        shell: bash
+        run: |
+          sdkmanager_path=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)
+          if [[ -z "$sdkmanager_path" ]]; then
+            echo "Could not find sdkmanager under $ANDROID_HOME/cmdline-tools" >&2
+            exit 1
+          fi
+          sdkmanager_dir=$(dirname "$sdkmanager_path")
+          echo "$sdkmanager_dir" >> "$GITHUB_PATH"
+          export PATH="$sdkmanager_dir:$PATH"
+
+          set +o pipefail
+          yes | "$sdkmanager_path" --sdk_root="$ANDROID_HOME" --licenses
+          "$sdkmanager_path" --sdk_root="$ANDROID_HOME" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
+
+      - name: Choose Gradle heap from runner memory
+        shell: bash
+        run: |
+          total_mib=$(awk '/MemTotal/ { print int($2 / 1024) }' /proc/meminfo)
+          heap_mib=$((total_mib - 3072))
+          (( heap_mib > 12288 )) && heap_mib=12288
+          (( heap_mib < 4096 )) && heap_mib=4096
+          sed -i "s|^org.gradle.jvmargs=.*|org.gradle.jvmargs=-Xmx${heap_mib}m -XX:MaxMetaspaceSize=2048m -XX:+UseG1GC -XX:SoftRefLRUPolicyMSPerMB=0|" gradle.properties
+          echo "GRADLE_OPTS=-Dorg.gradle.workers.max=4 -Dorg.gradle.parallel=true -Dorg.gradle.caching=true -Dkotlin.compiler.execution.strategy=in-process" >> "$GITHUB_ENV"
+          echo "Gradle heap: ${heap_mib} MiB (runner total: ${total_mib} MiB)"
+
+      - name: Set up Gradle and cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x gradlew
+
+      - name: Run unit tests
+        shell: bash
+        env:
+          TESTS: ${{ github.event.inputs.tests }}
+        run: |
+          set -euo pipefail
+          args=(:catroid:testCatroidDebugUnitTest --no-daemon --console=plain -x lint)
+          if [[ -n "${TESTS}" ]]; then
+            IFS=',' read -ra patterns <<< "${TESTS}"
+            for pattern in "${patterns[@]}"; do
+              pattern="${pattern#"${pattern%%[![:space:]]*}"}"
+              pattern="${pattern%"${pattern##*[![:space:]]}"}"
+              [[ -n "${pattern}" ]] && args+=(--tests "${pattern}")
+            done
+          fi
+          ./gradlew "${args[@]}"
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-reports-${{ github.run_number }}
+          path: |
+            catroid/build/reports/tests/
+            catroid/build/test-results/
+          if-no-files-found: warn
+          retention-days: 14
