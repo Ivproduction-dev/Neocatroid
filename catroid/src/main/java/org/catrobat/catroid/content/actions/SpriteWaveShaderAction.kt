@@ -26,6 +26,7 @@ import com.badlogic.gdx.graphics.Pixmap
 import com.badlogic.gdx.graphics.Texture
 import com.badlogic.gdx.graphics.g2d.TextureRegion
 import com.badlogic.gdx.scenes.scene2d.actions.TemporalAction
+import org.catrobat.catroid.common.atlas.LookAtlas
 import org.catrobat.catroid.content.Scope
 import org.catrobat.catroid.formulaeditor.Formula
 import kotlin.math.cos
@@ -83,7 +84,7 @@ class SpriteWaveShaderAction : TemporalAction() {
         lookData.setPixmap(dst)
         lookData.setTextureRegion(TextureRegion(Texture(dst)))
         s.sprite.look.refreshTextures(true)
-        if (oldTex != null) oldTex.texture.dispose()
+        if (oldTex != null && !LookAtlas.ownsTexture(oldTex.texture)) oldTex.texture.dispose()
     }
 
     companion object {

@@ -37,6 +37,7 @@ import org.catrobat.catroid.common.HitboxData
 import org.catrobat.catroid.common.LookData
 import org.catrobat.catroid.common.SharedPreferenceKeys.SHOW_DETAILS_LOOKS_PREFERENCE_KEY
 import org.catrobat.catroid.common.TilemapLookData
+import org.catrobat.catroid.common.atlas.LookAtlas
 import org.catrobat.catroid.io.StorageOperations
 import org.catrobat.catroid.io.XstreamSerializer
 import org.catrobat.catroid.ui.SpriteActivity
@@ -297,6 +298,7 @@ class LookListFragment : RecyclerViewFragment<LookData?>() {
             } catch (e: IOException) {
                 Log.e(TAG, Log.getStackTraceString(e))
             }
+            LookAtlas.invalidate()
             it.invalidateThumbnailBitmap()
             adapter.notifyDataSetChanged()
             disposeItem()

@@ -36,6 +36,7 @@ import com.danvexteam.lunoscript_annotations.LunoClass;
 import com.danvexteam.lunoscript_annotations.LunoFunction;
 import com.thoughtworks.xstream.annotations.XStreamAsAttribute;
 
+import org.catrobat.catroid.common.atlas.LookAtlas;
 import org.catrobat.catroid.content.bricks.Brick;
 import org.catrobat.catroid.io.StorageOperations;
 import org.catrobat.catroid.sensing.CollisionInformation;
@@ -78,6 +79,8 @@ public class LookData implements Cloneable, Nameable, Serializable {
 
 	protected transient Pixmap pixmap = null;
 	transient TextureRegion textureRegion = null;
+	private transient TextureRegion atlasTextureRegion = null;
+	private transient boolean atlasExcluded = false;
 
 	private transient Pixmap shaderSourcePixmap = null;
 	private transient Pixmap shaderResultPixmap = null;
@@ -108,6 +111,7 @@ public class LookData implements Cloneable, Nameable, Serializable {
 		this.file = file;
 		fileName = file.getName();
 		this.lookId = UUID.randomUUID().toString();
+		LookAtlas.invalidate();
 	}
 
 	public String getLookId() {
@@ -162,6 +166,7 @@ public class LookData implements Cloneable, Nameable, Serializable {
 	public void setFile(File file) {
 		this.file = file;
 		fileName = file.getName();
+		LookAtlas.invalidate();
 	}
 
 	public void addRequiredResources(final Brick.ResourcesSet requiredResourcesSet) {
@@ -181,9 +186,12 @@ public class LookData implements Cloneable, Nameable, Serializable {
 			pixmap = null;
 		}
 		if (textureRegion != null) {
-			textureRegion.getTexture().dispose();
+			if (!LookAtlas.ownsTexture(textureRegion.getTexture())) {
+				textureRegion.getTexture().dispose();
+			}
 			textureRegion = null;
 		}
+		atlasTextureRegion = null;
 	}
 
 	@SuppressWarnings("MethodDoesntCallSuperMethod")
@@ -206,6 +214,14 @@ public class LookData implements Cloneable, Nameable, Serializable {
 	}
 
 	public TextureRegion getTextureRegion() {
+		TextureRegion atlasRegion = atlasTextureRegion;
+		if (atlasRegion == null) {
+			atlasRegion = atlasExcluded ? null : LookAtlas.regionFor(this);
+			atlasTextureRegion = atlasRegion;
+		}
+		if (atlasRegion != null) {
+			return atlasRegion;
+		}
 		if (textureRegion == null) {
 			textureRegion = new TextureRegion(new Texture(getPixmap()));
 		}
@@ -215,6 +231,12 @@ public class LookData implements Cloneable, Nameable, Serializable {
 	@VisibleForTesting
 	public void setTextureRegion(TextureRegion textureRegion) {
 		this.textureRegion = textureRegion;
+		this.atlasTextureRegion = null;
+		this.atlasExcluded = true;
+	}
+
+	public boolean isAtlasExcluded() {
+		return atlasExcluded;
 	}
 
 	public Pixmap getPixmap() {

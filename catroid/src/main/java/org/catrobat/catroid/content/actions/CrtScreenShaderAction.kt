@@ -28,6 +28,7 @@ import com.badlogic.gdx.graphics.Texture
 import com.badlogic.gdx.graphics.g2d.TextureRegion
 import com.badlogic.gdx.scenes.scene2d.actions.TemporalAction
 import org.catrobat.catroid.common.LookData
+import org.catrobat.catroid.common.atlas.LookAtlas
 import org.catrobat.catroid.content.Scope
 import org.catrobat.catroid.formulaeditor.Formula
 
@@ -87,7 +88,7 @@ class CrtScreenShaderAction : TemporalAction() {
         lookData.setShaderResultPixmap(dst)
         lookData.setTextureRegion(TextureRegion(Texture(dst)))
         s.sprite.look.refreshTextures(true)
-        if (oldTexture != null) oldTexture.texture.dispose()
+        if (oldTexture != null && !LookAtlas.ownsTexture(oldTexture.texture)) oldTexture.texture.dispose()
     }
 
     private fun sourcePixmap(lookData: LookData): Pixmap? {

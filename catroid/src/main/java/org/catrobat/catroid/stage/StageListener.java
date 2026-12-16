@@ -82,6 +82,7 @@ import org.catrobat.catroid.common.ScreenValues;
 import org.catrobat.catroid.admob.AdMobManager;
 import org.catrobat.catroid.common.ThreadScheduler;
 import org.catrobat.catroid.common.TilemapLookData;
+import org.catrobat.catroid.common.atlas.LookAtlas;
 import org.catrobat.catroid.neo3d.Neo3DFacade;
 import org.catrobat.catroid.content.EventWrapper;
 import org.catrobat.catroid.content.ExitProjectScript;
@@ -532,6 +533,7 @@ public class StageListener implements ApplicationListener {
 		}
 		sprites = new CopyOnWriteArrayList<>(scene.getSpriteList());
 		loadGlobalSprites();
+		LookAtlas.invalidate();
 
 		resetConditionScriptTriggers();
 
@@ -3215,6 +3217,7 @@ public class StageListener implements ApplicationListener {
 				}
 			}
 		}
+		LookAtlas.dispose();
 	}
 
 	private void disposeStageButKeepActors() {

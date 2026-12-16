@@ -24,6 +24,7 @@ package org.catrobat.catroid.ui.recyclerview.controller
 
 import org.catrobat.catroid.common.Constants
 import org.catrobat.catroid.common.LookData
+import org.catrobat.catroid.common.atlas.LookAtlas
 import org.catrobat.catroid.content.Scene
 import org.catrobat.catroid.content.Sprite
 import org.catrobat.catroid.io.StorageOperations
@@ -67,6 +68,7 @@ class LookController {
         if (lookToDelete?.file?.exists() == true) {
             StorageOperations.deleteFile(lookToDelete.file)
         }
+        LookAtlas.invalidate()
     }
 
     @Throws(IOException::class)
