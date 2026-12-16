@@ -45,6 +45,21 @@ jobs:
       - name: Даем права на исполнение Gradle
         run: chmod +x ./gradlew
 
+      - name: Подставляем GitHub OAuth креды
+        shell: bash
+        env:
+          GH_CLIENT_ID: ${{ secrets.GH_CLIENT_ID }}
+          GH_CLIENT_SECRET: ${{ secrets.GH_CLIENT_SECRET }}
+        run: |
+          if [[ -n "${GH_CLIENT_ID}" && -n "${GH_CLIENT_SECRET}" ]]; then
+            touch local.properties
+            grep -q '^githubClientId=' local.properties || echo "githubClientId=${GH_CLIENT_ID}" >> local.properties
+            grep -q '^githubClientSecret=' local.properties || echo "githubClientSecret=${GH_CLIENT_SECRET}" >> local.properties
+            echo "GitHub OAuth credentials injected."
+          else
+            echo "GitHub OAuth secrets are not configured; GitHub login will be unavailable in this build."
+          fi
+
       - name: Компилируем APK (Danvex Debug)
         run: ./gradlew assembleDanvexDebug --build-cache --parallel -x lint -x test --stacktrace
 
