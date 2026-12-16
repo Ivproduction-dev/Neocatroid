@@ -22,6 +22,9 @@ class FilesDragCallback(
         recyclerView: RecyclerView,
         viewHolder: RecyclerView.ViewHolder
     ): Int {
+        if (filesAdapter.selectionMode) {
+            return makeMovementFlags(0, 0)
+        }
         val position = viewHolder.absoluteAdapterPosition
         if (position == RecyclerView.NO_POSITION || position < parentItemCount()) {
             return makeMovementFlags(0, 0)

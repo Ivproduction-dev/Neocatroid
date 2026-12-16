@@ -34,6 +34,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.util.Log
+import android.view.ActionMode
 import android.view.LayoutInflater
 import android.view.Menu
 import android.view.MenuInflater
@@ -79,6 +80,7 @@ import org.catrobat.catroid.ui.dialogs.ProjectFilesSortMode
 import org.catrobat.catroid.utils.SimpleTextEditorActivity
 import org.catrobat.catroid.utils.Utils
 import org.catrobat.catroid.utils.ProjectFileUtils
+import org.catrobat.catroid.utils.ProjectFilesBackpack
 import org.koin.android.ext.android.inject
 import java.io.File
 import java.io.FileOutputStream
@@ -105,6 +107,8 @@ class ProjectFilesFragment : Fragment() {
     private var currentDir: File? = null
     private var sortMode = ProjectFilesSortMode.NONE
     private var actionOverlay: ProjectFilesActionOverlay? = null
+    private var actionMode: ActionMode? = null
+    private var actionModeType = ACTION_NONE
     private var deckShuffleRunning = false
     private var transitionOverlay: View? = null
 
@@ -153,11 +157,134 @@ class ProjectFilesFragment : Fragment() {
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
-        if (item.itemId == R.id.project_files_sort) {
-            showSortDialog()
-            return true
+        when (item.itemId) {
+            R.id.project_files_sort -> {
+                showSortDialog()
+                return true
+            }
+            R.id.copy -> {
+                startSelection(ACTION_COPY)
+                return true
+            }
+            R.id.delete -> {
+                startSelection(ACTION_DELETE)
+                return true
+            }
+            R.id.rename -> {
+                startSelection(ACTION_RENAME)
+                return true
+            }
+            R.id.backpack -> {
+                openBackpack()
+                return true
+            }
         }
         return super.onOptionsItemSelected(item)
+    }
+
+    private val actionModeCallback = object : ActionMode.Callback {
+        override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
+            mode.menuInflater.inflate(R.menu.context_menu, menu)
+            val single = actionModeType == ACTION_RENAME
+            menu.findItem(R.id.overflow)?.isVisible = !single
+            menu.findItem(R.id.toggle_selection)?.isVisible = !single
+            filesAdapter.beginSelection(single)
+            updateActionModeTitle(mode)
+            return true
+        }
+
+        override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean {
+            updateActionModeTitle(mode)
+            return true
+        }
+
+        override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
+            return when (item.itemId) {
+                R.id.confirm -> {
+                    handleSelectedAction()
+                    true
+                }
+                R.id.toggle_selection -> {
+                    filesAdapter.toggleSelectAll()
+                    true
+                }
+                else -> false
+            }
+        }
+
+        override fun onDestroyActionMode(mode: ActionMode) {
+            actionMode = null
+            actionModeType = ACTION_NONE
+            filesAdapter.endSelection()
+        }
+    }
+
+    private fun startSelection(type: Int) {
+        if (!isAdded || actionMode != null) return
+        if (filesList.isEmpty()) {
+            Toast.makeText(requireContext(), R.string.am_empty_list, Toast.LENGTH_SHORT).show()
+            return
+        }
+        actionModeType = type
+        actionMode = requireActivity().startActionMode(actionModeCallback)
+        if (actionMode == null) {
+            actionModeType = ACTION_NONE
+        }
+    }
+
+    private fun updateActionModeTitle(mode: ActionMode? = actionMode) {
+        mode ?: return
+        val count = filesAdapter.selectedCount
+        mode.title = when (actionModeType) {
+            ACTION_COPY -> "${getString(R.string.am_copy)} $count"
+            ACTION_DELETE -> "${getString(R.string.am_delete)} $count"
+            ACTION_BACKPACK -> "${getString(R.string.am_backpack)} $count"
+            ACTION_RENAME -> getString(R.string.am_rename)
+            else -> ""
+        }
+        val toggle = mode.menu.findItem(R.id.toggle_selection)
+        if (actionModeType == ACTION_RENAME) {
+            toggle?.isVisible = false
+        } else {
+            toggle?.isVisible = true
+            toggle?.title = if (count == filesList.size) {
+                getString(R.string.deselect_all)
+            } else {
+                getString(R.string.select_all)
+            }
+        }
+    }
+
+    private fun handleSelectedAction() {
+        val selected = filesAdapter.selectedItems
+        if (selected.isEmpty()) {
+            finishActionMode()
+            return
+        }
+        when (actionModeType) {
+            ACTION_COPY -> {
+                finishActionMode()
+                copySelected(selected)
+            }
+            ACTION_DELETE -> {
+                finishActionMode()
+                showDeleteAlert(selected)
+            }
+            ACTION_RENAME -> {
+                val name = selected.first()
+                finishActionMode()
+                renameFile(name)
+            }
+            ACTION_BACKPACK -> {
+                finishActionMode()
+                packSelected(selected)
+            }
+        }
+    }
+
+    private fun finishActionMode() {
+        actionMode?.finish()
+        actionMode = null
     }
 
     private fun setupAdd() {
@@ -201,6 +328,9 @@ class ProjectFilesFragment : Fragment() {
     }
 
     private fun reloadCurrentDirectory() {
+        if (actionMode != null) {
+            finishActionMode()
+        }
         val dir = currentDir ?: return
         val names = dir.listFiles()?.map { it.name } ?: emptyList()
         filesList.clear()
@@ -476,6 +606,7 @@ class ProjectFilesFragment : Fragment() {
             onOpenFolder = { folderName, anchor -> openChildFolder(folderName, anchor) },
             onDuplicate = { fileName -> duplicateFile(fileName) }
         )
+        filesAdapter.onSelectionChanged = { updateActionModeTitle() }
         recyclerView.layoutManager = LinearLayoutManager(requireContext())
         recyclerView.adapter = ConcatAdapter(parentFolderAdapter, filesAdapter)
         val dragCallback = FilesDragCallback(
@@ -559,7 +690,20 @@ class ProjectFilesFragment : Fragment() {
             Toast.makeText(requireContext(), R.string.project_files_not_found, Toast.LENGTH_SHORT).show()
             return
         }
-        runFileAction(R.string.project_files_loading_copy, { ProjectFileUtils.duplicate(source) }) { success ->
+        copySelected(listOf(fileName))
+    }
+
+    private fun copySelected(fileNames: List<String>) {
+        val dir = currentDir ?: return
+        runFileAction(R.string.project_files_loading_copy, {
+            var success = true
+            for (name in fileNames) {
+                if (!ProjectFileUtils.duplicate(File(dir, name))) {
+                    success = false
+                }
+            }
+            success
+        }) { success ->
             if (success) {
                 updateFilesList(dir)
                 org.catrobat.catroid.collab.SyncWorker.markDirty()
@@ -568,6 +712,112 @@ class ProjectFilesFragment : Fragment() {
                 Toast.makeText(requireContext(), R.string.project_files_copy_error, Toast.LENGTH_SHORT).show()
             }
         }
+    }
+
+    private fun packSelected(fileNames: List<String>) {
+        val dir = currentDir ?: return
+        runFileAction(R.string.project_files_loading_pack, {
+            var success = true
+            for (name in fileNames) {
+                if (!ProjectFilesBackpack.pack(File(dir, name))) {
+                    success = false
+                }
+            }
+            success
+        }) { success ->
+            if (success) {
+                Toast.makeText(requireContext(), R.string.project_files_packed_toast, Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(requireContext(), R.string.project_files_pack_error, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun openBackpack() {
+        if (!isAdded) return
+        val items = ProjectFilesBackpack.items()
+        if (items.isEmpty()) {
+            startSelection(ACTION_BACKPACK)
+            return
+        }
+        if (filesList.isEmpty()) {
+            showBackpackDialog(items)
+            return
+        }
+        androidx.appcompat.app.AlertDialog.Builder(requireContext())
+            .setTitle(R.string.backpack_title)
+            .setItems(arrayOf<CharSequence>(getString(R.string.pack), getString(R.string.unpack))) { _, which ->
+                if (which == 0) {
+                    startSelection(ACTION_BACKPACK)
+                } else {
+                    showBackpackDialog(items)
+                }
+            }
+            .show()
+    }
+
+    private fun showBackpackDialog(items: List<ProjectFilesBackpack.Item>) {
+        if (items.isEmpty()) {
+            Toast.makeText(requireContext(), R.string.project_files_backpack_empty, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val names = Array<CharSequence>(items.size) { items[it].name }
+        val checked = BooleanArray(items.size)
+        androidx.appcompat.app.AlertDialog.Builder(requireContext())
+            .setTitle(R.string.backpack_title)
+            .setMultiChoiceItems(names, checked) { _, which, isChecked ->
+                checked[which] = isChecked
+            }
+            .setPositiveButton(R.string.unpack) { _, _ ->
+                val chosen = items.filterIndexed { index, _ -> checked[index] }
+                if (chosen.isNotEmpty()) {
+                    unpackSelected(chosen)
+                }
+            }
+            .setNeutralButton(R.string.delete) { _, _ ->
+                val chosen = items.filterIndexed { index, _ -> checked[index] }
+                deleteFromBackpack(chosen)
+            }
+            .setNegativeButton(R.string.cancel_button_text, null)
+            .show()
+    }
+
+    private fun unpackSelected(items: List<ProjectFilesBackpack.Item>) {
+        val dir = currentDir ?: return
+        runFileAction(R.string.project_files_loading_unpack, {
+            var success = true
+            for (item in items) {
+                if (!ProjectFilesBackpack.unpack(item, dir)) {
+                    success = false
+                }
+            }
+            success
+        }) { success ->
+            updateFilesList(dir)
+            org.catrobat.catroid.collab.SyncWorker.markDirty()
+            val message = if (success) {
+                R.string.project_files_unpacked_toast
+            } else {
+                R.string.project_files_unpack_error
+            }
+            Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun deleteFromBackpack(items: List<ProjectFilesBackpack.Item>) {
+        if (items.isEmpty()) return
+        var deleted = 0
+        for (item in items) {
+            if (ProjectFilesBackpack.delete(item)) {
+                deleted++
+            }
+        }
+        val message = if (deleted > 0) {
+            R.string.project_files_backpack_deleted
+        } else {
+            R.string.project_files_backpack_delete_error
+        }
+        Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show()
     }
 
     private fun runFileAction(labelRes: Int, work: () -> Boolean, onFinished: (Boolean) -> Unit) {
@@ -660,42 +910,59 @@ class ProjectFilesFragment : Fragment() {
     }
 
     private fun deleteFile(fileName: String) {
+        showDeleteAlert(listOf(fileName))
+    }
+
+    private fun showDeleteAlert(fileNames: List<String>) {
         val dir = currentDir ?: return
-        val file = File(dir.absolutePath, fileName)
         val root = filesRootDir ?: dir
-        val lockName = try {
-            file.relativeTo(root).path
-        } catch (e: IllegalArgumentException) {
-            fileName
-        }
-        val locker = org.catrobat.catroid.collab.ScriptLockManager.projectFileLockerOf(lockName)
-        if (locker != null) {
-            org.catrobat.catroid.utils.ToastUtil.showError(
-                requireContext(),
-                getString(R.string.collab_locked_by, locker.name)
-            )
-            return
+        for (name in fileNames) {
+            val file = File(dir, name)
+            val lockName = try {
+                file.relativeTo(root).path
+            } catch (e: IllegalArgumentException) {
+                name
+            }
+            val locker = org.catrobat.catroid.collab.ScriptLockManager.projectFileLockerOf(lockName)
+            if (locker != null) {
+                org.catrobat.catroid.utils.ToastUtil.showError(
+                    requireContext(),
+                    getString(R.string.collab_locked_by, locker.name)
+                )
+                return
+            }
         }
         androidx.appcompat.app.AlertDialog.Builder(requireContext())
             .setTitle(R.string.project_files_delete_title)
             .setMessage(R.string.project_files_delete_message)
             .setPositiveButton(R.string.delete) { _, _ ->
-                view?.post {
-                    runFileAction(R.string.project_files_loading_delete, {
-                        if (file.isDirectory) file.deleteRecursively() else file.delete()
-                    }) { success ->
-                        if (success) {
-                            updateFilesList(dir)
-                            org.catrobat.catroid.collab.SyncWorker.markDirty()
-                            Toast.makeText(requireContext(), R.string.project_files_deleted_toast, Toast.LENGTH_SHORT).show()
-                        } else {
-                            Toast.makeText(requireContext(), R.string.project_files_delete_error, Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                }
+                deleteSelected(fileNames)
             }
             .setNegativeButton(R.string.cancel_button_text, null)
             .show()
+    }
+
+    private fun deleteSelected(fileNames: List<String>) {
+        val dir = currentDir ?: return
+        runFileAction(R.string.project_files_loading_delete, {
+            var success = true
+            for (name in fileNames) {
+                val file = File(dir, name)
+                val deleted = if (file.isDirectory) file.deleteRecursively() else file.delete()
+                if (!deleted) {
+                    success = false
+                }
+            }
+            success
+        }) { success ->
+            if (success) {
+                updateFilesList(dir)
+                org.catrobat.catroid.collab.SyncWorker.markDirty()
+                Toast.makeText(requireContext(), R.string.project_files_deleted_toast, Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(requireContext(), R.string.project_files_delete_error, Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     private fun updateFilesList(directory: File) {
@@ -778,6 +1045,7 @@ class ProjectFilesFragment : Fragment() {
             deckShuffle.cancel()
         }
         deckShuffleRunning = false
+        finishActionMode()
         actionOverlay?.dismissNow()
         actionOverlay = null
         hideTransitionOverlay()
@@ -973,5 +1241,10 @@ class ProjectFilesFragment : Fragment() {
         private const val ADD_FILE_REQUEST = 15
         private const val SORT_MODE_KEY = "project_files_sort_mode"
         private const val MIN_ACTION_OVERLAY_MS = 650L
+        private const val ACTION_NONE = 0
+        private const val ACTION_COPY = 1
+        private const val ACTION_DELETE = 2
+        private const val ACTION_RENAME = 3
+        private const val ACTION_BACKPACK = 4
     }
 }

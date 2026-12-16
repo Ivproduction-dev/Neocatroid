@@ -7091,8 +7091,17 @@ Catrobat — это визуальный язык программировани
     <string name="project_files_loading_delete">Удаляем файлы</string>
     <string name="project_files_loading_rename">Переименовываем файлы</string>
     <string name="project_files_loading_copy">Копируем файлы</string>
+    <string name="project_files_loading_pack">Упаковываем файлы</string>
+    <string name="project_files_loading_unpack">Распаковываем файлы</string>
     <string name="project_files_loading_more">Ещё чуть-чуть...</string>
     <string name="project_files_loading_done">Почти готово</string>
+    <string name="project_files_packed_toast">Упаковал.</string>
+    <string name="project_files_unpacked_toast">Распаковал.</string>
+    <string name="project_files_pack_error">Не получилось упаковать.</string>
+    <string name="project_files_unpack_error">Не получилось распаковать.</string>
+    <string name="project_files_backpack_empty">Портфель пуст.</string>
+    <string name="project_files_backpack_deleted">Удалил из портфеля.</string>
+    <string name="project_files_backpack_delete_error">Не получилось удалить из портфеля.</string>
     <string name="project_files_name_copied">Скопировал имя, оно в буфере.</string>
     <string name="project_files_sort">Сортировка</string>
     <string name="project_files_sort_none">Не сортировать</string>

@@ -6527,8 +6527,17 @@ where it goes well
     <string name="project_files_loading_delete">Deleting files</string>
     <string name="project_files_loading_rename">Renaming files</string>
     <string name="project_files_loading_copy">Copying files</string>
+    <string name="project_files_loading_pack">Packing files</string>
+    <string name="project_files_loading_unpack">Unpacking files</string>
     <string name="project_files_loading_more">Just a moment...</string>
     <string name="project_files_loading_done">Almost done</string>
+    <string name="project_files_packed_toast">Packed.</string>
+    <string name="project_files_unpacked_toast">Unpacked.</string>
+    <string name="project_files_pack_error">Couldn\'t pack it.</string>
+    <string name="project_files_unpack_error">Couldn\'t unpack it.</string>
+    <string name="project_files_backpack_empty">The backpack is empty.</string>
+    <string name="project_files_backpack_deleted">Removed from the backpack.</string>
+    <string name="project_files_backpack_delete_error">Couldn\'t remove it from the backpack.</string>
     <string name="project_files_name_copied">Copied the name to the clipboard.</string>
     <string name="project_files_sort">Sorting</string>
     <string name="project_files_sort_none">No sorting</string>

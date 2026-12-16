@@ -8,6 +8,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.TextView
@@ -30,11 +31,62 @@ class FilesAdapter(
     private val onDuplicate: ((String) -> Unit)? = null
 ) : RecyclerView.Adapter<FilesAdapter.ViewHolder>() {
 
+    private val selected = linkedSetOf<String>()
+    private var singleSelection = false
+    var selectionMode = false
+        private set
+    var onSelectionChanged: ((Int) -> Unit)? = null
+
+    val selectedItems: List<String> get() = selected.toList()
+    val selectedCount: Int get() = selected.size
+
+    fun beginSelection(single: Boolean = false) {
+        selectionMode = true
+        singleSelection = single
+        selected.clear()
+        notifyDataSetChanged()
+        onSelectionChanged?.invoke(0)
+    }
+
+    fun endSelection() {
+        selectionMode = false
+        singleSelection = false
+        selected.clear()
+        notifyDataSetChanged()
+        onSelectionChanged?.invoke(0)
+    }
+
+    fun toggleSelection(fileName: String) {
+        if (!selectionMode) return
+        if (singleSelection) {
+            selected.clear()
+            selected.add(fileName)
+        } else if (!selected.add(fileName)) {
+            selected.remove(fileName)
+        }
+        val position = files.indexOf(fileName)
+        if (position >= 0) notifyItemChanged(position)
+        onSelectionChanged?.invoke(selected.size)
+    }
+
+    fun toggleSelectAll() {
+        if (!selectionMode || singleSelection) return
+        if (selected.size == files.size) {
+            selected.clear()
+        } else {
+            selected.clear()
+            selected.addAll(files)
+        }
+        notifyDataSetChanged()
+        onSelectionChanged?.invoke(selected.size)
+    }
+
     class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
         val fileName: TextView = view.findViewById(R.id.file_name)
         val fileSize: TextView = view.findViewById(R.id.file_size)
         val fileIcon: ImageView = view.findViewById(R.id.file_icon)
         val fileMenuButton: ImageButton = view.findViewById(R.id.file_menu_button)
+        val fileCheckbox: CheckBox = view.findViewById(R.id.file_checkbox)
 
         var onSingleTap: (() -> Unit)? = null
         var onDoubleTap: (() -> Unit)? = null
@@ -152,17 +204,28 @@ class FilesAdapter(
             popup.show()
         }
 
+        holder.fileCheckbox.visibility = if (selectionMode) View.VISIBLE else View.GONE
+        holder.fileMenuButton.visibility = if (selectionMode) View.INVISIBLE else View.VISIBLE
+        holder.fileCheckbox.isChecked = fileName in selected
+
         holder.onSingleTap = {
-            if (file?.isDirectory == true && onOpenFolder != null) {
+            if (selectionMode) {
+                toggleSelection(fileName)
+            } else if (file?.isDirectory == true && onOpenFolder != null) {
                 onOpenFolder.invoke(fileName, holder.itemView)
             } else {
                 onOpen(fileName)
             }
         }
-        holder.onDoubleTap = { onCopyName(fileName) }
+        if (selectionMode) {
+            holder.onDoubleTap = null
+        } else {
+            holder.onDoubleTap = { onCopyName(fileName) }
+        }
     }
 
     fun moveItem(fromPosition: Int, toPosition: Int): Boolean {
+        if (selectionMode) return false
         if (fromPosition !in files.indices || toPosition !in files.indices) return false
         if (fromPosition == toPosition) return false
         val item = files.removeAt(fromPosition)

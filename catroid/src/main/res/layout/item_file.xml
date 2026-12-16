@@ -77,6 +77,19 @@
             app:layout_constraintTop_toTopOf="parent"
             app:tint="@color/solid_white" />
 
+        <CheckBox
+            android:id="@+id/file_checkbox"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:buttonTint="@color/solid_white"
+            android:clickable="false"
+            android:focusable="false"
+            android:gravity="center"
+            android:visibility="gone"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintTop_toTopOf="parent" />
+
     </androidx.constraintlayout.widget.ConstraintLayout>
 
 </com.google.android.material.card.MaterialCardView>

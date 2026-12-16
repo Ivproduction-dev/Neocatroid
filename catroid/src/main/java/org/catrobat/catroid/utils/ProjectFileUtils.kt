@@ -8,7 +8,11 @@ object ProjectFileUtils {
 
     fun duplicate(source: File): Boolean {
         val parent = source.parentFile ?: return false
-        val target = File(parent, uniqueName(source.name, parent))
+        return copyInto(source, parent)
+    }
+
+    fun copyInto(source: File, destinationDir: File): Boolean {
+        val target = File(destinationDir, uniqueName(source.name, destinationDir))
         return try {
             if (source.isDirectory) {
                 StorageOperations.copyDir(source, target)
