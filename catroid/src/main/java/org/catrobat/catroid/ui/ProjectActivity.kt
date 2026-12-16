@@ -27,6 +27,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
+import android.graphics.drawable.DrawableWrapper
 import android.net.Uri
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
@@ -291,6 +292,23 @@ class ProjectActivity : BaseCastActivity() {
         menu.findItem(R.id.from_library).isVisible = false
         menu.findItem(R.id.from_local).isVisible = false
         menu.findItem(R.id.edit).isVisible = false
+        menu.findItem(R.id.scene_transition).isVisible = false
+        for (index in 0 until menu.size()) {
+            val item = menu.getItem(index)
+            item.icon?.let { icon ->
+                item.icon = object : DrawableWrapper(icon.mutate()) {
+                    override fun getIntrinsicWidth(): Int =
+                        (super.getIntrinsicWidth() * 1.05f + 0.5f).toInt()
+
+                    override fun getIntrinsicHeight(): Int =
+                        (super.getIntrinsicHeight() * 1.05f + 0.5f).toInt()
+
+                    override fun getMinimumWidth(): Int = intrinsicWidth
+
+                    override fun getMinimumHeight(): Int = intrinsicHeight
+                }
+            }
+        }
         menu.findItem(R.id.collab).isVisible = org.catrobat.catroid.collab.CollabUi.ENABLED
         menu.findItem(R.id.menu_ai_chat).isVisible =
             org.catrobat.catroid.ai.AiAgentManager.instance.isEnabled()
