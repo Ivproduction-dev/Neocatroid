@@ -254,11 +254,13 @@
 
         <activity
             android:name=".ide.IdeActivity"
+            android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:label="IDE" />
 
         <activity
             android:name=".ide.IdeDashboardActivity"
+            android:exported="false"
             android:label="IDE Dashboard" />
 
         <activity

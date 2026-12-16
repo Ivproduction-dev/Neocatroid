@@ -322,13 +322,6 @@
             android:summary="@string/plugins_desc"
             android:icon="@android:drawable/ic_menu_add" />
 
-        <PreferenceScreen
-            android:key="setting_ide_screen"
-            android:title="IDE"
-            android:summary="@string/ide_desc"
-            android:icon="@android:drawable/ic_menu_add"
-            app:isPreferenceVisible="false" />
-
     </PreferenceCategory>
 
     <CheckBoxPreference

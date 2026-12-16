@@ -49,8 +49,6 @@ import org.catrobat.catroid.common.DroneConfigPreference;
 import org.catrobat.catroid.devices.mindstorms.ev3.sensors.EV3Sensor;
 import org.catrobat.catroid.devices.mindstorms.nxt.sensors.NXTSensor;
 import org.catrobat.catroid.formulaeditor.SensorHandler;
-import org.catrobat.catroid.ide.IdeActivity;
-import org.catrobat.catroid.ide.IdeDashboardActivity;
 import org.catrobat.catroid.sync.ProjectsCategoriesSync;
 import org.catrobat.catroid.ui.MainMenuActivity;
 import org.catrobat.catroid.ui.PluginsActivity;
@@ -505,10 +503,6 @@ public class SettingsFragment extends PreferenceFragment {
 				Intent intent = new Intent(getActivity(), PluginsActivity.class);
 				startActivity(intent);
 				break;
-            case IDE_SCREEN_KEY:
-                Intent intent2 = new Intent(getActivity(), IdeDashboardActivity.class);
-                startActivity(intent2);
-                break;
             case TELEMETRY_SCREEN_KEY:
                 getFragmentManager().beginTransaction()
                         .replace(R.id.content_frame, new TelemetrySettingsFragment(), TelemetrySettingsFragment.TAG)
