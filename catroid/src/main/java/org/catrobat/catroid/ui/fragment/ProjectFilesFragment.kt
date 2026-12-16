@@ -31,6 +31,7 @@ import android.content.Intent
 import android.graphics.PointF
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.util.Log
 import android.view.LayoutInflater
@@ -49,6 +50,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.view.doOnLayout
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.ConcatAdapter
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -71,14 +73,20 @@ import org.catrobat.catroid.ui.adapter.FilesDragCallback
 import org.catrobat.catroid.ui.adapter.ProjectFilesParentAdapter
 import org.catrobat.catroid.ui.animation.DeckShuffleAnimator
 import org.catrobat.catroid.ui.dialogs.ProjectFilesActionsDialog
+import org.catrobat.catroid.ui.dialogs.ProjectFilesActionOverlay
 import org.catrobat.catroid.ui.dialogs.ProjectFilesSortDialog
 import org.catrobat.catroid.ui.dialogs.ProjectFilesSortMode
 import org.catrobat.catroid.utils.SimpleTextEditorActivity
 import org.catrobat.catroid.utils.Utils
+import org.catrobat.catroid.utils.ProjectFileUtils
 import org.koin.android.ext.android.inject
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.random.Random
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @LunoClass
 class ProjectFilesFragment : Fragment() {
@@ -96,6 +104,7 @@ class ProjectFilesFragment : Fragment() {
     private var filesRootDir: File? = null
     private var currentDir: File? = null
     private var sortMode = ProjectFilesSortMode.NONE
+    private var actionOverlay: ProjectFilesActionOverlay? = null
     private var deckShuffleRunning = false
     private var transitionOverlay: View? = null
 
@@ -136,6 +145,10 @@ class ProjectFilesFragment : Fragment() {
 
     override fun onCreateOptionsMenu(menu: Menu, inflater: MenuInflater) {
         inflater.inflate(R.menu.menu_project_files, menu)
+        menu.findItem(R.id.project_libs)?.isVisible = false
+        menu.findItem(R.id.show_details)?.isVisible = false
+        menu.findItem(R.id.new_scene)?.isVisible = false
+        menu.findItem(R.id.new_group)?.isVisible = false
         super.onCreateOptionsMenu(menu, inflater)
     }
 
@@ -456,11 +469,12 @@ class ProjectFilesFragment : Fragment() {
             project = project,
             files = filesList,
             onDelete = { fileName -> deleteFile(fileName) },
-            onCopy = { fileName -> copyFile(fileName) },
+            onCopyName = { fileName -> copyName(fileName) },
             onOpen = { fileName -> openFile(fileName) },
             onRename = { fileName -> renameFile(fileName) },
             directoryProvider = { currentDir },
-            onOpenFolder = { folderName, anchor -> openChildFolder(folderName, anchor) }
+            onOpenFolder = { folderName, anchor -> openChildFolder(folderName, anchor) },
+            onDuplicate = { fileName -> duplicateFile(fileName) }
         )
         recyclerView.layoutManager = LinearLayoutManager(requireContext())
         recyclerView.adapter = ConcatAdapter(parentFolderAdapter, filesAdapter)
@@ -533,9 +547,58 @@ class ProjectFilesFragment : Fragment() {
         }
     }
 
-    private fun copyFile(fileName: String) {
+    private fun copyName(fileName: String) {
         copyToClipboard(fileName)
         Toast.makeText(requireContext(), R.string.project_files_name_copied, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun duplicateFile(fileName: String) {
+        val dir = currentDir ?: return
+        val source = File(dir, fileName)
+        if (!source.exists()) {
+            Toast.makeText(requireContext(), R.string.project_files_not_found, Toast.LENGTH_SHORT).show()
+            return
+        }
+        runFileAction(R.string.project_files_loading_copy, { ProjectFileUtils.duplicate(source) }) { success ->
+            if (success) {
+                updateFilesList(dir)
+                org.catrobat.catroid.collab.SyncWorker.markDirty()
+                Toast.makeText(requireContext(), R.string.project_files_copied_toast, Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(requireContext(), R.string.project_files_copy_error, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun runFileAction(labelRes: Int, work: () -> Boolean, onFinished: (Boolean) -> Unit) {
+        if (!isAdded || _binding == null) return
+        val overlay = ProjectFilesActionOverlay(requireContext(), labelRes)
+        overlay.setOnDismissListener {
+            if (actionOverlay === overlay) {
+                actionOverlay = null
+            }
+        }
+        actionOverlay = overlay
+        overlay.show()
+        viewLifecycleOwner.lifecycleScope.launch {
+            val started = SystemClock.uptimeMillis()
+            val success = withContext(Dispatchers.IO) {
+                try {
+                    work()
+                } catch (e: Exception) {
+                    Log.e(ProjectFilesFragment::class.java.simpleName, "File action failed", e)
+                    false
+                }
+            }
+            val remaining = MIN_ACTION_OVERLAY_MS - (SystemClock.uptimeMillis() - started)
+            if (remaining > 0) delay(remaining)
+            if (actionOverlay === overlay) {
+                overlay.dismiss()
+            }
+            if (isAdded && _binding != null) {
+                onFinished(success)
+            }
+        }
     }
 
     private fun renameFile(fileName: String) {
@@ -579,12 +642,16 @@ class ProjectFilesFragment : Fragment() {
                         Toast.makeText(requireContext(), R.string.project_files_new_error_exists, Toast.LENGTH_SHORT).show()
                         return@setPositiveButton
                     }
-                    if (file.renameTo(target)) {
-                        updateFilesList(dir)
-                        org.catrobat.catroid.collab.SyncWorker.markDirty()
-                        Toast.makeText(requireContext(), R.string.project_files_renamed, Toast.LENGTH_SHORT).show()
-                    } else {
-                        Toast.makeText(requireContext(), R.string.project_files_rename_error, Toast.LENGTH_SHORT).show()
+                    view?.post {
+                        runFileAction(R.string.project_files_loading_rename, { file.renameTo(target) }) { success ->
+                            if (success) {
+                                updateFilesList(dir)
+                                org.catrobat.catroid.collab.SyncWorker.markDirty()
+                                Toast.makeText(requireContext(), R.string.project_files_renamed, Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(requireContext(), R.string.project_files_rename_error, Toast.LENGTH_SHORT).show()
+                            }
+                        }
                     }
                 }
                 .setNegativeButton(R.string.cancel_button_text, null)
@@ -609,15 +676,26 @@ class ProjectFilesFragment : Fragment() {
             )
             return
         }
-        val deleted = if (file.isDirectory) file.deleteRecursively() else file.delete()
-        if (deleted) {
-            updateFilesList(dir)
-            org.catrobat.catroid.collab.SyncWorker.markDirty()
-            Toast.makeText(requireContext(), "Файл удален", Toast.LENGTH_SHORT).show()
-        } else {
-            Toast.makeText(requireContext(), "Ошибка при удалении файла", Toast.LENGTH_SHORT)
-                .show()
-        }
+        androidx.appcompat.app.AlertDialog.Builder(requireContext())
+            .setTitle(R.string.project_files_delete_title)
+            .setMessage(R.string.project_files_delete_message)
+            .setPositiveButton(R.string.delete) { _, _ ->
+                view?.post {
+                    runFileAction(R.string.project_files_loading_delete, {
+                        if (file.isDirectory) file.deleteRecursively() else file.delete()
+                    }) { success ->
+                        if (success) {
+                            updateFilesList(dir)
+                            org.catrobat.catroid.collab.SyncWorker.markDirty()
+                            Toast.makeText(requireContext(), R.string.project_files_deleted_toast, Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(requireContext(), R.string.project_files_delete_error, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+            .setNegativeButton(R.string.cancel_button_text, null)
+            .show()
     }
 
     private fun updateFilesList(directory: File) {
@@ -700,6 +778,8 @@ class ProjectFilesFragment : Fragment() {
             deckShuffle.cancel()
         }
         deckShuffleRunning = false
+        actionOverlay?.dismissNow()
+        actionOverlay = null
         hideTransitionOverlay()
         super.onDestroyView()
         _binding = null
@@ -892,5 +972,6 @@ class ProjectFilesFragment : Fragment() {
 
         private const val ADD_FILE_REQUEST = 15
         private const val SORT_MODE_KEY = "project_files_sort_mode"
+        private const val MIN_ACTION_OVERLAY_MS = 650L
     }
 }

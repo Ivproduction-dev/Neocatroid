@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/action_overlay_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <org.catrobat.catroid.ui.widgets.SpotlightScrimView
+        android:id="@+id/action_overlay_scrim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no" />
+
+    <LinearLayout
+        android:id="@+id/action_overlay_content"
+        android:layout_width="260dp"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:gravity="center_horizontal"
+        android:orientation="vertical">
+
+        <com.google.android.material.loadingindicator.LoadingIndicator
+            android:id="@+id/action_overlay_indicator"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            app:indicatorColor="@color/solid_white"
+            app:indicatorSize="52dp" />
+
+        <TextView
+            android:id="@+id/action_overlay_phrase"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="18dp"
+            android:gravity="center"
+            android:maxLines="2"
+            android:textColor="@color/solid_white"
+            android:textSize="15sp"
+            android:visibility="invisible" />
+
+    </LinearLayout>
+
+</FrameLayout>

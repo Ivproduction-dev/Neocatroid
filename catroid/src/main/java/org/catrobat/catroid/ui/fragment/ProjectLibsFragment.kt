@@ -59,6 +59,7 @@ import org.catrobat.catroid.ui.PROJECT_DIR
 import org.catrobat.catroid.ui.ProjectUploadActivity
 import org.catrobat.catroid.ui.adapter.FilesAdapter
 import org.catrobat.catroid.ui.adapter.FilesDragCallback
+import org.catrobat.catroid.utils.ProjectFileUtils
 import org.catrobat.catroid.utils.Utils
 import org.koin.android.ext.android.inject
 import java.io.File
@@ -117,9 +118,10 @@ class ProjectLibsFragment : Fragment() {
     private fun setupRecyclerView() {
         filesAdapter = FilesAdapter(project, filesList,
             { fileName -> deleteFile(fileName) },
-            { fileName -> copyFile(fileName) },
+            { fileName -> copyName(fileName) },
             { fileName -> openFile(fileName) },
-            { fileName -> renameFile(fileName) }
+            { fileName -> renameFile(fileName) },
+            onDuplicate = { fileName -> duplicateFile(fileName) }
         )
         recyclerView.layoutManager = LinearLayoutManager(requireContext())
         recyclerView.adapter = filesAdapter
@@ -221,9 +223,26 @@ class ProjectLibsFragment : Fragment() {
         clipboard.setPrimaryClip(clip)
     }
 
-    private fun copyFile(fileName: String) {
+    private fun copyName(fileName: String) {
         copyToClipboard(fileName)
         Toast.makeText(requireContext(), R.string.project_files_name_copied, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun duplicateFile(fileName: String) {
+        project?.let {
+            val dir = File(it.directory, "libs")
+            val source = File(dir, fileName)
+            if (!source.exists()) {
+                Toast.makeText(requireContext(), R.string.project_files_not_found, Toast.LENGTH_SHORT).show()
+                return
+            }
+            if (ProjectFileUtils.duplicate(source)) {
+                updateFilesList(dir)
+                Toast.makeText(requireContext(), R.string.project_files_copied_toast, Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(requireContext(), R.string.project_files_copy_error, Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     private fun deleteFile(fileName: String) {

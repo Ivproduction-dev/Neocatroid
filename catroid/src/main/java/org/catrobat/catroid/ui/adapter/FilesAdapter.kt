@@ -22,11 +22,12 @@ class FilesAdapter(
     private val project: Project?,
     private val files: MutableList<String>,
     private val onDelete: (String) -> Unit,
-    private val onCopy: (String) -> Unit,
+    private val onCopyName: (String) -> Unit,
     private val onOpen: (String) -> Unit,
     private val onRename: (String) -> Unit,
     private val directoryProvider: (() -> File?)? = null,
-    private val onOpenFolder: ((String, View) -> Unit)? = null
+    private val onOpenFolder: ((String, View) -> Unit)? = null,
+    private val onDuplicate: ((String) -> Unit)? = null
 ) : RecyclerView.Adapter<FilesAdapter.ViewHolder>() {
 
     class ViewHolder(view: View) : RecyclerView.ViewHolder(view) {
@@ -121,7 +122,14 @@ class FilesAdapter(
             val popup = androidx.appcompat.widget.PopupMenu(anchor.context, anchor)
             popup.menu.add(0, 1, 0, anchor.context.getString(R.string.delete))
             popup.menu.add(0, 2, 1, anchor.context.getString(R.string.project_files_menu_rename))
-            popup.menu.add(0, 3, 2, anchor.context.getString(R.string.project_files_menu_copy_name))
+            popup.menu.add(
+                0,
+                3,
+                2,
+                anchor.context.getString(
+                    if (onDuplicate != null) R.string.project_files_menu_copy else R.string.project_files_menu_copy_name
+                )
+            )
             popup.setOnMenuItemClickListener { item ->
                 when (item.itemId) {
                     1 -> {
@@ -137,7 +145,7 @@ class FilesAdapter(
                         }
                     }
                     2 -> onRename(fileName)
-                    3 -> onCopy(fileName)
+                    3 -> (onDuplicate ?: onCopyName)(fileName)
                 }
                 true
             }
@@ -151,7 +159,7 @@ class FilesAdapter(
                 onOpen(fileName)
             }
         }
-        holder.onDoubleTap = { onCopy(fileName) }
+        holder.onDoubleTap = { onCopyName(fileName) }
     }
 
     fun moveItem(fromPosition: Int, toPosition: Int): Boolean {
