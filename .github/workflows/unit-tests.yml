@@ -84,7 +84,7 @@ jobs:
           TESTS: ${{ github.event.inputs.tests }}
         run: |
           set -euo pipefail
-          args=(:catroid:testCatroidDebugUnitTest --no-daemon --console=plain -x lint)
+          args=(:catroid:testDebugChatDebugUnitTest --no-daemon --console=plain -x lint)
           if [[ -n "${TESTS}" ]]; then
             IFS=',' read -ra patterns <<< "${TESTS}"
             for pattern in "${patterns[@]}"; do
@@ -105,3 +105,4 @@ jobs:
             catroid/build/test-results/
           if-no-files-found: warn
           retention-days: 14
+
