@@ -2,7 +2,9 @@
 package org.catrobat.catroid.ui.adapter
 
 import android.util.Log
+import android.view.GestureDetector
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -33,6 +35,29 @@ class FilesAdapter(
         val fileIcon: ImageView = view.findViewById(R.id.file_icon)
         val fileMenuButton: ImageButton = view.findViewById(R.id.file_menu_button)
 
+        var onSingleTap: (() -> Unit)? = null
+        var onDoubleTap: (() -> Unit)? = null
+
+        private val gestures = GestureDetector(view.context, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                val action = onSingleTap ?: return false
+                action()
+                return true
+            }
+
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                val action = onDoubleTap ?: return false
+                action()
+                return true
+            }
+        })
+
+        init {
+            view.setOnTouchListener { _, event ->
+                gestures.onTouchEvent(event)
+                false
+            }
+        }
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
@@ -119,13 +144,14 @@ class FilesAdapter(
             popup.show()
         }
 
-        holder.itemView.setOnClickListener { card ->
+        holder.onSingleTap = {
             if (file?.isDirectory == true && onOpenFolder != null) {
-                onOpenFolder.invoke(fileName, card)
+                onOpenFolder.invoke(fileName, holder.itemView)
             } else {
                 onOpen(fileName)
             }
         }
+        holder.onDoubleTap = { onCopy(fileName) }
     }
 
     fun moveItem(fromPosition: Int, toPosition: Int): Boolean {

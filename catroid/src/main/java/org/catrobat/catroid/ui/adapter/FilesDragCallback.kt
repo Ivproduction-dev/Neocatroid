@@ -16,6 +16,7 @@ class FilesDragCallback(
 ) : ItemTouchHelper.Callback() {
 
     private val originalBackgrounds = WeakHashMap<View, ColorStateList>()
+    private var orderChanged = false
 
     override fun getMovementFlags(
         recyclerView: RecyclerView,
@@ -41,7 +42,9 @@ class FilesDragCallback(
         val fromPosition = viewHolder.absoluteAdapterPosition - offset
         val toPosition = target.absoluteAdapterPosition - offset
         if (fromPosition < 0 || toPosition < 0) return false
-        return filesAdapter.moveItem(fromPosition, toPosition)
+        val moved = filesAdapter.moveItem(fromPosition, toPosition)
+        if (moved) orderChanged = true
+        return moved
     }
 
     override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {
@@ -51,7 +54,10 @@ class FilesDragCallback(
         super.onSelectedChanged(viewHolder, actionState)
         if (viewHolder == null) return
         when (actionState) {
-            ItemTouchHelper.ACTION_STATE_DRAG -> darken(viewHolder.itemView)
+            ItemTouchHelper.ACTION_STATE_DRAG -> {
+                orderChanged = false
+                darken(viewHolder.itemView)
+            }
             ItemTouchHelper.ACTION_STATE_IDLE -> restore(viewHolder.itemView)
         }
     }
@@ -59,7 +65,10 @@ class FilesDragCallback(
     override fun clearView(recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder) {
         super.clearView(recyclerView, viewHolder)
         restore(viewHolder.itemView)
-        onOrderChanged()
+        if (orderChanged) {
+            orderChanged = false
+            onOrderChanged()
+        }
     }
 
     private fun darken(view: View) {

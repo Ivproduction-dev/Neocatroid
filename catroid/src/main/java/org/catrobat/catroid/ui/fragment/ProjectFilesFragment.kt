@@ -34,6 +34,9 @@ import android.os.Bundle
 import android.provider.OpenableColumns
 import android.util.Log
 import android.view.LayoutInflater
+import android.view.Menu
+import android.view.MenuInflater
+import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
@@ -68,6 +71,8 @@ import org.catrobat.catroid.ui.adapter.FilesDragCallback
 import org.catrobat.catroid.ui.adapter.ProjectFilesParentAdapter
 import org.catrobat.catroid.ui.animation.DeckShuffleAnimator
 import org.catrobat.catroid.ui.dialogs.ProjectFilesActionsDialog
+import org.catrobat.catroid.ui.dialogs.ProjectFilesSortDialog
+import org.catrobat.catroid.ui.dialogs.ProjectFilesSortMode
 import org.catrobat.catroid.utils.SimpleTextEditorActivity
 import org.catrobat.catroid.utils.Utils
 import org.koin.android.ext.android.inject
@@ -90,6 +95,7 @@ class ProjectFilesFragment : Fragment() {
     private var filesList = mutableListOf<String>()
     private var filesRootDir: File? = null
     private var currentDir: File? = null
+    private var sortMode = ProjectFilesSortMode.NONE
     private var deckShuffleRunning = false
     private var transitionOverlay: View? = null
 
@@ -110,6 +116,7 @@ class ProjectFilesFragment : Fragment() {
 
         project = projectManager.currentProject
         sceneName = projectManager.currentlyEditedScene.name
+        sortMode = loadSortMode()
 
         setupAdd()
         setupRecyclerView()
@@ -125,6 +132,19 @@ class ProjectFilesFragment : Fragment() {
         }
 
         hideBottomBar(requireActivity())
+    }
+
+    override fun onCreateOptionsMenu(menu: Menu, inflater: MenuInflater) {
+        inflater.inflate(R.menu.menu_project_files, menu)
+        super.onCreateOptionsMenu(menu, inflater)
+    }
+
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        if (item.itemId == R.id.project_files_sort) {
+            showSortDialog()
+            return true
+        }
+        return super.onOptionsItemSelected(item)
     }
 
     private fun setupAdd() {
@@ -143,6 +163,17 @@ class ProjectFilesFragment : Fragment() {
         ).show()
     }
 
+    private fun showSortDialog() {
+        if (!isAdded) return
+        ProjectFilesSortDialog(requireContext(), sortMode) { mode ->
+            if (mode != sortMode) {
+                sortMode = mode
+                filesOrderPrefs().edit().putInt(SORT_MODE_KEY, mode.ordinal).apply()
+                reloadCurrentDirectory()
+            }
+        }.show()
+    }
+
     private fun reloadCurrentDirectory() {
         val dir = currentDir ?: return
         val names = dir.listFiles()?.map { it.name } ?: emptyList()
@@ -152,7 +183,15 @@ class ProjectFilesFragment : Fragment() {
         updateParentFolderCard()
     }
 
-    private fun orderedNames(dir: File, names: List<String>): List<String> {
+    private fun orderedNames(dir: File, names: List<String>): List<String> =
+        when (sortMode) {
+            ProjectFilesSortMode.NAME -> names.sortedBy { it.lowercase() }
+            ProjectFilesSortMode.SIZE -> names.sortedBy { File(dir, it).length() }
+            ProjectFilesSortMode.DATE -> names.sortedByDescending { File(dir, it).lastModified() }
+            ProjectFilesSortMode.NONE -> savedOrder(dir, names)
+        }
+
+    private fun savedOrder(dir: File, names: List<String>): List<String> {
         val saved = filesOrderPrefs().getString(dir.absolutePath, null) ?: return names
         if (saved.isEmpty()) return names
         val ordered = mutableListOf<String>()
@@ -169,6 +208,11 @@ class ProjectFilesFragment : Fragment() {
         }
         return ordered
     }
+
+    private fun loadSortMode(): ProjectFilesSortMode =
+        ProjectFilesSortMode.entries.getOrElse(
+            filesOrderPrefs().getInt(SORT_MODE_KEY, ProjectFilesSortMode.NONE.ordinal)
+        ) { ProjectFilesSortMode.NONE }
 
     private fun saveCurrentOrder() {
         val dir = currentDir ?: return
@@ -410,7 +454,13 @@ class ProjectFilesFragment : Fragment() {
         val dragCallback = FilesDragCallback(
             filesAdapter = filesAdapter,
             parentItemCount = { parentFolderAdapter.itemCount },
-            onOrderChanged = { saveCurrentOrder() }
+            onOrderChanged = {
+                if (sortMode != ProjectFilesSortMode.NONE) {
+                    sortMode = ProjectFilesSortMode.NONE
+                    filesOrderPrefs().edit().putInt(SORT_MODE_KEY, sortMode.ordinal).apply()
+                }
+                saveCurrentOrder()
+            }
         )
         ItemTouchHelper(dragCallback).attachToRecyclerView(recyclerView)
     }
@@ -472,7 +522,7 @@ class ProjectFilesFragment : Fragment() {
 
     private fun copyFile(fileName: String) {
         copyToClipboard(fileName)
-        Toast.makeText(requireContext(), "Скопировано в буфер обмена", Toast.LENGTH_SHORT).show()
+        Toast.makeText(requireContext(), R.string.project_files_name_copied, Toast.LENGTH_SHORT).show()
     }
 
     private fun renameFile(fileName: String) {
@@ -578,6 +628,13 @@ class ProjectFilesFragment : Fragment() {
                     filesAdapter.notifyItemRemoved(position)
                 }
             }
+        }
+
+        if (sortMode != ProjectFilesSortMode.NONE) {
+            val sorted = orderedNames(directory, filesList)
+            filesList.clear()
+            filesList.addAll(sorted)
+            filesAdapter.notifyDataSetChanged()
         }
 
         Log.d("ProjectFile", "Files: $filesList")
@@ -821,5 +878,6 @@ class ProjectFilesFragment : Fragment() {
         val TAG: String = ProjectFilesFragment::class.java.simpleName
 
         private const val ADD_FILE_REQUEST = 15
+        private const val SORT_MODE_KEY = "project_files_sort_mode"
     }
 }

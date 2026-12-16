@@ -223,7 +223,7 @@ class ProjectLibsFragment : Fragment() {
 
     private fun copyFile(fileName: String) {
         copyToClipboard(fileName)
-        Toast.makeText(requireContext(), "Скопировано в буфер обмена", Toast.LENGTH_SHORT).show()
+        Toast.makeText(requireContext(), R.string.project_files_name_copied, Toast.LENGTH_SHORT).show()
     }
 
     private fun deleteFile(fileName: String) {

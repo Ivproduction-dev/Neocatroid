@@ -7080,6 +7080,12 @@ Catrobat — это визуальный язык программировани
     <string name="project_files_create_folder_error_name">Введите имя папки</string>
     <string name="project_files_create_folder_error_chars">Недопустимые символы в имени папки</string>
     <string name="project_files_create_folder_error_exists">Папка с таким именем уже существует</string>
+    <string name="project_files_name_copied">Скопировал имя — оно в буфере.</string>
+    <string name="project_files_sort">Сортировка</string>
+    <string name="project_files_sort_none">Не сортировать</string>
+    <string name="project_files_sort_name">По алфавиту</string>
+    <string name="project_files_sort_size">По размеру</string>
+    <string name="project_files_sort_date">По дате</string>
     <string name="clipboard_tool_trim">Только объект</string>
     <string name="v3_neoui_field_x">X %:</string>
     <string name="v3_neoui_field_y">Y %:</string>
