@@ -667,6 +667,15 @@ public class LookData implements Cloneable, Nameable, Serializable {
 
 	}
 
+	public AlphaMask peekAlphaMask() {
+		return alphaMaskBuilt ? alphaMask : null;
+	}
+
+	public TextureRegion peekTextureRegion() {
+		TextureRegion region = atlasTextureRegion;
+		return region != null ? region : textureRegion;
+	}
+
 	public AlphaMask getAlphaMask() {
 		if (alphaMaskBuilt) {
 			return alphaMask;

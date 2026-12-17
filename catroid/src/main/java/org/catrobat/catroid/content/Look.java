@@ -217,6 +217,12 @@ public class Look extends Image {
 
     private final transient float[] hitboxVertices = new float[8];
     private final transient float[] spanVertices = new float[20];
+    private transient boolean cameraCullRectValid;
+    private transient Batch cameraCullBatch;
+    private transient float cameraCullMinX;
+    private transient float cameraCullMinY;
+    private transient float cameraCullMaxX;
+    private transient float cameraCullMaxY;
     private final transient Polygon hitboxPolygon = new Polygon(hitboxVertices);
     private transient Rectangle cachedHitbox;
     private transient float cachedHitboxX;
@@ -889,13 +895,65 @@ public class Look extends Image {
 		float invTexHeight = 1f / texture.getHeight();
 		float cos = MathUtils.cosDeg(getRotation());
 		float sin = MathUtils.sinDeg(getRotation());
-		batch.setColor(getColor().r, getColor().g, getColor().b, getColor().a * alpha);
-		float packedColor = batch.getPackedColor();
+		boolean cullSpans = cameraCullRectValid && cameraCullBatch == batch;
+		float spanImageX = 0f;
+		float spanImageY = 0f;
+		float spanOriginX = 0f;
+		float spanOriginY = 0f;
+		float spanScaleX = 0f;
+		float spanScaleY = 0f;
+		float spanCenterBaseX = 0f;
+		float spanCenterBaseY = 0f;
+		float spanPixelScaleX = 0f;
+		float spanPixelScaleY = 0f;
+		float absCos = 0f;
+		float absSin = 0f;
+		if (cullSpans) {
+			spanImageX = getImageX();
+			spanImageY = getImageY();
+			spanOriginX = getOriginX();
+			spanOriginY = getOriginY();
+			spanScaleX = getScaleX();
+			spanScaleY = getScaleY();
+			spanCenterBaseX = getX() + spanOriginX;
+			spanCenterBaseY = getY() + spanOriginY;
+			spanPixelScaleX = imageWidth / mask.getImageWidth();
+			spanPixelScaleY = imageHeight / mask.getImageHeight();
+			absCos = Math.abs(cos);
+			absSin = Math.abs(sin);
+		}
+		boolean colorSet = false;
+		float packedColor = 0f;
 		for (int i = 0; i < spans.length; i += 4) {
 			int x0 = spans[i];
 			int y0 = spans[i + 1];
 			int x1 = spans[i + 2];
 			int y1 = spans[i + 3];
+			if (cullSpans) {
+				float left = spanImageX + (flipX ? mask.getImageWidth() - x1 : x0) * spanPixelScaleX;
+				float right = spanImageX + (flipX ? mask.getImageWidth() - x0 : x1) * spanPixelScaleX;
+				float bottom = spanImageY + (flipY ? y0 : mask.getImageHeight() - y1) * spanPixelScaleY;
+				float top = spanImageY + (flipY ? y1 : mask.getImageHeight() - y0) * spanPixelScaleY;
+				float localCenterX = ((left + right) * 0.5f - spanOriginX) * spanScaleX;
+				float localCenterY = ((bottom + top) * 0.5f - spanOriginY) * spanScaleY;
+				float halfWidth = (right - left) * 0.5f * spanScaleX;
+				float halfHeight = (top - bottom) * 0.5f * spanScaleY;
+				float worldCenterX = spanCenterBaseX + cos * localCenterX - sin * localCenterY;
+				float worldCenterY = spanCenterBaseY + sin * localCenterX + cos * localCenterY;
+				float extentX = absCos * Math.abs(halfWidth) + absSin * Math.abs(halfHeight);
+				float extentY = absSin * Math.abs(halfWidth) + absCos * Math.abs(halfHeight);
+				if (worldCenterX + extentX < cameraCullMinX
+						|| worldCenterX - extentX > cameraCullMaxX
+						|| worldCenterY + extentY < cameraCullMinY
+						|| worldCenterY - extentY > cameraCullMaxY) {
+					continue;
+				}
+			}
+			if (!colorSet) {
+				batch.setColor(getColor().r, getColor().g, getColor().b, getColor().a * alpha);
+				packedColor = batch.getPackedColor();
+				colorSet = true;
+			}
 			int leftX = flipX ? x1 : x0;
 			int rightX = flipX ? x0 : x1;
 			int bottomY = flipY ? y0 : y1;
@@ -1007,6 +1065,8 @@ public class Look extends Image {
 	}
 
 	private boolean isOutsideGameCamera(Batch batch) {
+		cameraCullRectValid = false;
+		cameraCullBatch = null;
 		if (batch == null || sprite == null || gameCamera == null || !isVisible() || !isLookVisible()) {
 			return false;
 		}
@@ -1122,7 +1182,8 @@ public class Look extends Image {
 			point3X = cornerBLX;
 			point3Y = cornerBLY;
 		} else {
-			if (getDrawable() == null) {
+			Drawable drawable = getDrawable();
+			if (drawable == null) {
 				return false;
 			}
 			validate();
@@ -1143,6 +1204,39 @@ public class Look extends Image {
 			point2Y = imageY + imageHeight;
 			point3X = imageX;
 			point3Y = imageY + imageHeight;
+			if (!gifPlaying && !spritesheetPlaying && maskBufferName == null && maskMode == 0
+					&& lookData != null && drawable instanceof TextureRegionDrawable) {
+				LookData.AlphaMask mask = lookData.peekAlphaMask();
+				TextureRegion region = ((TextureRegionDrawable) drawable).getRegion();
+				if (mask != null && !mask.isEmpty() && region != null
+						&& region == lookData.peekTextureRegion()
+						&& region.getRegionWidth() == mask.getImageWidth()
+						&& region.getRegionHeight() == mask.getImageHeight()) {
+					int srcMinX = Math.max(0, mask.getMinX() - 1);
+					int srcMinY = Math.max(0, mask.getMinY() - 1);
+					int srcMaxX = Math.min(mask.getImageWidth(), mask.getMaxX() + 1);
+					int srcMaxY = Math.min(mask.getImageHeight(), mask.getMaxY() + 1);
+					if (srcMaxX > srcMinX && srcMaxY > srcMinY
+							&& (srcMinX > 0 || srcMinY > 0
+									|| srcMaxX < mask.getImageWidth()
+									|| srcMaxY < mask.getImageHeight())) {
+						float offsetX = (region.isFlipX() ? mask.getImageWidth() - srcMaxX : srcMinX)
+								* imageWidth / mask.getImageWidth();
+						float offsetY = (region.isFlipY() ? srcMinY : mask.getImageHeight() - srcMaxY)
+								* imageHeight / mask.getImageHeight();
+						float opaqueWidth = (srcMaxX - srcMinX) * imageWidth / mask.getImageWidth();
+						float opaqueHeight = (srcMaxY - srcMinY) * imageHeight / mask.getImageHeight();
+						point0X = imageX + offsetX;
+						point0Y = imageY + offsetY;
+						point1X = point0X + opaqueWidth;
+						point1Y = point0Y;
+						point2X = point0X + opaqueWidth;
+						point2Y = point0Y + opaqueHeight;
+						point3X = point0X;
+						point3Y = point0Y + opaqueHeight;
+					}
+				}
+			}
 		}
 		if (!Float.isFinite(originX) || !Float.isFinite(originY)) {
 			return false;
@@ -1172,19 +1266,25 @@ public class Look extends Image {
 			maxX = Math.max(maxX, worldX);
 			maxY = Math.max(maxY, worldY);
 		}
-		if (maxX - minX <= 0.5f && maxY - minY <= 0.5f) {
-			return false;
-		}
 		float halfWidth = viewportWidth * zoom * 0.5f;
 		float halfHeight = viewportHeight * zoom * 0.5f;
 		float extentX = halfWidth * Math.abs(upY) + halfHeight * Math.abs(upX);
 		float extentY = halfWidth * Math.abs(upX) + halfHeight * Math.abs(upY);
 		float marginX = 2f * viewportWidth * zoom / screenWidth;
 		float marginY = 2f * viewportHeight * zoom / screenHeight;
-		return maxX < cameraX - extentX - marginX
-				|| minX > cameraX + extentX + marginX
-				|| maxY < cameraY - extentY - marginY
-				|| minY > cameraY + extentY + marginY;
+		cameraCullMinX = cameraX - extentX - marginX;
+		cameraCullMinY = cameraY - extentY - marginY;
+		cameraCullMaxX = cameraX + extentX + marginX;
+		cameraCullMaxY = cameraY + extentY + marginY;
+		cameraCullBatch = batch;
+		cameraCullRectValid = true;
+		if (maxX - minX <= 0.5f && maxY - minY <= 0.5f) {
+			return false;
+		}
+		return maxX < cameraCullMinX
+				|| minX > cameraCullMaxX
+				|| maxY < cameraCullMinY
+				|| minY > cameraCullMaxY;
 	}
 
 	private void drawTilemap(Batch batch, TilemapLookData tilemap) {
