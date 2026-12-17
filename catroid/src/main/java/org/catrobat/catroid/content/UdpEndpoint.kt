@@ -7,13 +7,17 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.net.DatagramPacket
 import java.net.DatagramSocket
+import java.net.Inet4Address
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.SocketTimeoutException
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 data class UdpMessage(val seq: Long, val text: String, val fromIp: String, val fromPort: Int)
@@ -26,42 +30,70 @@ class UdpEndpoint(val name: String) {
         if (UdpNative.available) UdpNativeTransport() else UdpJvmTransport()
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var pollJob: Job? = null
+    private var sendJob: Job? = null
+    private val jobLock = Any()
+    @Volatile private var pollingWanted = false
+    @Volatile private var destroyed = false
+    @Volatile private var sendGeneration = 0L
+
     private data class StoredMessage(val seq: Long, val text: String)
+    private data class PendingSend(val ip: String, val port: Int, val text: String, val generation: Long)
+    private data class DnsEntry(val ip: String?, val expiresAtMs: Long)
 
     private val messages = ArrayDeque<StoredMessage>()
     private var receivedCount = 0L
     private var generation = nextGeneration()
 
+    private val sendQueue = Channel<PendingSend>(SEND_QUEUE_CAPACITY)
+    private val queuedSendCount = AtomicInteger(0)
+    private val droppedSendCount = AtomicLong(0)
+    private val tokenLock = Any()
+    private var tokens = SEND_BURST.toDouble()
+    private var lastRefillNanos = System.nanoTime()
+    private val dnsCache = mutableMapOf<String, DnsEntry>()
+
     fun start(port: Int): Boolean {
-        pollJob?.cancel()
-        pollJob = null
         transport.stop()
         val ok = transport.start(port)
         if (!ok) {
+            pollingWanted = false
+            if (queuedSendCount.get() > 0) {
+                ensurePolling()
+            }
             return false
         }
         clearMessages()
-        pollJob = scope.launch {
-            while (transport.isRunning()) {
-                drainTransport()
-                delay(POLL_MS)
-            }
-            drainTransport()
-        }
+        ensurePolling()
         return true
     }
 
     fun stop() {
-        pollJob?.cancel()
-        pollJob = null
+        sendGeneration++
+        pollingWanted = false
+        synchronized(jobLock) {
+            pollJob?.cancel()
+            pollJob = null
+        }
+        while (true) {
+            if (sendQueue.tryReceive().getOrNull() == null) {
+                break
+            }
+            queuedSendCount.decrementAndGet()
+            droppedSendCount.incrementAndGet()
+        }
         transport.stop()
     }
 
     fun shutdown() {
+        destroyed = true
+        sendGeneration++
+        pollingWanted = false
         runBlocking {
             pollJob?.cancelAndJoin()
+            sendJob?.cancelAndJoin()
         }
         pollJob = null
+        sendJob = null
         transport.destroy()
         scope.cancel()
         clearMessages()
@@ -69,6 +101,11 @@ class UdpEndpoint(val name: String) {
 
     fun connect(ip: String, port: Int) {
         transport.connect(ip, port)
+        if (!destroyed) {
+            scope.launch {
+                resolveHost(ip)
+            }
+        }
     }
 
     fun disconnectPeer() {
@@ -79,11 +116,35 @@ class UdpEndpoint(val name: String) {
     fun getPeerPort(): Int = transport.getPeerPort()
 
     fun sendTo(ip: String, port: Int, text: String): Boolean {
-        return transport.sendTo(ip, port, text)
+        val host = ip.trim()
+        if (destroyed || host.isEmpty() || port !in 1..65535 || text.length > MAX_TEXT_LENGTH) {
+            droppedSendCount.incrementAndGet()
+            return false
+        }
+        if (!takeToken()) {
+            droppedSendCount.incrementAndGet()
+            return false
+        }
+        ensureSender()
+        ensurePolling()
+        queuedSendCount.incrementAndGet()
+        val item = PendingSend(host, port, text, sendGeneration)
+        if (sendQueue.trySend(item).isFailure) {
+            queuedSendCount.decrementAndGet()
+            droppedSendCount.incrementAndGet()
+            return false
+        }
+        return true
     }
 
     fun sendToPeer(text: String): Boolean {
-        return transport.sendToPeer(text)
+        val ip = transport.getPeerIp()
+        val port = transport.getPeerPort()
+        if (ip.isEmpty() || port !in 1..65535) {
+            droppedSendCount.incrementAndGet()
+            return false
+        }
+        return sendTo(ip, port, text)
     }
 
     fun getMessages(): List<String> {
@@ -137,6 +198,10 @@ class UdpEndpoint(val name: String) {
         return NetworkEventDelivery.droppedCount("udp:$name")
     }
 
+    fun getDroppedSendCount(): Long = droppedSendCount.get()
+
+    fun getQueuedSendCount(): Int = queuedSendCount.get()
+
     fun getPort(): String = transport.getPort()
     fun isRunning(): Boolean = transport.isRunning()
     fun usesNative(): Boolean = transport is UdpNativeTransport
@@ -148,6 +213,102 @@ class UdpEndpoint(val name: String) {
             return PingResult(false, -1)
         }
         return pingHost(ip, port, timeout)
+    }
+
+    private fun ensurePolling() {
+        pollingWanted = true
+        synchronized(jobLock) {
+            if (pollJob?.isActive == true) {
+                return
+            }
+            pollJob = scope.launch {
+                while (pollingWanted) {
+                    drainTransport()
+                    delay(POLL_MS)
+                }
+                drainTransport()
+            }
+        }
+    }
+
+    private fun ensureSender() {
+        synchronized(jobLock) {
+            if (sendJob?.isActive == true) {
+                return
+            }
+            sendJob = scope.launch {
+                for (item in sendQueue) {
+                    queuedSendCount.decrementAndGet()
+                    if (item.generation != sendGeneration) {
+                        droppedSendCount.incrementAndGet()
+                        continue
+                    }
+                    val resolved = resolveHost(item.ip)
+                    if (resolved == null) {
+                        droppedSendCount.incrementAndGet()
+                        Log.w(TAG, "UDP endpoint '$name': cannot resolve '${item.ip}'")
+                        continue
+                    }
+                    if (item.generation != sendGeneration) {
+                        droppedSendCount.incrementAndGet()
+                        continue
+                    }
+                    if (!transport.sendTo(resolved, item.port, item.text)) {
+                        droppedSendCount.incrementAndGet()
+                        Log.w(TAG, "UDP endpoint '$name': send to ${item.ip}:${item.port} failed")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun takeToken(): Boolean {
+        synchronized(tokenLock) {
+            val now = System.nanoTime()
+            val elapsedSeconds = (now - lastRefillNanos).toDouble() / 1_000_000_000.0
+            if (elapsedSeconds > 0) {
+                tokens = minOf(SEND_BURST.toDouble(), tokens + elapsedSeconds * SEND_RATE_PER_SECOND)
+                lastRefillNanos = now
+            }
+            if (tokens < 1.0) {
+                return false
+            }
+            tokens -= 1.0
+            return true
+        }
+    }
+
+    private fun resolveHost(host: String): String? {
+        val key = host.trim().lowercase()
+        if (key.isEmpty()) {
+            return null
+        }
+        val now = System.currentTimeMillis()
+        synchronized(dnsCache) {
+            val cached = dnsCache[key]
+            if (cached != null && now < cached.expiresAtMs) {
+                return cached.ip
+            }
+        }
+        val resolved = try {
+            val addresses = InetAddress.getAllByName(key)
+            val chosen = addresses.firstOrNull { it is Inet4Address } ?: addresses.firstOrNull()
+            chosen?.hostAddress
+        } catch (e: Exception) {
+            Log.w(TAG, e.message.orEmpty())
+            null
+        }
+        val ttl = if (resolved != null) DNS_TTL_MS else DNS_FAILURE_TTL_MS
+        synchronized(dnsCache) {
+            if (dnsCache.size >= DNS_CACHE_CAPACITY) {
+                dnsCache.entries.removeIf { now >= it.value.expiresAtMs }
+                if (dnsCache.size >= DNS_CACHE_CAPACITY) {
+                    dnsCache.clear()
+                }
+            }
+            dnsCache[key] = DnsEntry(resolved, now + ttl)
+        }
+        return resolved
     }
 
     private suspend fun drainTransport() {
@@ -179,6 +340,13 @@ class UdpEndpoint(val name: String) {
         const val POLL_MS = 30L
         const val MAX_MESSAGES = 50
         const val DEFAULT_PING_TIMEOUT_MS = 3000
+        const val SEND_QUEUE_CAPACITY = 256
+        const val SEND_RATE_PER_SECOND = 240
+        const val SEND_BURST = 240
+        const val MAX_TEXT_LENGTH = 8192
+        const val DNS_TTL_MS = 60_000L
+        const val DNS_FAILURE_TTL_MS = 5_000L
+        const val DNS_CACHE_CAPACITY = 64
 
         private val generationCounter = AtomicLong(0)
 

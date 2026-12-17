@@ -41,6 +41,9 @@ class UdpManager private constructor() {
         fun getDroppedEventCountNamed(name: String?): Long = node(name).getDroppedEventCount()
 
         @JvmStatic
+        fun getDroppedSendCountNamed(name: String?): Long = node(name).getDroppedSendCount()
+
+        @JvmStatic
         fun fireUdpMessageEvent(text: String, fromIp: String, fromPort: Int) {
             fireUdpMessageEvent(text, fromIp, fromPort, null)
         }

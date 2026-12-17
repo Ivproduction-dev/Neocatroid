@@ -33,10 +33,10 @@ class SendUdpAction() : TemporalAction() {
                 return
             }
             if (!node.sendTo(ipStr, portInt, text)) {
-                Log.w(TAG, "UDP endpoint '$name': send to $ipStr:$portInt failed")
+                Log.w(TAG, "UDP endpoint '$name': send to $ipStr:$portInt dropped")
             }
         } else if (!node.sendToPeer(text)) {
-            Log.w(TAG, "UDP endpoint '$name': send failed, no remembered peer (connect first) or socket error")
+            Log.w(TAG, "UDP endpoint '$name': send dropped, no remembered peer (connect first) or queue full or rate limit")
         }
     }
 

@@ -21,7 +21,7 @@ class UdpJvmTransport : UdpTransport {
     @Volatile private var peerIp: String? = null
     @Volatile private var peerPort: Int? = null
 
-    private var socket: DatagramSocket? = null
+    @Volatile private var socket: DatagramSocket? = null
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var recvJob: Job? = null
     private val queue = ArrayDeque<UdpMessage>()
@@ -99,28 +99,35 @@ class UdpJvmTransport : UdpTransport {
     override fun getPeerIp(): String = peerIp ?: ""
     override fun getPeerPort(): Int = peerPort ?: -1
 
+    @Synchronized
     override fun sendTo(ip: String, port: Int, text: String): Boolean {
         val payload = UDP_PREFIX + nextSeq() + ":" + text
         val data = payload.toByteArray(Charsets.UTF_8)
         if (data.size > MAX_DATAGRAM) {
             return false
         }
-        val target = InetSocketAddress(ip, port)
-        val s = socket
         return try {
-            if (s != null && running) {
-                s.send(DatagramPacket(data, data.size, target))
-            } else {
-                DatagramSocket().use { tmp ->
-                    tmp.broadcast = true
-                    tmp.send(DatagramPacket(data, data.size, target))
-                }
-            }
+            val target = InetSocketAddress(ip, port)
+            ensureSocketLocked().send(DatagramPacket(data, data.size, target))
             true
         } catch (e: Exception) {
             Log.w(TAG, e.message.orEmpty())
             false
         }
+    }
+
+    private fun ensureSocketLocked(): DatagramSocket {
+        var s = socket
+        if (s == null || s.isClosed) {
+            s = DatagramSocket()
+            s.broadcast = true
+            socket = s
+        }
+        if (recvJob?.isActive != true) {
+            val current = s
+            recvJob = scope.launch { receiveLoop(current) }
+        }
+        return s
     }
 
     override fun sendToPeer(text: String): Boolean {
@@ -151,7 +158,7 @@ class UdpJvmTransport : UdpTransport {
 
     private suspend fun receiveLoop(s: DatagramSocket) = withContext(Dispatchers.IO) {
         val buf = ByteArray(MAX_DATAGRAM)
-        while (running) {
+        while (!s.isClosed) {
             try {
                 val packet = DatagramPacket(buf, buf.size)
                 s.receive(packet)
@@ -160,12 +167,12 @@ class UdpJvmTransport : UdpTransport {
                 handleDatagram(text, addr?.hostString ?: "", addr?.port ?: -1, s)
             } catch (e: SocketTimeoutException) {
             } catch (e: IOException) {
-                if (running) {
+                if (!s.isClosed) {
                     Log.w(TAG, e.message.orEmpty())
                 }
                 break
             } catch (e: Exception) {
-                if (running) {
+                if (!s.isClosed) {
                     Log.w(TAG, e.message.orEmpty())
                 }
                 break

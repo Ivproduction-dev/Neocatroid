@@ -5,6 +5,7 @@
 #include <mutex>
 #include <thread>
 #include <atomic>
+#include <chrono>
 #include <cstring>
 #include <cstdlib>
 #include <unistd.h>
@@ -37,8 +38,10 @@ struct Endpoint {
     std::string peerIp;
     int peerPort = -1;
     std::atomic<bool> running{false};
+    std::atomic<bool> recvActive{false};
     std::atomic<bool> destroyed{false};
     std::thread recvThread;
+    bool recvThreadStarted = false;
     std::mutex mutex;
     std::deque<Message> queue;
     long lastSeq = -2;
@@ -122,10 +125,15 @@ void pushMessage(Endpoint *endpoint, long seq, const std::string &text,
 
 void recvLoop(Endpoint *endpoint) {
     std::vector<char> buffer(MAX_DATAGRAM);
-    while (endpoint->running.load()) {
+    while (!endpoint->destroyed.load()) {
+        if (!endpoint->recvActive.load()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            continue;
+        }
         int fd = endpoint->fd;
         if (fd < 0) {
-            break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            continue;
         }
         fd_set readSet;
         FD_ZERO(&readSet);
@@ -134,8 +142,8 @@ void recvLoop(Endpoint *endpoint) {
         timeout.tv_sec = 0;
         timeout.tv_usec = 100000;
         int ready = select(fd + 1, &readSet, nullptr, nullptr, &timeout);
-        if (!endpoint->running.load()) {
-            break;
+        if (!endpoint->recvActive.load() || endpoint->destroyed.load() || endpoint->fd != fd) {
+            continue;
         }
         if (ready <= 0) {
             continue;
@@ -185,6 +193,19 @@ void closeFdLocked(Endpoint *endpoint) {
     endpoint->boundPort = -1;
 }
 
+bool ensureRecvThreadLocked(Endpoint *endpoint) {
+    if (endpoint->recvThreadStarted) {
+        return true;
+    }
+    try {
+        endpoint->recvThread = std::thread(recvLoop, endpoint);
+        endpoint->recvThreadStarted = true;
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
 void resetDedupLocked(Endpoint *endpoint) {
     endpoint->lastSeq = -2;
     endpoint->lastText.clear();
@@ -209,6 +230,7 @@ void Java_org_catrobat_catroid_content_UdpNative_nativeDestroy(JNIEnv *env, jobj
         return;
     }
     endpoint->running.store(false);
+    endpoint->recvActive.store(false);
     if (endpoint->recvThread.joinable()) {
         endpoint->recvThread.join();
     }
@@ -237,9 +259,7 @@ jboolean Java_org_catrobat_catroid_content_UdpNative_nativeStart(JNIEnv *env, jo
         return JNI_FALSE;
     }
     endpoint->running.store(false);
-    if (endpoint->recvThread.joinable()) {
-        endpoint->recvThread.join();
-    }
+    endpoint->recvActive.store(false);
     {
         std::lock_guard<std::mutex> lock(endpoint->mutex);
         closeFdLocked(endpoint);
@@ -265,14 +285,13 @@ jboolean Java_org_catrobat_catroid_content_UdpNative_nativeStart(JNIEnv *env, jo
         }
         endpoint->fd = fd;
         endpoint->running.store(true);
-    }
-    try {
-        endpoint->recvThread = std::thread(recvLoop, endpoint);
-    } catch (...) {
-        endpoint->running.store(false);
-        std::lock_guard<std::mutex> lock(endpoint->mutex);
-        closeFdLocked(endpoint);
-        return JNI_FALSE;
+        endpoint->recvActive.store(true);
+        if (!ensureRecvThreadLocked(endpoint)) {
+            endpoint->running.store(false);
+            endpoint->recvActive.store(false);
+            closeFdLocked(endpoint);
+            return JNI_FALSE;
+        }
     }
     return JNI_TRUE;
 }
@@ -283,9 +302,7 @@ void Java_org_catrobat_catroid_content_UdpNative_nativeStop(JNIEnv *env, jobject
         return;
     }
     endpoint->running.store(false);
-    if (endpoint->recvThread.joinable()) {
-        endpoint->recvThread.join();
-    }
+    endpoint->recvActive.store(false);
     std::lock_guard<std::mutex> lock(endpoint->mutex);
     closeFdLocked(endpoint);
 }
@@ -357,24 +374,25 @@ jboolean Java_org_catrobat_catroid_content_UdpNative_nativeSendTo(JNIEnv *env, j
     std::string payload = jstringToString(env, text);
     std::string data;
     data.reserve(payload.size() + 16);
-    {
-        std::lock_guard<std::mutex> lock(endpoint->mutex);
-        endpoint->sendSeq++;
-        data.push_back(U_PREFIX);
-        data += std::to_string(endpoint->sendSeq);
-        data.push_back(':');
-        data += payload;
-        if (endpoint->fd >= 0) {
-            return sendRaw(endpoint->fd, targetIp, port, data) ? JNI_TRUE : JNI_FALSE;
-        }
-    }
-    int tmp = makeSocket();
-    if (tmp < 0) {
+    std::lock_guard<std::mutex> lock(endpoint->mutex);
+    if (endpoint->destroyed.load()) {
         return JNI_FALSE;
     }
-    bool ok = sendRaw(tmp, targetIp, port, data);
-    close(tmp);
-    return ok ? JNI_TRUE : JNI_FALSE;
+    endpoint->sendSeq++;
+    data.push_back(U_PREFIX);
+    data += std::to_string(endpoint->sendSeq);
+    data.push_back(':');
+    data += payload;
+    if (endpoint->fd < 0) {
+        endpoint->fd = makeSocket();
+        if (endpoint->fd < 0) {
+            return JNI_FALSE;
+        }
+        endpoint->boundPort = -1;
+    }
+    endpoint->recvActive.store(true);
+    ensureRecvThreadLocked(endpoint);
+    return sendRaw(endpoint->fd, targetIp, port, data) ? JNI_TRUE : JNI_FALSE;
 }
 
 jboolean Java_org_catrobat_catroid_content_UdpNative_nativeSendToPeer(JNIEnv *env, jobject, jlong handle,
