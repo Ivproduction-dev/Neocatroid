@@ -47,19 +47,19 @@
         </org.catrobat.catroid.ui.widgets.ActionTileView>
 
         <org.catrobat.catroid.ui.widgets.ActionTileView
-            android:id="@+id/theme_action_template"
+            android:id="@+id/theme_action_create"
             style="@style/ProjectFilesActionTile">
 
             <ImageView
-                android:id="@+id/theme_action_template_icon"
+                android:id="@+id/theme_action_create_icon"
                 style="@style/ProjectFilesActionTileIcon"
-                android:src="@drawable/baseline_save_alt_24"
+                android:src="@drawable/ic_new_file"
                 app:tint="@color/solid_white" />
 
             <TextView
-                android:id="@+id/theme_action_template_label"
+                android:id="@+id/theme_action_create_label"
                 style="@style/ProjectFilesActionTileLabel"
-                android:text="@string/theme_export_template" />
+                android:text="@string/theme_create_own" />
         </org.catrobat.catroid.ui.widgets.ActionTileView>
 
     </LinearLayout>

@@ -260,6 +260,13 @@
             android:parentActivityName=".ui.SettingsActivity" />
 
         <activity
+            android:name=".ui.ThemeEditorActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:theme="@style/Theme.NeoCatroid.LibraryEditor"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".ide.IdeActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden"

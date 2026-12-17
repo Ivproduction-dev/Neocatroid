@@ -22,12 +22,17 @@
  */
 package org.catrobat.catroid.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.widget.EditText
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.widget.PopupMenu
 import androidx.appcompat.widget.Toolbar
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -45,6 +50,7 @@ class ThemesActivity : BaseActivity() {
 
     private lateinit var adapter: ThemesAdapter
     private var applyOverlay: ProjectFilesActionOverlay? = null
+    private var paletteSnapshot: ThemePalette = ThemePalette.DEFAULT
     private val handler = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -56,11 +62,14 @@ class ThemesActivity : BaseActivity() {
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         supportActionBar?.setTitle(R.string.settings_themes_title)
 
+        paletteSnapshot = ThemeManager.currentPalette
+
         adapter = ThemesAdapter(
             entries = ThemeManager.listThemes(this),
             selectedId = ThemeManager.selectedId(this),
             onClick = { onCubeClicked(it) },
-            onLongClick = { onCubeLongClicked(it) }
+            onDoubleClick = { copyThemeName(it) },
+            onMenuClick = { entry, anchor -> showThemeMenu(entry, anchor) }
         )
 
         val recycler = findViewById<RecyclerView>(R.id.theme_recycler)
@@ -71,8 +80,17 @@ class ThemesActivity : BaseActivity() {
             ThemeActionsDialog(
                 this,
                 onImport = { launchImportPicker() },
-                onDownloadTemplate = { launchExportPicker() }
+                onCreateTheme = { openThemeEditor(null) }
             ).show()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (paletteSnapshot != ThemeManager.currentPalette) {
+            recreate()
+        } else {
+            refresh()
         }
     }
 
@@ -100,19 +118,77 @@ class ThemesActivity : BaseActivity() {
         }, THEME_APPLY_DELAY_MS)
     }
 
-    private fun onCubeLongClicked(entry: ThemeEntry) {
-        if (entry.isDefault) {
-            return
+    private fun showThemeMenu(entry: ThemeEntry, anchor: android.view.View) {
+        val popup = PopupMenu(this, anchor)
+        popup.menu.add(0, 1, 0, getString(R.string.delete))
+        popup.menu.add(0, 2, 1, getString(R.string.project_files_menu_rename))
+        popup.menu.add(0, 3, 2, getString(R.string.edit))
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> confirmDelete(entry)
+                2 -> showRenameDialog(entry)
+                3 -> openThemeEditor(entry.id)
+            }
+            true
         }
+        popup.show()
+    }
+
+    private fun confirmDelete(entry: ThemeEntry) {
         AlertDialog.Builder(this)
-            .setTitle(entry.palette.name ?: entry.id)
+            .setTitle(entry.palette.name ?: entry.id.substringBeforeLast('.'))
             .setMessage(R.string.theme_delete_confirm)
-            .setPositiveButton(R.string.theme_delete) { _, _ ->
+            .setPositiveButton(R.string.delete) { _, _ ->
+                val wasSelected = ThemeManager.selectedId(this) == entry.id
                 ThemeManager.deleteTheme(this, entry)
-                refresh()
+                if (wasSelected) {
+                    recreate()
+                } else {
+                    refresh()
+                }
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
+    }
+
+    private fun showRenameDialog(entry: ThemeEntry) {
+        val input = EditText(this).apply {
+            setText(entry.palette.name ?: entry.id.substringBeforeLast('.'))
+            setSelection(text.length)
+            setSingleLine(true)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.project_files_menu_rename)
+            .setView(input)
+            .setPositiveButton(R.string.ok) { _, _ ->
+                val renamed = ThemeManager.renameTheme(this, entry, input.text.toString())
+                if (renamed == null) {
+                    Toast.makeText(this, R.string.theme_rename_error, Toast.LENGTH_SHORT).show()
+                } else {
+                    refresh()
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun openThemeEditor(themeId: String?) {
+        val intent = Intent(this, ThemeEditorActivity::class.java)
+        if (themeId != null) {
+            intent.putExtra(ThemeEditorActivity.EXTRA_THEME_ID, themeId)
+        }
+        startActivity(intent)
+    }
+
+    private fun copyThemeName(entry: ThemeEntry) {
+        val name = if (entry.isDefault) {
+            getString(R.string.theme_default_name)
+        } else {
+            entry.palette.name ?: entry.id.substringBeforeLast('.')
+        }
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("theme", name))
+        Toast.makeText(this, R.string.project_files_name_copied, Toast.LENGTH_SHORT).show()
     }
 
     private fun launchImportPicker() {
@@ -121,15 +197,6 @@ class ThemesActivity : BaseActivity() {
             type = "*/*"
         }
         startActivityForResult(intent, REQUEST_IMPORT_THEME)
-    }
-
-    private fun launchExportPicker() {
-        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = "*/*"
-            putExtra(Intent.EXTRA_TITLE, "neocatroid_theme.neotema")
-        }
-        startActivityForResult(intent, REQUEST_EXPORT_TEMPLATE)
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -144,21 +211,6 @@ class ThemesActivity : BaseActivity() {
                 showImportError(e.message)
             } catch (e: Exception) {
                 showImportError(e.message)
-            }
-        }
-        if (requestCode == REQUEST_EXPORT_TEMPLATE && resultCode == RESULT_OK) {
-            val uri = data?.data ?: return
-            try {
-                contentResolver.openOutputStream(uri)?.use {
-                    it.write(ThemeManager.defaultTemplateText().toByteArray(Charsets.UTF_8))
-                } ?: throw NeoThemeException("Cannot open file")
-                Toast.makeText(this, R.string.theme_export_success, Toast.LENGTH_SHORT).show()
-            } catch (e: Exception) {
-                Toast.makeText(
-                    this,
-                    getString(R.string.theme_export_error, e.message ?: ""),
-                    Toast.LENGTH_LONG
-                ).show()
             }
         }
     }
@@ -180,7 +232,6 @@ class ThemesActivity : BaseActivity() {
 
     companion object {
         private const val REQUEST_IMPORT_THEME = 4711
-        private const val REQUEST_EXPORT_TEMPLATE = 4712
         private const val THEME_APPLY_DELAY_MS = 1200L
     }
 }

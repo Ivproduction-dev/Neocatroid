@@ -175,6 +175,41 @@ object ThemeManager {
         return ThemeEntry(file.name, palette, isDefault = false)
     }
 
+    fun themeText(context: Context, id: String): String {
+        if (id == DEFAULT_ID) return defaultTemplateText()
+        val file = File(themesDir(context), id)
+        return if (file.exists()) file.readText() else defaultTemplateText()
+    }
+
+    fun saveThemeText(context: Context, text: String, existingId: String?): ThemeEntry {
+        val palette = NeoThemeParser.parse(text)
+        val id = if (existingId != null && existingId != DEFAULT_ID) {
+            existingId
+        } else {
+            uniqueFile(context, sanitizeFileName(palette.name ?: "theme")).name
+        }
+        val file = File(themesDir(context), id)
+        file.writeText(NeoThemeParser.serialize(palette))
+        if (selectedId(context) == id) {
+            currentPalette = palette
+        }
+        return ThemeEntry(id, palette, isDefault = false)
+    }
+
+    fun renameTheme(context: Context, entry: ThemeEntry, newName: String): ThemeEntry? {
+        if (entry.isDefault) return null
+        val name = newName.trim().take(40)
+        if (name.isEmpty()) return null
+        val file = File(themesDir(context), entry.id)
+        if (!file.exists()) return null
+        val palette = NeoThemeParser.parse(file.readText()).copy(name = name)
+        file.writeText(NeoThemeParser.serialize(palette))
+        if (selectedId(context) == entry.id) {
+            currentPalette = palette
+        }
+        return ThemeEntry(entry.id, palette, isDefault = false)
+    }
+
     fun listThemes(context: Context): List<ThemeEntry> {
         val result = ArrayList<ThemeEntry>()
         result.add(ThemeEntry(DEFAULT_ID, ThemePalette.DEFAULT, isDefault = true))
