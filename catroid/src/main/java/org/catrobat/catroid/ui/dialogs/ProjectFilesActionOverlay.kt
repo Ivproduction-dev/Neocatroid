@@ -72,6 +72,16 @@ class ProjectFilesActionOverlay(
             .setInterpolator(DecelerateInterpolator())
             .start()
         binding.actionOverlayIndicator.show()
+        binding.actionOverlayContent.alpha = 0f
+        binding.actionOverlayContent.scaleX = 0.9f
+        binding.actionOverlayContent.scaleY = 0.9f
+        binding.actionOverlayContent.animate()
+            .alpha(1f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(220L)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
         handler.postDelayed({
             if (!isShowing || closing) return@postDelayed
             showPhrase(phrases[0])

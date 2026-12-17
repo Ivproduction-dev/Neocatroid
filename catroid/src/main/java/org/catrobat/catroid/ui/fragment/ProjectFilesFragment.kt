@@ -43,6 +43,7 @@ import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.AccelerateInterpolator
+import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.Toast
 import android.widget.EditText
@@ -1032,21 +1033,22 @@ class ProjectFilesFragment : Fragment() {
                     filesAdapter.notifyDataSetChanged()
                     updateParentFolderCard()
                     recyclerView.scrollToPosition(0)
-                    recyclerView.alpha = 0f
-                    recyclerView.animate().alpha(1f).setDuration(140L).start()
-                    delay(140L)
+                    animateListIn()
                     for (child in filesList.toList()) {
                         val position = filesList.indexOf(child)
                         if (position >= 0) {
                             shatterItem(position)
                         }
                     }
+                    animateListOut()
                     currentDir = originalDir
                     filesList.clear()
                     filesList.addAll(parentList)
                     filesAdapter.notifyDataSetChanged()
                     updateParentFolderCard()
-                    delay(100L)
+                    recyclerView.scrollToPosition(0)
+                    animateListIn()
+                    delay(300L)
                 }
                 val position = filesList.indexOf(snapshot.name)
                 if (position >= 0) {
@@ -1061,7 +1063,36 @@ class ProjectFilesFragment : Fragment() {
             filesAdapter.notifyDataSetChanged()
             updateParentFolderCard()
             recyclerView.alpha = 1f
+            recyclerView.scaleX = 1f
+            recyclerView.scaleY = 1f
         }
+    }
+
+    private suspend fun animateListIn() {
+        recyclerView.animate().cancel()
+        recyclerView.alpha = 0f
+        recyclerView.scaleX = 0.98f
+        recyclerView.scaleY = 0.98f
+        recyclerView.animate()
+            .alpha(1f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .setDuration(180L)
+            .setInterpolator(DecelerateInterpolator())
+            .start()
+        delay(180L)
+    }
+
+    private suspend fun animateListOut() {
+        recyclerView.animate().cancel()
+        recyclerView.animate()
+            .alpha(0f)
+            .scaleX(0.97f)
+            .scaleY(0.97f)
+            .setDuration(140L)
+            .setInterpolator(AccelerateInterpolator())
+            .start()
+        delay(140L)
     }
 
     private suspend fun shatterItem(position: Int) {
@@ -1069,12 +1100,20 @@ class ProjectFilesFragment : Fragment() {
         val absolutePosition = position + parentFolderAdapter.itemCount
         val view = recyclerView.findViewHolderForAdapterPosition(absolutePosition)?.itemView
         if (view != null) {
+            view.animate()
+                .scaleX(1.02f)
+                .scaleY(1.02f)
+                .setDuration(60L)
+                .setInterpolator(DecelerateInterpolator())
+                .start()
+            delay(60L)
             spawnParticles(view)
             view.animate()
                 .alpha(0f)
-                .scaleX(0.94f)
-                .scaleY(0.94f)
+                .scaleX(0.92f)
+                .scaleY(0.92f)
                 .setDuration(120L)
+                .setInterpolator(AccelerateInterpolator())
                 .start()
             delay(70L)
         }
