@@ -570,16 +570,16 @@ public class Look extends Image {
 		}
 
 		boolean useShader = useCustomShader && shader != null && shader.isCompiled();
-		TextureRegion region = currentDrawable instanceof TextureRegionDrawable
+		TextureRegion renderRegion = currentDrawable instanceof TextureRegionDrawable
 				? ((TextureRegionDrawable) currentDrawable).getRegion()
 				: null;
-		if (!useShader && region != null && lookData != null
+		if (!useShader && renderRegion != null && lookData != null
 				&& alpha >= 1f && getColor().a >= 1f
 				&& lookData.hasMostlyBinaryAlpha()) {
-			if (isDuplicateDraw(batch, region)) {
+			if (isDuplicateDraw(batch, renderRegion)) {
 				return;
 			}
-			rememberDraw(batch, region);
+			rememberDraw(batch, renderRegion);
 		} else {
 			lastDrawValid = false;
 		}
