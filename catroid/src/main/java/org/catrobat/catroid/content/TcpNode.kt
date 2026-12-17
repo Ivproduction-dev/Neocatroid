@@ -11,7 +11,6 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -554,13 +553,57 @@ class TcpNode(val name: String) {
 
     private suspend fun probeRejectedClient(socket: Socket) = withContext(Dispatchers.IO) {
         try {
-            socket.soTimeout = REJECT_PROBE_TIMEOUT_MS
-            val message = readFramedLine(BufferedInputStream(socket.getInputStream()))
-            if (message != null && message.startsWith(LocalServer.PING_PREFIX)) {
+            try {
+                socket.tcpNoDelay = true
+            } catch (e: Exception) {
+                Log.w(TAG, e.message.orEmpty())
+            }
+            val input = socket.getInputStream()
+            val prefix = LocalServer.PING_PREFIX
+            val line = ByteArrayOutputStream(64)
+            var matched = 0
+            var complete = false
+            val deadlineNanos = System.nanoTime() + REJECT_PROBE_TIMEOUT_MS.toLong() * 1_000_000L
+            while (!complete) {
+                val remainingNanos = deadlineNanos - System.nanoTime()
+                if (remainingNanos <= 0) {
+                    break
+                }
+                socket.soTimeout = ((remainingNanos + 999_999L) / 1_000_000L)
+                    .coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+                val b = input.read()
+                if (b == -1) {
+                    break
+                }
+                if (matched < prefix.length) {
+                    if (b != prefix[matched].code) {
+                        break
+                    }
+                    matched++
+                    line.write(b)
+                    continue
+                }
+                if (b == 10) {
+                    complete = true
+                    break
+                }
+                line.write(b)
+                if (line.size() > REJECT_PROBE_MAX_BYTES) {
+                    break
+                }
+            }
+            if (complete) {
+                var bytes = line.toByteArray()
+                if (bytes.isNotEmpty() && bytes[bytes.size - 1] == 13.toByte()) {
+                    bytes = bytes.copyOf(bytes.size - 1)
+                }
+                val message = String(bytes, Charsets.UTF_8)
                 val out = socket.getOutputStream()
-                out.write((LocalServer.PONG_PREFIX + message.removePrefix(LocalServer.PING_PREFIX) + "\n").toByteArray(Charsets.UTF_8))
+                out.write((LocalServer.PONG_PREFIX + message.removePrefix(prefix) + "\n").toByteArray(Charsets.UTF_8))
                 out.flush()
             }
+        } catch (e: java.net.SocketTimeoutException) {
+            Log.w(TAG, e.message.orEmpty())
         } catch (e: Exception) {
             Log.w(TAG, e.message.orEmpty())
         } finally {
@@ -623,6 +666,11 @@ class TcpNode(val name: String) {
                 } catch (e: Exception) {
                     Log.w(TAG, e.message.orEmpty())
                 }
+                try {
+                    socket.tcpNoDelay = true
+                } catch (e: Exception) {
+                    Log.w(TAG, e.message.orEmpty())
+                }
                 val connection = ClientConnection(socket, socket.getOutputStream(), respectLimit)
                 clients[socket] = connection
                 startWriter(connection)
@@ -669,10 +717,9 @@ class TcpNode(val name: String) {
     private suspend fun setupConnection(socket: Socket, connection: ClientConnection) = withContext(Dispatchers.IO) {
         var sawEof = false
         try {
-            socket.soTimeout = timeoutMillis(readTimeoutSecondsField)
-            val input = BufferedInputStream(socket.getInputStream())
+            val reader = FramedLineReader(socket, socket.getInputStream())
             while (isRunning && !socket.isClosed) {
-                val message = readFramedLine(input)
+                val message = reader.readLine()
                 if (message == null) {
                     sawEof = true
                     break
@@ -772,45 +819,105 @@ class TcpNode(val name: String) {
         }
     }
 
-    private fun readFramedLine(input: InputStream, maxBytes: Int = MAX_LINE_BYTES): String? {
-        while (true) {
-            val buf = ByteArrayOutputStream(512)
-            var anyByte = false
-            var discarded = false
+    private inner class FramedLineReader(
+        private val socket: Socket,
+        private val input: InputStream
+    ) {
+        private val chunk = ByteArray(READ_CHUNK_BYTES)
+        private var chunkStart = 0
+        private var chunkEnd = 0
+        private var eof = false
+
+        fun readLine(maxBytes: Int = MAX_LINE_BYTES): String? {
             while (true) {
-                val b = input.read()
-                if (b == -1) {
-                    if (!anyByte && buf.size() == 0) {
-                        return null
+                val buf = ByteArrayOutputStream(512)
+                var anyByte = false
+                var discarded = false
+                var deadlineNanos = 0L
+                var lineComplete = false
+                while (!lineComplete) {
+                    if (!anyByte && chunkStart < chunkEnd) {
+                        anyByte = true
+                        deadlineNanos = System.nanoTime() + lineDeadlineMs() * 1_000_000L
                     }
-                    break
-                }
-                anyByte = true
-                if (b == 10) {
-                    break
-                }
-                buf.write(b)
-                if (buf.size() > maxBytes) {
-                    recordError("tcp message too large dropped")
-                    var d = input.read()
-                    while (d != -1 && d != 10) {
-                        d = input.read()
+                    if (chunkStart >= chunkEnd) {
+                        if (eof) {
+                            if (!anyByte || discarded) {
+                                return null
+                            }
+                            lineComplete = true
+                            break
+                        }
+                        socket.soTimeout = nextReadTimeoutMs(anyByte, deadlineNanos)
+                        val count = try {
+                            input.read(chunk)
+                        } catch (e: java.net.SocketTimeoutException) {
+                            if (anyByte && System.nanoTime() >= deadlineNanos) {
+                                recordError("tcp line timeout")
+                            }
+                            throw e
+                        }
+                        if (count == -1) {
+                            eof = true
+                            continue
+                        }
+                        chunkStart = 0
+                        chunkEnd = count
+                        continue
                     }
-                    if (d == -1) {
-                        return null
+                    var newlineIndex = chunkStart
+                    while (newlineIndex < chunkEnd && chunk[newlineIndex] != 10.toByte()) {
+                        newlineIndex++
                     }
-                    discarded = true
-                    break
+                    val segmentLength = newlineIndex - chunkStart
+                    if (!discarded && segmentLength > 0) {
+                        if (buf.size() + segmentLength > maxBytes) {
+                            discarded = true
+                            buf.reset()
+                            recordError("tcp message too large dropped")
+                        } else {
+                            buf.write(chunk, chunkStart, segmentLength)
+                        }
+                    }
+                    if (newlineIndex < chunkEnd) {
+                        chunkStart = newlineIndex + 1
+                        lineComplete = true
+                    } else {
+                        chunkStart = chunkEnd
+                        if (System.nanoTime() >= deadlineNanos) {
+                            recordError("tcp line timeout")
+                            throw java.net.SocketTimeoutException("tcp line timeout")
+                        }
+                    }
                 }
+                if (discarded) {
+                    continue
+                }
+                var bytes = buf.toByteArray()
+                if (bytes.isNotEmpty() && bytes[bytes.size - 1] == 13.toByte()) {
+                    bytes = bytes.copyOf(bytes.size - 1)
+                }
+                return String(bytes, Charsets.UTF_8)
             }
-            if (discarded) {
-                continue
+        }
+
+        private fun lineDeadlineMs(): Long {
+            return maxOf(LINE_DEADLINE_MS, timeoutMillis(readTimeoutSecondsField).toLong())
+        }
+
+        private fun nextReadTimeoutMs(anyByte: Boolean, deadlineNanos: Long): Int {
+            if (!anyByte) {
+                return timeoutMillis(readTimeoutSecondsField)
             }
-            var bytes = buf.toByteArray()
-            if (bytes.isNotEmpty() && bytes[bytes.size - 1] == 13.toByte()) {
-                bytes = bytes.copyOf(bytes.size - 1)
+            val remainingNanos = deadlineNanos - System.nanoTime()
+            if (remainingNanos <= 0) {
+                recordError("tcp line timeout")
+                throw java.net.SocketTimeoutException("tcp line timeout")
             }
-            return String(bytes, Charsets.UTF_8)
+            val remainingMs = ((remainingNanos + 999_999L) / 1_000_000L)
+                .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            val readTimeoutMs = timeoutMillis(readTimeoutSecondsField)
+            return if (readTimeoutMs > 0) minOf(readTimeoutMs, remainingMs) else remainingMs
         }
     }
 
@@ -833,7 +940,10 @@ class TcpNode(val name: String) {
         const val ALL_PREFIX = "ALL:"
         const val ALL_ECHO_PREFIX = "ALL_ECHO:"
         const val PING_TIMEOUT_MS = 3000
-        const val REJECT_PROBE_TIMEOUT_MS = 2000
+        const val REJECT_PROBE_TIMEOUT_MS = 1000
+        const val REJECT_PROBE_MAX_BYTES = 1024
+        const val READ_CHUNK_BYTES = 8192
+        const val LINE_DEADLINE_MS = 30000L
         const val SEND_QUEUE_CAPACITY = 256
         const val PENDING_SEND_CAPACITY = 256
         const val SEND_WAIT_MS = 2000L
@@ -861,6 +971,11 @@ class TcpNode(val name: String) {
             try {
                 socket = Socket()
                 socket.connect(InetSocketAddress(ip, port), remainingMs(deadlineNanos))
+                try {
+                    socket.tcpNoDelay = true
+                } catch (e: Exception) {
+                    Log.w(TAG, e.message.orEmpty())
+                }
                 val out = socket.getOutputStream()
                 out.write((LocalServer.PING_PREFIX + token + "\n").toByteArray(Charsets.UTF_8))
                 out.flush()
