@@ -67,6 +67,9 @@ object FormulaElementOperations {
 
     @JvmStatic
     fun interpretOperatorEqual(left: Any, right: Any): Boolean {
+        if (left is Double && right is Double) {
+            return equalsDoubleIEEE754(left, right)
+        }
         val leftString = left.toString()
         val rightString = right.toString()
         return try {
@@ -186,7 +189,6 @@ object FormulaElementOperations {
     ): Any {
         val look = sprite.look
         val lookDataList = sprite.lookList
-        val lookData = look.lookData ?: if (lookDataList.isNotEmpty()) lookDataList[0] else null
 
         return when (sensor) {
             Sensors.OBJECT_BRIGHTNESS -> look.brightnessInUserInterfaceDimensionUnit.toDouble()
@@ -198,8 +200,14 @@ object FormulaElementOperations {
             Sensors.MOTION_DIRECTION -> look.motionDirectionInUserInterfaceDimensionUnit.toDouble()
             Sensors.LOOK_DIRECTION -> look.lookDirectionInUserInterfaceDimensionUnit.toDouble()
             Sensors.OBJECT_SIZE -> look.sizeInUserInterfaceDimensionUnit.toDouble()
-            Sensors.OBJECT_HEIGHT -> try { look.height.toDouble() * 100 / getLookHeight(lookData) } catch (e: Exception) { return 0 }
-            Sensors.OBJECT_WIDTH -> try { look.width.toDouble() * 100 / getLookWidth(lookData) } catch (e: Exception) { return 0 }
+            Sensors.OBJECT_HEIGHT -> try {
+                val lookData = look.lookData ?: if (lookDataList.isNotEmpty()) lookDataList[0] else null
+                look.height.toDouble() * 100 / getLookHeight(lookData)
+            } catch (e: Exception) { return 0 }
+            Sensors.OBJECT_WIDTH -> try {
+                val lookData = look.lookData ?: if (lookDataList.isNotEmpty()) lookDataList[0] else null
+                look.width.toDouble() * 100 / getLookWidth(lookData)
+            } catch (e: Exception) { return 0 }
             Sensors.OBJECT_X -> look.xInUserInterfaceDimensionUnit.toDouble()
             Sensors.OBJECT_Y -> look.yInUserInterfaceDimensionUnit.toDouble()
             Sensors.OBJECT_ANGULAR_VELOCITY -> look.angularVelocityInUserInterfaceDimensionUnit.toDouble()
@@ -310,7 +318,21 @@ object FormulaElementOperations {
         currentProject: Project,
         value: String?
     ): Any {
-        val sensor = Sensors.getSensorByValue(value) ?: return 0.0
+        return interpretSensor(
+            sprite, currentlyEditedScene, currentProject, Sensors.getSensorByValue(value)
+        )
+    }
+
+    @JvmStatic
+    fun interpretSensor(
+        sprite: Sprite,
+        currentlyEditedScene: Scene,
+        currentProject: Project,
+        sensor: Sensors?
+    ): Any {
+        if (sensor == null) {
+            return 0.0
+        }
         return if (sensor.isObjectSensor) {
             interpretObjectSensor(sensor, sprite, currentlyEditedScene, currentProject)
         } else {

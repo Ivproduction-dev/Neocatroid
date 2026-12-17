@@ -329,8 +329,6 @@ public final class SensorHandler implements SensorEventListener, SensorCustomEve
 		if (instance == null || instance.sensorManager == null) {
 			return 0d;
 		}
-		float[] rotationMatrixOut = new float[16];
-
 		switch (sensor) {
 			case X_ACCELERATION:
 				return getXAccordingToRotation(instance.linearAccelerationX,
@@ -342,12 +340,12 @@ public final class SensorHandler implements SensorEventListener, SensorCustomEve
 				return (double) instance.linearAccelerationZ;
 
 			case COMPASS_DIRECTION:
-				return calculateCompassDirection(rotationMatrixOut);
+				return calculateCompassDirection(new float[16]);
 
 			case X_INCLINATION:
-				return calculateXInclination(rotationMatrixOut);
+				return calculateXInclination(new float[16]);
 			case Y_INCLINATION:
-				return calculateYInclination(rotationMatrixOut);
+				return calculateYInclination(new float[16]);
 
 			case TIMER:
 				return (SystemClock.uptimeMillis() - timerReferenceValue) / 1000d;

@@ -22,15 +22,23 @@
  */
 package org.catrobat.catroid.utils
 
+import java.util.regex.Pattern
 import kotlin.math.abs
 
 class NumberFormats private constructor() {
     companion object {
+        private val TRIM_MATCH_PATTERN: Pattern =
+            Pattern.compile("(-?[1-9]\\d*|0)\\.(0|\\d*[1-9]0)")
+        private val TRIM_ZERO_PATTERN: Pattern = Pattern.compile("0$")
+        private val TRIM_DOT_PATTERN: Pattern = Pattern.compile("\\.$")
+
         @JvmStatic
         fun trimTrailingCharacters(value: String?): String {
             value ?: return ""
-            if (value.contains(".") && value.matches("(-?[1-9]\\d*|0)\\.(0|\\d*[1-9]0)".toRegex())) {
-                return value.replace("0$".toRegex(), "").replace("\\.$".toRegex(), "")
+            if (value.contains(".") && TRIM_MATCH_PATTERN.matcher(value).matches()) {
+                return TRIM_DOT_PATTERN.matcher(
+                    TRIM_ZERO_PATTERN.matcher(value).replaceAll("")
+                ).replaceAll("")
             }
             return value
         }

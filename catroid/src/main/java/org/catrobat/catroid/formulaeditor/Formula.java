@@ -51,6 +51,14 @@ public class Formula implements Serializable {
 
     private Double cachedNumberValue = null;
     private String cachedStringValue = null;
+    private transient ElementType cachedNumberRootType = null;
+    private transient String cachedNumberRootValue = null;
+    private transient FormulaElement cachedNumberChild = null;
+    private transient String cachedNumberChildValue = null;
+    private transient String cachedStringRootValue = null;
+    private transient boolean cachedStringValid = false;
+    private transient boolean cachedNumberFromInit = false;
+    private transient boolean cachedStringFromInit = false;
 
 	public Formula(FormulaElement formulaElement) {
 		if (formulaElement == null) {
@@ -102,6 +110,14 @@ public class Formula implements Serializable {
 		formulaTree = tree;
 		cachedNumberValue = null;
 		cachedStringValue = null;
+		cachedNumberRootType = null;
+		cachedNumberRootValue = null;
+		cachedNumberChild = null;
+		cachedNumberChildValue = null;
+		cachedStringRootValue = null;
+		cachedStringValid = false;
+		cachedNumberFromInit = false;
+		cachedStringFromInit = false;
 	}
 
     private void init(ElementType number, String s) {
@@ -111,10 +127,18 @@ public class Formula implements Serializable {
         if (number == ElementType.NUMBER) {
             try {
                 cachedNumberValue = Double.valueOf(s);
+                cachedNumberRootType = ElementType.NUMBER;
+                cachedNumberRootValue = s;
+                cachedNumberChild = null;
+                cachedNumberChildValue = null;
+                cachedNumberFromInit = true;
             } catch (Exception ignored) {
             }
         } else if (number == ElementType.STRING) {
             cachedStringValue = s;
+            cachedStringRootValue = s;
+            cachedStringValid = true;
+            cachedStringFromInit = true;
         }
     }
 
@@ -125,6 +149,11 @@ public class Formula implements Serializable {
 
         try {
             cachedNumberValue = -Double.valueOf(value);
+            cachedNumberRootType = ElementType.OPERATOR;
+            cachedNumberRootValue = formulaTree.getRawValue();
+            cachedNumberChild = formulaTree.rightChild;
+            cachedNumberChildValue = value;
+            cachedNumberFromInit = true;
         } catch (Exception ignored) {
         }
     }
@@ -203,8 +232,11 @@ public class Formula implements Serializable {
             return 0.0;
         }
 
-        if (cachedNumberValue != null) {
-            return assertNotNaN(cachedNumberValue);
+        if (scope != null || cachedNumberFromInit) {
+            Double constantValue = constantNumberValue();
+            if (constantValue != null) {
+                return assertNotNaN(constantValue);
+            }
         }
 
         try {
@@ -244,8 +276,11 @@ public class Formula implements Serializable {
     public String interpretString(Scope scope) throws InterpretationException {
         PerformanceTracker.formulaEvaluations.incrementAndGet();
 
-        if (cachedStringValue != null) {
-            return cachedStringValue;
+        if (scope != null || cachedStringFromInit) {
+            String constantValue = constantStringValue();
+            if (constantValue != null) {
+                return constantValue;
+            }
         }
 
         Object interpretation = formulaTree.interpretRecursive(scope);
@@ -267,7 +302,97 @@ public class Formula implements Serializable {
 		internFormula = new InternFormula(formula.getInternTokenList());
 		cachedNumberValue = null;
 		cachedStringValue = null;
+		cachedNumberRootType = null;
+		cachedNumberRootValue = null;
+		cachedNumberChild = null;
+		cachedNumberChildValue = null;
+		cachedStringRootValue = null;
+		cachedStringValid = false;
+		cachedNumberFromInit = false;
+		cachedStringFromInit = false;
 	}
+
+    private Double constantNumberValue() {
+        if (formulaTree == null) {
+            return null;
+        }
+        if (cachedNumberValue != null) {
+            if (cachedNumberRootType == ElementType.NUMBER
+                    && formulaTree.type == ElementType.NUMBER
+                    && formulaTree.getRawValue() == cachedNumberRootValue) {
+                return cachedNumberValue;
+            }
+            if (cachedNumberRootType == ElementType.OPERATOR
+                    && formulaTree.type == ElementType.OPERATOR
+                    && formulaTree.getRawValue() == cachedNumberRootValue
+                    && formulaTree.leftChild == null
+                    && formulaTree.rightChild == cachedNumberChild
+                    && cachedNumberChild != null
+                    && cachedNumberChild.type == ElementType.NUMBER
+                    && cachedNumberChild.getRawValue() == cachedNumberChildValue) {
+                return cachedNumberValue;
+            }
+        }
+        if (formulaTree.type == ElementType.NUMBER && formulaTree.getRawValue() != null) {
+            double parsedValue;
+            try {
+                parsedValue = Double.valueOf(formulaTree.getRawValue());
+            } catch (NumberFormatException e) {
+                parsedValue = 0.0;
+            }
+            cachedNumberValue = parsedValue;
+            cachedNumberRootType = ElementType.NUMBER;
+            cachedNumberRootValue = formulaTree.getRawValue();
+            cachedNumberChild = null;
+            cachedNumberChildValue = null;
+            cachedNumberFromInit = false;
+            return cachedNumberValue;
+        }
+        if (formulaTree.type == ElementType.OPERATOR
+                && Operators.MINUS.toString().equals(formulaTree.getRawValue())
+                && formulaTree.leftChild == null
+                && formulaTree.rightChild != null
+                && formulaTree.rightChild.type == ElementType.NUMBER
+                && formulaTree.rightChild.getRawValue() != null) {
+            double parsedValue;
+            try {
+                parsedValue = -Double.valueOf(formulaTree.rightChild.getRawValue());
+            } catch (NumberFormatException e) {
+                parsedValue = Double.NaN;
+            }
+            cachedNumberValue = parsedValue;
+            cachedNumberRootType = ElementType.OPERATOR;
+            cachedNumberRootValue = formulaTree.getRawValue();
+            cachedNumberChild = formulaTree.rightChild;
+            cachedNumberChildValue = formulaTree.rightChild.getRawValue();
+            cachedNumberFromInit = false;
+            return cachedNumberValue;
+        }
+        cachedNumberValue = null;
+        cachedNumberRootType = null;
+        cachedNumberRootValue = null;
+        cachedNumberChild = null;
+        cachedNumberChildValue = null;
+        return null;
+    }
+
+    private String constantStringValue() {
+        if (formulaTree == null || formulaTree.type != ElementType.STRING) {
+            return null;
+        }
+        if (cachedStringValid && cachedStringValue != null
+                && formulaTree.getRawValue() == cachedStringRootValue) {
+            return cachedStringValue;
+        }
+        String rawValue = formulaTree.getRawValue();
+        String processedValue = rawValue != null && rawValue.contains("..")
+                ? rawValue.replace("..", "") : rawValue;
+        cachedStringValue = trimTrailingCharacters(processedValue);
+        cachedStringRootValue = rawValue;
+        cachedStringValid = true;
+        cachedStringFromInit = false;
+        return cachedStringValue;
+    }
 
 	public FormulaElement getRoot() {
 		return formulaTree;
