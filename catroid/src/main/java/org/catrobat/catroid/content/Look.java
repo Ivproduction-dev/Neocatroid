@@ -115,6 +115,16 @@ public class Look extends Image {
 	private static final int UPDATE_BUCKETS = 4;
 	private int myUpdateBucket = -1;
 
+	private static int lastDrawFrame = -1;
+	private static Batch lastDrawBatch;
+	private static Texture lastDrawTexture;
+	private static float lastDrawU, lastDrawV, lastDrawU2, lastDrawV2;
+	private static float lastDrawX, lastDrawY, lastDrawWidth, lastDrawHeight;
+	private static float lastDrawImageX, lastDrawImageY, lastDrawImageWidth, lastDrawImageHeight;
+	private static float lastDrawOriginX, lastDrawOriginY, lastDrawScaleX, lastDrawScaleY, lastDrawRotation;
+	private static float lastDrawColorR, lastDrawColorG, lastDrawColorB, lastDrawColorA, lastDrawAlpha;
+	private static boolean lastDrawValid = false;
+
 	private final AtomicBoolean collisionDirty = new AtomicBoolean(true);
 
 	private boolean assumesConvexPolygons = true;
@@ -522,18 +532,21 @@ public class Look extends Image {
 
 		if (particleEffect != null) {
 			if (shouldLog) Log.d("ShaderDebug", "    [Draw] Drawing particle effect.");
+			lastDrawValid = false;
 			particleEffect.draw(batch);
 			batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
 		}
 
 		if (lookData instanceof TilemapLookData) {
 			if (isLookVisible() && alpha != 0.0f) {
+				lastDrawValid = false;
 				drawTilemap(batch, (TilemapLookData) lookData);
 			}
 			return;
 		}
 
 		if (hasCornerOffsets) {
+			lastDrawValid = false;
 			drawCornerMesh(batch);
 			return;
 		}
@@ -557,6 +570,19 @@ public class Look extends Image {
 		}
 
 		boolean useShader = useCustomShader && shader != null && shader.isCompiled();
+		TextureRegion region = currentDrawable instanceof TextureRegionDrawable
+				? ((TextureRegionDrawable) currentDrawable).getRegion()
+				: null;
+		if (!useShader && region != null && lookData != null
+				&& alpha >= 1f && getColor().a >= 1f
+				&& lookData.hasMostlyBinaryAlpha()) {
+			if (isDuplicateDraw(batch, region)) {
+				return;
+			}
+			rememberDraw(batch, region);
+		} else {
+			lastDrawValid = false;
+		}
 		if (useShader) {
 			batch.setShader(shader);
 		}
@@ -586,6 +612,76 @@ public class Look extends Image {
 			}
 		}
 
+	}
+
+	private boolean isDuplicateDraw(Batch batch, TextureRegion region) {
+		if (globalFrameTicker != lastDrawFrame) {
+			lastDrawFrame = globalFrameTicker;
+			lastDrawValid = false;
+		}
+		if (lastDrawBatch != batch) {
+			lastDrawBatch = batch;
+			lastDrawValid = false;
+		}
+		if (!lastDrawValid || lastDrawTexture == null || region.getTexture() == null) {
+			return false;
+		}
+		float r = getColor().r;
+		float g = getColor().g;
+		float b = getColor().b;
+		float a = getColor().a;
+		return lastDrawTexture == region.getTexture()
+				&& lastDrawU == region.getU()
+				&& lastDrawV == region.getV()
+				&& lastDrawU2 == region.getU2()
+				&& lastDrawV2 == region.getV2()
+				&& lastDrawX == getX()
+				&& lastDrawY == getY()
+				&& lastDrawWidth == getWidth()
+				&& lastDrawHeight == getHeight()
+				&& lastDrawImageX == getImageX()
+				&& lastDrawImageY == getImageY()
+				&& lastDrawImageWidth == getImageWidth()
+				&& lastDrawImageHeight == getImageHeight()
+				&& lastDrawOriginX == getOriginX()
+				&& lastDrawOriginY == getOriginY()
+				&& lastDrawScaleX == getScaleX()
+				&& lastDrawScaleY == getScaleY()
+				&& lastDrawRotation == getRotation()
+				&& lastDrawColorR == r
+				&& lastDrawColorG == g
+				&& lastDrawColorB == b
+				&& lastDrawColorA == a
+				&& lastDrawAlpha == alpha;
+	}
+
+	private void rememberDraw(Batch batch, TextureRegion region) {
+		lastDrawFrame = globalFrameTicker;
+		lastDrawBatch = batch;
+		lastDrawTexture = region.getTexture();
+		lastDrawU = region.getU();
+		lastDrawV = region.getV();
+		lastDrawU2 = region.getU2();
+		lastDrawV2 = region.getV2();
+		lastDrawX = getX();
+		lastDrawY = getY();
+		lastDrawWidth = getWidth();
+		lastDrawHeight = getHeight();
+		lastDrawImageX = getImageX();
+		lastDrawImageY = getImageY();
+		lastDrawImageWidth = getImageWidth();
+		lastDrawImageHeight = getImageHeight();
+		lastDrawOriginX = getOriginX();
+		lastDrawOriginY = getOriginY();
+		lastDrawScaleX = getScaleX();
+		lastDrawScaleY = getScaleY();
+		lastDrawRotation = getRotation();
+		lastDrawColorR = getColor().r;
+		lastDrawColorG = getColor().g;
+		lastDrawColorB = getColor().b;
+		lastDrawColorA = getColor().a;
+		lastDrawAlpha = alpha;
+		lastDrawValid = true;
 	}
 
 	private boolean isOutsideGameCamera() {

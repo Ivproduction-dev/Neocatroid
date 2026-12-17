@@ -81,6 +81,7 @@ public class LookData implements Cloneable, Nameable, Serializable {
 	transient TextureRegion textureRegion = null;
 	private transient TextureRegion atlasTextureRegion = null;
 	private transient boolean atlasExcluded = false;
+	private transient Boolean mostlyBinaryAlpha;
 
 	private transient Pixmap shaderSourcePixmap = null;
 	private transient Pixmap shaderResultPixmap = null;
@@ -253,6 +254,81 @@ public class LookData implements Cloneable, Nameable, Serializable {
 			}
 		}
 		return pixmap;
+	}
+
+	public boolean hasMostlyBinaryAlpha() {
+		if (mostlyBinaryAlpha != null) {
+			return mostlyBinaryAlpha;
+		}
+		Pixmap map = getPixmap();
+		if (map == null) {
+			mostlyBinaryAlpha = false;
+			return false;
+		}
+		int total = map.getWidth() * map.getHeight();
+		if (total <= 0) {
+			mostlyBinaryAlpha = false;
+			return false;
+		}
+		int semiTransparent = 0;
+		int limit = Math.max(1, total / 500);
+		Pixmap.Format format = map.getFormat();
+		try {
+			if (format == Pixmap.Format.RGBA8888) {
+				java.nio.ByteBuffer pixels = map.getPixels();
+				for (int index = 3; index < total * 4; index += 4) {
+					int alpha = pixels.get(index) & 0xFF;
+					if (alpha > 0 && alpha < 255) {
+						semiTransparent++;
+						if (semiTransparent > limit) {
+							mostlyBinaryAlpha = false;
+							return false;
+						}
+					}
+				}
+			} else if (format == Pixmap.Format.Alpha) {
+				java.nio.ByteBuffer pixels = map.getPixels();
+				for (int index = 0; index < total; index++) {
+					int alpha = pixels.get(index) & 0xFF;
+					if (alpha > 0 && alpha < 255) {
+						semiTransparent++;
+						if (semiTransparent > limit) {
+							mostlyBinaryAlpha = false;
+							return false;
+						}
+					}
+				}
+			} else if (format == Pixmap.Format.LuminanceAlpha) {
+				java.nio.ByteBuffer pixels = map.getPixels();
+				for (int index = 1; index < total * 2; index += 2) {
+					int alpha = pixels.get(index) & 0xFF;
+					if (alpha > 0 && alpha < 255) {
+						semiTransparent++;
+						if (semiTransparent > limit) {
+							mostlyBinaryAlpha = false;
+							return false;
+						}
+					}
+				}
+			} else if (format == Pixmap.Format.RGBA4444) {
+				java.nio.ByteBuffer pixels = map.getPixels();
+				for (int index = 0; index < total * 2; index += 2) {
+					int alpha = (pixels.get(index) & 0x0F) * 17;
+					if (alpha > 0 && alpha < 255) {
+						semiTransparent++;
+						if (semiTransparent > limit) {
+							mostlyBinaryAlpha = false;
+							return false;
+						}
+					}
+				}
+			}
+		} catch (Exception e) {
+			mostlyBinaryAlpha = false;
+			return false;
+		}
+		mostlyBinaryAlpha = true;
+		return true;
 	}
 
 	@VisibleForTesting
