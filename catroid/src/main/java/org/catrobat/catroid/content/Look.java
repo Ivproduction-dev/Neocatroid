@@ -575,10 +575,12 @@ public class Look extends Image {
 		}
 
         if (drawOnlyInBuffer && !org.catrobat.catroid.content.RenderTextureManager.INSTANCE.isRenderingToBuffer()) {
+            lastDrawValid = false;
             return;
         }
 
         if (org.catrobat.catroid.fast2d.mirror.MirrorScene.suppressClassicDraw(sprite)) {
+            lastDrawValid = false;
             return;
         }
 
@@ -590,15 +592,16 @@ public class Look extends Image {
 			}
 		}
 
-		if (isOutsideGameCamera()) {
-			return;
-		}
-
 		if (particleEffect != null) {
 			if (shouldLog) Log.d("ShaderDebug", "    [Draw] Drawing particle effect.");
 			lastDrawValid = false;
 			particleEffect.draw(batch);
 			batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+		}
+
+		if (isOutsideGameCamera(batch)) {
+			lastDrawValid = false;
+			return;
 		}
 
 		if (lookData instanceof TilemapLookData) {
@@ -894,31 +897,185 @@ public class Look extends Image {
 		lastDrawValid = true;
 	}
 
-	private boolean isOutsideGameCamera() {
-		if (sprite == null || gameCamera == null || !isVisible() || !isLookVisible()) {
+	private boolean isOutsideGameCamera(Batch batch) {
+		if (batch == null || sprite == null || gameCamera == null || !isVisible() || !isLookVisible()) {
 			return false;
 		}
-		if (isPinnedToCamera()) {
+		if (isPinnedToCamera() || getStage() == null
+				|| org.catrobat.catroid.content.RenderTextureManager.INSTANCE.isRenderingToBuffer()) {
 			return false;
 		}
-		float w = getWidth() * Math.abs(getScaleX());
-		float h = getHeight() * Math.abs(getScaleY());
-		if (w <= 0.5f && h <= 0.5f) {
+		Actor parent = getParent();
+		if (parent != null && (parent.getX() != 0f || parent.getY() != 0f
+				|| parent.getOriginX() != 0f || parent.getOriginY() != 0f
+				|| parent.getScaleX() != 1f || parent.getScaleY() != 1f
+				|| parent.getRotation() != 0f)) {
 			return false;
 		}
-		float left = getX() + (getWidth() - w) * 0.5f;
-		float right = left + w;
-		float bottom = getY() + (getHeight() - h) * 0.5f;
-		float top = bottom + h;
-		float halfWidth = gameCamera.viewportWidth * gameCamera.zoom * 0.5f;
-		float halfHeight = gameCamera.viewportHeight * gameCamera.zoom * 0.5f;
-		float cameraLeft = gameCamera.position.x - halfWidth;
-		float cameraRight = gameCamera.position.x + halfWidth;
-		float cameraBottom = gameCamera.position.y - halfHeight;
-		float cameraTop = gameCamera.position.y + halfHeight;
-
-		return right < cameraLeft || left > cameraRight
-				|| top < cameraBottom || bottom > cameraTop;
+		float[] projection = batch.getProjectionMatrix().val;
+		float[] cameraProjection = gameCamera.combined.val;
+		float[] transform = batch.getTransformMatrix().val;
+		for (int i = 0; i < 16; i++) {
+			if (!Float.isFinite(projection[i]) || !Float.isFinite(cameraProjection[i])
+					|| Math.abs(projection[i] - cameraProjection[i]) > 0.0001f) {
+				return false;
+			}
+			float identity = (i == 0 || i == 5 || i == 10 || i == 15) ? 1f : 0f;
+			if (!Float.isFinite(transform[i]) || Math.abs(transform[i] - identity) > 0.0001f) {
+				return false;
+			}
+		}
+		float x = getX();
+		float y = getY();
+		float width = getWidth();
+		float height = getHeight();
+		float scaleX = getScaleX();
+		float scaleY = getScaleY();
+		float rotation = getRotation();
+		float zoom = gameCamera.zoom;
+		float viewportWidth = gameCamera.viewportWidth;
+		float viewportHeight = gameCamera.viewportHeight;
+		float cameraX = gameCamera.position.x;
+		float cameraY = gameCamera.position.y;
+		float upX = gameCamera.up.x;
+		float upY = gameCamera.up.y;
+		if (!Float.isFinite(x) || !Float.isFinite(y)
+				|| !Float.isFinite(width) || !Float.isFinite(height)
+				|| !Float.isFinite(scaleX) || !Float.isFinite(scaleY)
+				|| !Float.isFinite(rotation)
+				|| !(zoom > 0f) || !Float.isFinite(zoom)
+				|| !(viewportWidth > 0f) || !Float.isFinite(viewportWidth)
+				|| !(viewportHeight > 0f) || !Float.isFinite(viewportHeight)
+				|| !Float.isFinite(cameraX) || !Float.isFinite(cameraY)
+				|| !Float.isFinite(upX) || !Float.isFinite(upY)) {
+			return false;
+		}
+		float upLength = (float) Math.hypot(upX, upY);
+		if (!(upLength > 0.5f) || upLength > 2f) {
+			return false;
+		}
+		upX /= upLength;
+		upY /= upLength;
+		int screenWidth = gameViewport != null ? gameViewport.getScreenWidth() : 0;
+		int screenHeight = gameViewport != null ? gameViewport.getScreenHeight() : 0;
+		if (screenWidth <= 0 && Gdx.graphics != null) {
+			screenWidth = Gdx.graphics.getWidth();
+		}
+		if (screenHeight <= 0 && Gdx.graphics != null) {
+			screenHeight = Gdx.graphics.getHeight();
+		}
+		if (screenWidth <= 0 || screenHeight <= 0) {
+			return false;
+		}
+		float originX = getOriginX();
+		float originY = getOriginY();
+		float point0X;
+		float point0Y;
+		float point1X;
+		float point1Y;
+		float point2X;
+		float point2Y;
+		float point3X;
+		float point3Y;
+		if (lookData instanceof TilemapLookData) {
+			TilemapLookData tilemap = (TilemapLookData) lookData;
+			float rectWidth = Math.max(width, Math.max(tilemap.getMapPixelWidth(),
+					tilemap.getMapColumns() * tilemap.getTileWidth()));
+			float rectHeight = Math.max(height, Math.max(tilemap.getMapPixelHeight(),
+					tilemap.getMapRows() * tilemap.getTileHeight()));
+			if (!(rectWidth > 0f) || !Float.isFinite(rectWidth)
+					|| !(rectHeight > 0f) || !Float.isFinite(rectHeight)) {
+				return false;
+			}
+			originX = width / 2f;
+			originY = height / 2f;
+			point0X = 0f;
+			point0Y = 0f;
+			point1X = rectWidth;
+			point1Y = 0f;
+			point2X = rectWidth;
+			point2Y = rectHeight;
+			point3X = 0f;
+			point3Y = rectHeight;
+		} else if (hasCornerOffsets) {
+			if (!Float.isFinite(cornerTLX) || !Float.isFinite(cornerTLY)
+					|| !Float.isFinite(cornerTRX) || !Float.isFinite(cornerTRY)
+					|| !Float.isFinite(cornerBRX) || !Float.isFinite(cornerBRY)
+					|| !Float.isFinite(cornerBLX) || !Float.isFinite(cornerBLY)) {
+				return false;
+			}
+			point0X = cornerTLX;
+			point0Y = cornerTLY;
+			point1X = width + cornerTRX;
+			point1Y = cornerTRY;
+			point2X = width + cornerBRX;
+			point2Y = cornerBRY;
+			point3X = cornerBLX;
+			point3Y = cornerBLY;
+		} else {
+			if (getDrawable() == null) {
+				return false;
+			}
+			validate();
+			float imageX = getImageX();
+			float imageY = getImageY();
+			float imageWidth = getImageWidth();
+			float imageHeight = getImageHeight();
+			if (!Float.isFinite(imageX) || !Float.isFinite(imageY)
+					|| !(imageWidth > 0f) || !Float.isFinite(imageWidth)
+					|| !(imageHeight > 0f) || !Float.isFinite(imageHeight)) {
+				return false;
+			}
+			point0X = imageX;
+			point0Y = imageY;
+			point1X = imageX + imageWidth;
+			point1Y = imageY;
+			point2X = imageX + imageWidth;
+			point2Y = imageY + imageHeight;
+			point3X = imageX;
+			point3Y = imageY + imageHeight;
+		}
+		if (!Float.isFinite(originX) || !Float.isFinite(originY)) {
+			return false;
+		}
+		float cos = MathUtils.cosDeg(rotation);
+		float sin = MathUtils.sinDeg(rotation);
+		float centerX = x + originX;
+		float centerY = y + originY;
+		float minX = Float.POSITIVE_INFINITY;
+		float minY = Float.POSITIVE_INFINITY;
+		float maxX = Float.NEGATIVE_INFINITY;
+		float maxY = Float.NEGATIVE_INFINITY;
+		for (int corner = 0; corner < 4; corner++) {
+			float localX = corner == 0 ? point0X : corner == 1 ? point1X
+					: corner == 2 ? point2X : point3X;
+			float localY = corner == 0 ? point0Y : corner == 1 ? point1Y
+					: corner == 2 ? point2Y : point3Y;
+			float scaledX = (localX - originX) * scaleX;
+			float scaledY = (localY - originY) * scaleY;
+			float worldX = centerX + cos * scaledX - sin * scaledY;
+			float worldY = centerY + sin * scaledX + cos * scaledY;
+			if (!Float.isFinite(worldX) || !Float.isFinite(worldY)) {
+				return false;
+			}
+			minX = Math.min(minX, worldX);
+			minY = Math.min(minY, worldY);
+			maxX = Math.max(maxX, worldX);
+			maxY = Math.max(maxY, worldY);
+		}
+		if (maxX - minX <= 0.5f && maxY - minY <= 0.5f) {
+			return false;
+		}
+		float halfWidth = viewportWidth * zoom * 0.5f;
+		float halfHeight = viewportHeight * zoom * 0.5f;
+		float extentX = halfWidth * Math.abs(upY) + halfHeight * Math.abs(upX);
+		float extentY = halfWidth * Math.abs(upX) + halfHeight * Math.abs(upY);
+		float marginX = 2f * viewportWidth * zoom / screenWidth;
+		float marginY = 2f * viewportHeight * zoom / screenHeight;
+		return maxX < cameraX - extentX - marginX
+				|| minX > cameraX + extentX + marginX
+				|| maxY < cameraY - extentY - marginY
+				|| minY > cameraY + extentY + marginY;
 	}
 
 	private void drawTilemap(Batch batch, TilemapLookData tilemap) {
@@ -950,7 +1107,7 @@ public class Look extends Image {
 		if (tileUseShader) {
 			batch.setShader(shader);
 		}
-		if (isOutsideGameCamera()) {
+		if (isOutsideGameCamera(batch)) {
 			float mapW = tilemap.getMapPixelWidth() * Math.abs(scaleX);
 			float mapH = tilemap.getMapPixelHeight() * Math.abs(scaleY);
 			float centerX = pivotX;
