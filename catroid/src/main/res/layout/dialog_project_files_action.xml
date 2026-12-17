@@ -5,10 +5,13 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <org.catrobat.catroid.ui.widgets.SpotlightScrimView
-        android:id="@+id/action_overlay_scrim"
+    <View
+        android:id="@+id/action_overlay_dim"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:background="@color/project_files_action_dim"
+        android:clickable="true"
+        android:focusable="true"
         android:importantForAccessibility="no" />
 
     <LinearLayout
@@ -19,18 +22,31 @@
         android:gravity="center_horizontal"
         android:orientation="vertical">
 
-        <com.google.android.material.loadingindicator.LoadingIndicator
-            android:id="@+id/action_overlay_indicator"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            app:indicatorColor="@color/solid_white"
-            app:indicatorSize="52dp" />
+        <FrameLayout
+            android:layout_width="72dp"
+            android:layout_height="72dp">
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/bg_project_files_loading_circle"
+                android:importantForAccessibility="no" />
+
+            <com.google.android.material.loadingindicator.LoadingIndicator
+                android:id="@+id/action_overlay_indicator"
+                android:layout_width="52dp"
+                android:layout_height="52dp"
+                android:layout_gravity="center"
+                app:indicatorColor="@color/solid_white"
+                app:indicatorSize="52dp" />
+
+        </FrameLayout>
 
         <TextView
             android:id="@+id/action_overlay_phrase"
             android:layout_width="match_parent"
             android:layout_height="48dp"
-            android:layout_marginTop="18dp"
+            android:layout_marginTop="48dp"
             android:gravity="center"
             android:maxLines="2"
             android:textColor="@color/solid_white"

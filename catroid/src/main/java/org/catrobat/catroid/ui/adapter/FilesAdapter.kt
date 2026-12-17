@@ -153,6 +153,8 @@ class FilesAdapter(
         }
 
         val density = holder.itemView.context.resources.displayMetrics.density
+        holder.itemView.scaleX = 1f
+        holder.itemView.scaleY = 1f
         val locker = org.catrobat.catroid.collab.ScriptLockManager.projectFileLockerOf(lockName)
 
         if (locker != null) {
