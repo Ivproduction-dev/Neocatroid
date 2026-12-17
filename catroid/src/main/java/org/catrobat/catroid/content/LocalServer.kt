@@ -131,6 +131,19 @@ class LocalServer private constructor() {
         fun getMessageCountNamed(name: String?): Long = node(name).getMessageCount()
 
         @JvmStatic
+        fun currentCursorNamed(name: String?): NetworkCursor = node(name).currentCursor()
+
+        @JvmStatic
+        fun nextMessageNamed(
+            name: String?,
+            generation: Long,
+            cursor: Long
+        ): NetworkMessageBatch = node(name).nextMessageAfter(generation, cursor)
+
+        @JvmStatic
+        fun getDroppedEventCountNamed(name: String?): Long = node(name).getDroppedEventCount()
+
+        @JvmStatic
         fun clearRecentMessages() {
             node(null).clearRecentMessages()
         }
@@ -180,28 +193,22 @@ class LocalServer private constructor() {
             val activity = org.catrobat.catroid.stage.StageActivity.activeStageActivity.get() ?: return
             val project = org.catrobat.catroid.ProjectManager.getInstance().currentProject ?: return
             val have = normServerKey(serverName)
+            if (!NetworkEventDelivery.allowEvent("tcp:$have")) {
+                return
+            }
             activity.runOnUiThread {
                 try {
                     for (sprite in listener.spritesFromStage) {
                         for (script in sprite.scriptList) {
                             if (script is WhenTcpMessageScript) {
                                 val brick = script.scriptBrick as? org.catrobat.catroid.content.bricks.WhenTcpMessageBrick
-                                if (brick != null) {
-                                    if (brick.resolveServerName(sprite).trim() != have) {
-                                        continue
-                                    }
-                                    val vars = brick.getVariables().filterNotNull()
-                                    vars.forEach { it.value = "" }
-                                    if (vars.size > 1 && message.contains(VALUE_SEPARATOR)) {
-                                        val parts = message.split(VALUE_SEPARATOR)
-                                        for (i in vars.indices) {
-                                            parts.getOrNull(i)?.let { vars[i].value = it }
-                                        }
-                                    } else {
-                                        vars.firstOrNull()?.value = message
-                                    }
+                                if (brick != null && brick.resolveServerName(sprite).trim() != have) {
+                                    continue
                                 }
-                                sprite.look.addAction(sprite.createSequenceAction(script))
+                                val vars = brick?.getVariables()?.filterNotNull().orEmpty()
+                                val sequence = sprite.createSequenceAction(script)
+                                NetworkEventDelivery.enqueue(
+                                    sprite, sequence, vars, message, "tcp:$have")
                             }
                         }
                     }
@@ -221,6 +228,11 @@ class LocalServer private constructor() {
             val listener = org.catrobat.catroid.stage.StageActivity.getActiveStageListener() ?: return
             val activity = org.catrobat.catroid.stage.StageActivity.activeStageActivity.get() ?: return
             val have = normServerKey(serverName)
+            if (!NetworkEventDelivery.allowEvent(
+                    "tcp:$have:disconnect",
+                    NetworkEventDelivery.MAX_DISCONNECT_EVENTS_PER_SECOND)) {
+                return
+            }
             activity.runOnUiThread {
                 try {
                     for (sprite in listener.spritesFromStage) {

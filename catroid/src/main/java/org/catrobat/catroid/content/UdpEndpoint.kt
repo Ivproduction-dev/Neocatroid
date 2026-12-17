@@ -14,6 +14,7 @@ import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetSocketAddress
 import java.net.SocketTimeoutException
+import java.util.concurrent.atomic.AtomicLong
 
 data class UdpMessage(val seq: Long, val text: String, val fromIp: String, val fromPort: Int)
 
@@ -25,8 +26,11 @@ class UdpEndpoint(val name: String) {
         if (UdpNative.available) UdpNativeTransport() else UdpJvmTransport()
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var pollJob: Job? = null
-    private val messages = ArrayDeque<UdpMessage>()
+    private data class StoredMessage(val seq: Long, val text: String)
+
+    private val messages = ArrayDeque<StoredMessage>()
     private var receivedCount = 0L
+    private var generation = nextGeneration()
 
     fun start(port: Int): Boolean {
         pollJob?.cancel()
@@ -97,6 +101,7 @@ class UdpEndpoint(val name: String) {
     fun clearMessages() {
         synchronized(messages) {
             messages.clear()
+            generation = nextGeneration()
         }
     }
 
@@ -104,6 +109,32 @@ class UdpEndpoint(val name: String) {
         synchronized(messages) {
             return receivedCount
         }
+    }
+
+    fun currentCursor(): NetworkCursor {
+        synchronized(messages) {
+            return NetworkCursor(generation, receivedCount)
+        }
+    }
+
+    fun nextMessageAfter(knownGeneration: Long, cursor: Long): NetworkMessageBatch {
+        synchronized(messages) {
+            val fromOldest = knownGeneration != generation || cursor > receivedCount
+            val next = if (fromOldest) {
+                messages.firstOrNull()
+            } else {
+                messages.firstOrNull { it.seq > cursor }
+            }
+            return NetworkMessageBatch(
+                generation,
+                next?.seq ?: receivedCount,
+                next?.text
+            )
+        }
+    }
+
+    fun getDroppedEventCount(): Long {
+        return NetworkEventDelivery.droppedCount("udp:$name")
     }
 
     fun getPort(): String = transport.getPort()
@@ -131,8 +162,8 @@ class UdpEndpoint(val name: String) {
         }
         synchronized(messages) {
             for (m in fresh) {
-                messages.addLast(m)
                 receivedCount++
+                messages.addLast(StoredMessage(receivedCount, m.text))
                 while (messages.size > MAX_MESSAGES) {
                     messages.removeFirst()
                 }
@@ -148,6 +179,10 @@ class UdpEndpoint(val name: String) {
         const val POLL_MS = 30L
         const val MAX_MESSAGES = 50
         const val DEFAULT_PING_TIMEOUT_MS = 3000
+
+        private val generationCounter = AtomicLong(0)
+
+        internal fun nextGeneration(): Long = generationCounter.incrementAndGet()
 
         fun pingHost(ip: String, port: Int, timeoutMs: Int = DEFAULT_PING_TIMEOUT_MS): PingResult {
             val token = LocalServer.newPingToken()

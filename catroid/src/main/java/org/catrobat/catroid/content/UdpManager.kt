@@ -38,6 +38,9 @@ class UdpManager private constructor() {
         }
 
         @JvmStatic
+        fun getDroppedEventCountNamed(name: String?): Long = node(name).getDroppedEventCount()
+
+        @JvmStatic
         fun fireUdpMessageEvent(text: String, fromIp: String, fromPort: Int) {
             fireUdpMessageEvent(text, fromIp, fromPort, null)
         }
@@ -47,29 +50,23 @@ class UdpManager private constructor() {
             val listener = org.catrobat.catroid.stage.StageActivity.getActiveStageListener() ?: return
             val activity = org.catrobat.catroid.stage.StageActivity.activeStageActivity.get() ?: return
             val project = org.catrobat.catroid.ProjectManager.getInstance().currentProject ?: return
-            val have = endpointName?.trim().orEmpty()
+            val have = LocalServer.normServerKey(endpointName)
+            if (!NetworkEventDelivery.allowEvent("udp:$have")) {
+                return
+            }
             activity.runOnUiThread {
                 try {
                     for (sprite in listener.spritesFromStage) {
                         for (script in sprite.scriptList) {
                             if (script is WhenUdpMessageScript) {
                                 val brick = script.scriptBrick as? org.catrobat.catroid.content.bricks.WhenUdpMessageBrick
-                                if (brick != null) {
-                                    if (brick.resolveServerName(sprite).trim() != have) {
-                                        continue
-                                    }
-                                    val vars = brick.getVariables().filterNotNull()
-                                    vars.forEach { it.value = "" }
-                                    if (vars.size > 1 && text.contains(LocalServer.VALUE_SEPARATOR)) {
-                                        val parts = text.split(LocalServer.VALUE_SEPARATOR)
-                                        for (i in vars.indices) {
-                                            parts.getOrNull(i)?.let { vars[i].value = it }
-                                        }
-                                    } else {
-                                        vars.firstOrNull()?.value = text
-                                    }
+                                if (brick != null && brick.resolveServerName(sprite).trim() != have) {
+                                    continue
                                 }
-                                sprite.look.addAction(sprite.createSequenceAction(script))
+                                val vars = brick?.getVariables()?.filterNotNull().orEmpty()
+                                val sequence = sprite.createSequenceAction(script)
+                                NetworkEventDelivery.enqueue(
+                                    sprite, sequence, vars, text, "udp:$have")
                             }
                         }
                     }

@@ -25,6 +25,7 @@ package org.catrobat.catroid.content.actions
 
 import com.badlogic.gdx.scenes.scene2d.Action
 import org.catrobat.catroid.content.LocalServer
+import org.catrobat.catroid.content.NetworkEventDelivery
 import org.catrobat.catroid.content.Scope
 import org.catrobat.catroid.formulaeditor.UserVariable
 import java.util.concurrent.Executors
@@ -47,12 +48,14 @@ class ListenServerAction() : Action() {
                 scheduler = Executors.newSingleThreadScheduledExecutor()
                 sharedScheduler = scheduler
             }
+            tasks.removeAll { it.isCancelled || it.isDone }
             while (tasks.size >= MAX_TASKS) {
                 tasks.removeAt(0).cancel(false)
             }
-            tasks.add(scheduler.scheduleAtFixedRate({
-                action.variable?.let { variable -> variable.value = LocalServer.getValue() }
-            }, 0, POLL_INTERVAL_MS, TimeUnit.MILLISECONDS))
+            val future = scheduler.scheduleAtFixedRate(
+                { action.poll() }, 0, POLL_INTERVAL_MS, TimeUnit.MILLISECONDS)
+            action.future = future
+            tasks.add(future)
         }
 
         @Synchronized
@@ -70,15 +73,33 @@ class ListenServerAction() : Action() {
     var variable: UserVariable? = null
     var listenMode: Int = 0
 
+    @Volatile private var future: ScheduledFuture<*>? = null
+    private var generation = 0L
+    private var cursor = 0L
+
+    @Synchronized
     override fun act(delta: Float): Boolean {
         val v = variable ?: return true
-
+        future?.cancel(false)
+        future = null
         if (listenMode == 1) {
             v.value = LocalServer.getValue()
             return true
         }
+        val current = LocalServer.currentCursorNamed(null)
+        generation = current.generation
+        cursor = current.cursor
         register(this)
-
         return true
+    }
+
+    @Synchronized
+    fun poll() {
+        val v = variable ?: return
+        val batch = LocalServer.nextMessageNamed(null, generation, cursor)
+        generation = batch.generation
+        cursor = batch.nextCursor
+        val text = batch.text ?: return
+        NetworkEventDelivery.writeValues(listOf(v), text)
     }
 }

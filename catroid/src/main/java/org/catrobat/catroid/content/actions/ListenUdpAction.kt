@@ -2,6 +2,7 @@ package org.catrobat.catroid.content.actions
 
 import com.badlogic.gdx.scenes.scene2d.Action
 import org.catrobat.catroid.content.LocalServer
+import org.catrobat.catroid.content.NetworkEventDelivery
 import org.catrobat.catroid.content.Scope
 import org.catrobat.catroid.content.UdpManager
 import org.catrobat.catroid.formulaeditor.Formula
@@ -68,8 +69,11 @@ class ListenUdpAction() : Action() {
     var serverName: Formula? = null
 
     @Volatile private var future: ScheduledFuture<*>? = null
-    private var deliveredCount = 0L
+    private var listenName = ""
+    private var generation = 0L
+    private var cursor = 0L
 
+    @Synchronized
     override fun act(delta: Float): Boolean {
         val vars = variables?.filterNotNull() ?: return true
         if (vars.isEmpty()) {
@@ -77,6 +81,10 @@ class ListenUdpAction() : Action() {
         }
         future?.cancel(false)
         future = null
+        listenName = serverName?.interpretString(scope).orEmpty()
+        val current = UdpManager.node(listenName).currentCursor()
+        generation = current.generation
+        cursor = current.cursor
         if (listenMode == 1) {
             registerOneShot(this)
         } else {
@@ -89,41 +97,17 @@ class ListenUdpAction() : Action() {
         pollOnce()
     }
 
+    @Synchronized
     private fun pollOnce(): Boolean {
         val vars = variables?.filterNotNull() ?: return false
         if (vars.isEmpty()) {
             return false
         }
-        val name = serverName?.interpretString(scope).orEmpty()
-        val endpoint = UdpManager.node(name)
-        val total = endpoint.getReceivedCount()
-        if (total <= deliveredCount) {
-            return false
-        }
-        val messages = endpoint.getMessages()
-        deliveredCount = total
-        if (messages.isEmpty()) {
-            return false
-        }
-        val last = messages.last()
-        if (last.indexOf(LocalServer.VALUE_SEPARATOR) >= 0) {
-            val parts = last.split(LocalServer.VALUE_SEPARATOR)
-            vars.forEach { it.value = "" }
-            for (i in vars.indices) {
-                val part = parts.getOrNull(i) ?: continue
-                vars[i].value = part
-            }
-        } else {
-            val k = vars.size
-            val start = maxOf(0, messages.size - k)
-            vars.forEach { it.value = "" }
-            for (i in 0 until k) {
-                val index = start + i
-                if (index < messages.size) {
-                    vars[i].value = messages[index]
-                }
-            }
-        }
+        val batch = UdpManager.node(listenName).nextMessageAfter(generation, cursor)
+        generation = batch.generation
+        cursor = batch.nextCursor
+        val text = batch.text ?: return false
+        NetworkEventDelivery.writeValues(vars, text)
         return true
     }
 }

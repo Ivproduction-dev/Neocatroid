@@ -57,7 +57,10 @@ class TcpNode(val name: String) {
     private val droppedSendCount = AtomicLong(0)
     private var messageCount = 0L
 
-    private val recentMessages = ArrayDeque<String>()
+    private data class StoredMessage(val seq: Long, val text: String)
+
+    private val recentMessages = ArrayDeque<StoredMessage>()
+    private var generation = nextGeneration()
     private var lastMessageAt = 0L
     @Volatile private var lastActivityAt = 0L
     @Volatile private var pendingTarget: String? = null
@@ -76,6 +79,7 @@ class TcpNode(val name: String) {
             stop()
             synchronized(recentMessages) {
                 recentMessages.clear()
+                generation = nextGeneration()
             }
             val session = ++sessionCounter
             isRunning = true
@@ -141,8 +145,8 @@ class TcpNode(val name: String) {
                 for (v in values) {
                     if (v.startsWith(ALL_ECHO_PREFIX)) {
                         val clean = v.removePrefix(ALL_ECHO_PREFIX)
-                        recentMessages.addLast(clean)
                         messageCount++
+                        recentMessages.addLast(StoredMessage(messageCount, clean))
                         while (recentMessages.size > MAX_MESSAGES) recentMessages.removeFirst()
                         lastMessageAt = System.currentTimeMillis()
                     }
@@ -258,13 +262,13 @@ class TcpNode(val name: String) {
 
     fun getValue(): String {
         synchronized(recentMessages) {
-            return recentMessages.lastOrNull() ?: ""
+            return recentMessages.lastOrNull()?.text ?: ""
         }
     }
 
     fun getMessages(): List<String> {
         synchronized(recentMessages) {
-            return recentMessages.toList()
+            return recentMessages.map { it.text }
         }
     }
 
@@ -277,7 +281,34 @@ class TcpNode(val name: String) {
     fun clearRecentMessages() {
         synchronized(recentMessages) {
             recentMessages.clear()
+            generation = nextGeneration()
         }
+    }
+
+    fun currentCursor(): NetworkCursor {
+        synchronized(recentMessages) {
+            return NetworkCursor(generation, messageCount)
+        }
+    }
+
+    fun nextMessageAfter(knownGeneration: Long, cursor: Long): NetworkMessageBatch {
+        synchronized(recentMessages) {
+            val fromOldest = knownGeneration != generation || cursor > messageCount
+            val next = if (fromOldest) {
+                recentMessages.firstOrNull()
+            } else {
+                recentMessages.firstOrNull { it.seq > cursor }
+            }
+            return NetworkMessageBatch(
+                generation,
+                next?.seq ?: messageCount,
+                next?.text
+            )
+        }
+    }
+
+    fun getDroppedEventCount(): Long {
+        return NetworkEventDelivery.droppedCount("tcp:$name")
     }
 
     fun getDroppedSendCount(): Long = droppedSendCount.get()
@@ -629,11 +660,11 @@ class TcpNode(val name: String) {
                 val isDuplicate: Boolean
                 synchronized(recentMessages) {
                     val now = System.currentTimeMillis()
-                    isDuplicate = recentMessages.lastOrNull() == cleanMessage &&
+                    isDuplicate = recentMessages.lastOrNull()?.text == cleanMessage &&
                             now - lastMessageAt < DUPLICATE_WINDOW_MS
                     if (!isDuplicate) {
-                        recentMessages.addLast(cleanMessage)
                         messageCount++
+                        recentMessages.addLast(StoredMessage(messageCount, cleanMessage))
                         while (recentMessages.size > MAX_MESSAGES) {
                             recentMessages.removeFirst()
                         }
@@ -752,6 +783,10 @@ class TcpNode(val name: String) {
         const val PENDING_SEND_CAPACITY = 256
         const val SEND_WAIT_MS = 2000L
         const val ACCEPT_POLL_MS = 1000L
+
+        private val generationCounter = AtomicLong(0)
+
+        internal fun nextGeneration(): Long = generationCounter.incrementAndGet()
 
         fun pingHost(ip: String, port: Int, timeoutMs: Int = PING_TIMEOUT_MS): PingResult {
             val startNanos = System.nanoTime()
