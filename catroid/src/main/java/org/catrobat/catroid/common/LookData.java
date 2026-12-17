@@ -82,6 +82,8 @@ public class LookData implements Cloneable, Nameable, Serializable {
 	private transient TextureRegion atlasTextureRegion = null;
 	private transient boolean atlasExcluded = false;
 	private transient Boolean mostlyBinaryAlpha;
+	private transient AlphaMask alphaMask;
+	private transient boolean alphaMaskBuilt;
 
 	private transient Pixmap shaderSourcePixmap = null;
 	private transient Pixmap shaderResultPixmap = null;
@@ -167,7 +169,14 @@ public class LookData implements Cloneable, Nameable, Serializable {
 	public void setFile(File file) {
 		this.file = file;
 		fileName = file.getName();
+		invalidateAlphaMask();
 		LookAtlas.invalidate();
+	}
+
+	private void invalidateAlphaMask() {
+		alphaMask = null;
+		alphaMaskBuilt = false;
+		mostlyBinaryAlpha = null;
 	}
 
 	public void addRequiredResources(final Brick.ResourcesSet requiredResourcesSet) {
@@ -177,6 +186,7 @@ public class LookData implements Cloneable, Nameable, Serializable {
 	}
 
 	public void dispose() {
+		invalidateAlphaMask();
 		if (shaderSourcePixmap != null) {
 			shaderSourcePixmap.dispose();
 			shaderSourcePixmap = null;
@@ -208,6 +218,9 @@ public class LookData implements Cloneable, Nameable, Serializable {
 				copy.hitboxes = copiedBoxes;
 			}
 			copy.hitboxMode = hitboxMode;
+			copy.alphaMask = alphaMask;
+			copy.alphaMaskBuilt = alphaMaskBuilt;
+			copy.mostlyBinaryAlpha = mostlyBinaryAlpha;
 			return copy;
 		} catch (IOException e) {
 			throw new RuntimeException(TAG + ": Could not copy file: " + file.getAbsolutePath());
@@ -256,6 +269,233 @@ public class LookData implements Cloneable, Nameable, Serializable {
 		return pixmap;
 	}
 
+	public static final class AlphaMask {
+		private static final int MAX_MASK_DIMENSION = 256;
+
+		private final int imageWidth;
+		private final int imageHeight;
+		private final int maskWidth;
+		private final int maskHeight;
+		private final int minX;
+		private final int minY;
+		private final int maxX;
+		private final int maxY;
+		private final int opaqueCellCount;
+		private final long[] bits;
+
+		private AlphaMask(int imageWidth, int imageHeight, int maskWidth, int maskHeight,
+				int minX, int minY, int maxX, int maxY, int opaqueCellCount, long[] bits) {
+			this.imageWidth = imageWidth;
+			this.imageHeight = imageHeight;
+			this.maskWidth = maskWidth;
+			this.maskHeight = maskHeight;
+			this.minX = minX;
+			this.minY = minY;
+			this.maxX = maxX;
+			this.maxY = maxY;
+			this.opaqueCellCount = opaqueCellCount;
+			this.bits = bits;
+		}
+
+		public int getImageWidth() {
+			return imageWidth;
+		}
+
+		public int getImageHeight() {
+			return imageHeight;
+		}
+
+		public int getMaskWidth() {
+			return maskWidth;
+		}
+
+		public int getMaskHeight() {
+			return maskHeight;
+		}
+
+		public int getMinX() {
+			return minX;
+		}
+
+		public int getMinY() {
+			return minY;
+		}
+
+		public int getMaxX() {
+			return maxX;
+		}
+
+		public int getMaxY() {
+			return maxY;
+		}
+
+		public int getOpaqueCellCount() {
+			return opaqueCellCount;
+		}
+
+		public boolean isEmpty() {
+			return opaqueCellCount == 0;
+		}
+
+		public boolean isOpaqueCell(int cellX, int cellY) {
+			if (cellX < 0 || cellY < 0 || cellX >= maskWidth || cellY >= maskHeight) {
+				return false;
+			}
+			int index = cellY * maskWidth + cellX;
+			return (bits[index >> 6] & (1L << (index & 63))) != 0L;
+		}
+
+		public boolean isOpaquePixel(int pixelX, int pixelY) {
+			if (pixelX < 0 || pixelY < 0 || pixelX >= imageWidth || pixelY >= imageHeight) {
+				return false;
+			}
+			int cellX = (int) ((long) pixelX * maskWidth / imageWidth);
+			int cellY = (int) ((long) pixelY * maskHeight / imageHeight);
+			return isOpaqueCell(cellX, cellY);
+		}
+
+		public boolean isOpaqueAtImagePoint(float pixelX, float pixelY) {
+			if (!(pixelX >= 0f) || !(pixelY >= 0f) || pixelX >= imageWidth || pixelY >= imageHeight) {
+				return false;
+			}
+			int cellX = (int) (pixelX * maskWidth / imageWidth);
+			int cellY = (int) (pixelY * maskHeight / imageHeight);
+			return isOpaqueCell(cellX, cellY);
+		}
+	}
+
+	public synchronized AlphaMask getAlphaMask() {
+		if (alphaMaskBuilt) {
+			return alphaMask;
+		}
+		alphaMaskBuilt = true;
+		alphaMask = buildAlphaMask();
+		return alphaMask;
+	}
+
+	private AlphaMask buildAlphaMask() {
+		try {
+			Pixmap map = getPixmap();
+			if (map == null) {
+				if (mostlyBinaryAlpha == null) {
+					mostlyBinaryAlpha = false;
+				}
+				return null;
+			}
+			int imageWidth = map.getWidth();
+			int imageHeight = map.getHeight();
+			if (imageWidth <= 0 || imageHeight <= 0) {
+				if (mostlyBinaryAlpha == null) {
+					mostlyBinaryAlpha = false;
+				}
+				return null;
+			}
+			int maskWidth = Math.min(imageWidth, AlphaMask.MAX_MASK_DIMENSION);
+			int maskHeight = Math.min(imageHeight, AlphaMask.MAX_MASK_DIMENSION);
+			long[] bits = new long[(maskWidth * maskHeight + 63) >> 6];
+			Pixmap.Format format = map.getFormat();
+			int stride;
+			int offset;
+			boolean nibbleAlpha = false;
+			if (format == Pixmap.Format.RGBA8888) {
+				stride = 4;
+				offset = 3;
+			} else if (format == Pixmap.Format.Alpha) {
+				stride = 1;
+				offset = 0;
+			} else if (format == Pixmap.Format.LuminanceAlpha) {
+				stride = 2;
+				offset = 1;
+			} else if (format == Pixmap.Format.RGBA4444) {
+				stride = 2;
+				offset = 0;
+				nibbleAlpha = true;
+			} else {
+				for (int i = 0; i < bits.length; i++) {
+					bits[i] = -1L;
+				}
+				if (mostlyBinaryAlpha == null) {
+					mostlyBinaryAlpha = true;
+				}
+				return new AlphaMask(imageWidth, imageHeight, maskWidth, maskHeight,
+						0, 0, imageWidth, imageHeight, maskWidth * maskHeight, bits);
+			}
+			long neededBytes = (long) imageWidth * imageHeight * stride;
+			java.nio.ByteBuffer pixels = map.getPixels();
+			if (pixels == null || neededBytes > Integer.MAX_VALUE || pixels.capacity() < neededBytes) {
+				if (mostlyBinaryAlpha == null) {
+					mostlyBinaryAlpha = false;
+				}
+				return null;
+			}
+			int minX = imageWidth;
+			int minY = imageHeight;
+			int maxX = 0;
+			int maxY = 0;
+			int opaqueCellCount = 0;
+			boolean semiTransparent = false;
+			int cellY = 0;
+			int nextCellYBoundary = (int) (((long) imageHeight + maskHeight - 1) / maskHeight);
+			for (int y = 0; y < imageHeight; y++) {
+				while (y >= nextCellYBoundary && cellY < maskHeight - 1) {
+					cellY++;
+					nextCellYBoundary = (int) (((long) (cellY + 1) * imageHeight + maskHeight - 1) / maskHeight);
+				}
+				int rowIndex = y * imageWidth * stride + offset;
+				int cellX = 0;
+				int nextCellXBoundary = (int) (((long) imageWidth + maskWidth - 1) / maskWidth);
+				for (int x = 0; x < imageWidth; x++) {
+					while (x >= nextCellXBoundary && cellX < maskWidth - 1) {
+						cellX++;
+						nextCellXBoundary = (int) (((long) (cellX + 1) * imageWidth + maskWidth - 1) / maskWidth);
+					}
+					int raw = pixels.get(rowIndex + x * stride) & 0xFF;
+					int alpha = nibbleAlpha ? (raw & 0x0F) * 17 : raw;
+					if (alpha == 0) {
+						continue;
+					}
+					if (alpha < 255) {
+						semiTransparent = true;
+					}
+					if (x < minX) {
+						minX = x;
+					}
+					if (x + 1 > maxX) {
+						maxX = x + 1;
+					}
+					if (y < minY) {
+						minY = y;
+					}
+					if (y + 1 > maxY) {
+						maxY = y + 1;
+					}
+					int index = cellY * maskWidth + cellX;
+					long bit = 1L << (index & 63);
+					if ((bits[index >> 6] & bit) == 0L) {
+						bits[index >> 6] |= bit;
+						opaqueCellCount++;
+					}
+				}
+			}
+			if (mostlyBinaryAlpha == null) {
+				mostlyBinaryAlpha = !semiTransparent;
+			}
+			if (opaqueCellCount == 0) {
+				minX = 0;
+				minY = 0;
+				maxX = 0;
+				maxY = 0;
+			}
+			return new AlphaMask(imageWidth, imageHeight, maskWidth, maskHeight,
+					minX, minY, maxX, maxY, opaqueCellCount, bits);
+		} catch (Exception e) {
+			if (mostlyBinaryAlpha == null) {
+				mostlyBinaryAlpha = false;
+			}
+			return null;
+		}
+	}
+
 	public boolean hasMostlyBinaryAlpha() {
 		if (mostlyBinaryAlpha != null) {
 			return mostlyBinaryAlpha;
@@ -270,8 +510,6 @@ public class LookData implements Cloneable, Nameable, Serializable {
 			mostlyBinaryAlpha = false;
 			return false;
 		}
-		int semiTransparent = 0;
-		int limit = Math.max(1, total / 500);
 		Pixmap.Format format = map.getFormat();
 		try {
 			if (format == Pixmap.Format.RGBA8888) {
@@ -279,11 +517,8 @@ public class LookData implements Cloneable, Nameable, Serializable {
 				for (int index = 3; index < total * 4; index += 4) {
 					int alpha = pixels.get(index) & 0xFF;
 					if (alpha > 0 && alpha < 255) {
-						semiTransparent++;
-						if (semiTransparent > limit) {
-							mostlyBinaryAlpha = false;
-							return false;
-						}
+						mostlyBinaryAlpha = false;
+						return false;
 					}
 				}
 			} else if (format == Pixmap.Format.Alpha) {
@@ -291,11 +526,8 @@ public class LookData implements Cloneable, Nameable, Serializable {
 				for (int index = 0; index < total; index++) {
 					int alpha = pixels.get(index) & 0xFF;
 					if (alpha > 0 && alpha < 255) {
-						semiTransparent++;
-						if (semiTransparent > limit) {
-							mostlyBinaryAlpha = false;
-							return false;
-						}
+						mostlyBinaryAlpha = false;
+						return false;
 					}
 				}
 			} else if (format == Pixmap.Format.LuminanceAlpha) {
@@ -303,11 +535,8 @@ public class LookData implements Cloneable, Nameable, Serializable {
 				for (int index = 1; index < total * 2; index += 2) {
 					int alpha = pixels.get(index) & 0xFF;
 					if (alpha > 0 && alpha < 255) {
-						semiTransparent++;
-						if (semiTransparent > limit) {
-							mostlyBinaryAlpha = false;
-							return false;
-						}
+						mostlyBinaryAlpha = false;
+						return false;
 					}
 				}
 			} else if (format == Pixmap.Format.RGBA4444) {
@@ -315,11 +544,8 @@ public class LookData implements Cloneable, Nameable, Serializable {
 				for (int index = 0; index < total * 2; index += 2) {
 					int alpha = (pixels.get(index) & 0x0F) * 17;
 					if (alpha > 0 && alpha < 255) {
-						semiTransparent++;
-						if (semiTransparent > limit) {
-							mostlyBinaryAlpha = false;
-							return false;
-						}
+						mostlyBinaryAlpha = false;
+						return false;
 					}
 				}
 			}
@@ -334,6 +560,7 @@ public class LookData implements Cloneable, Nameable, Serializable {
 	@VisibleForTesting
 	public void setPixmap(Pixmap pixmap) {
 		this.pixmap = pixmap;
+		invalidateAlphaMask();
 	}
 
 	public Pixmap getShaderSourcePixmap() {

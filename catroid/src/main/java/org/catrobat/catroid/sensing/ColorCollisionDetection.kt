@@ -24,9 +24,9 @@ package org.catrobat.catroid.sensing
 
 import androidx.annotation.VisibleForTesting
 import com.badlogic.gdx.graphics.OrthographicCamera
-import com.badlogic.gdx.graphics.g2d.SpriteBatch
 import com.badlogic.gdx.math.Matrix4
 import com.danvexteam.lunoscript_annotations.LunoClass
+import org.catrobat.catroid.ProjectManager
 import org.catrobat.catroid.content.Look
 import org.catrobat.catroid.content.Project
 import org.catrobat.catroid.content.Scope
@@ -60,34 +60,23 @@ class ColorCollisionDetection(
         }
     }
 
-    private fun interpretMatcherOnStage(matcher: ConditionMatcher): Boolean {
-        val lookList: MutableList<Look> = getLooksOfRelevantSprites() ?: return false
-        val batch = SpriteBatch()
-        val spriteBatch = SpriteBatch()
-        val projectionMatrix = scope.project?.let { createProjectionMatrix(it) }
-        matcher.stagePixmap = projectionMatrix?.let { createPicture(lookList, it, batch) }
-        val wasLookVisible = look.isLookVisible
-        look.isLookVisible = true
-        matcher.spritePixmap = projectionMatrix?.let {
-            createPicture(listOf(look), it, spriteBatch)
-        }
-        look.isLookVisible = wasLookVisible
-        batch.dispose()
-        spriteBatch.dispose()
-
-        return tryConditionMatcherRunnerMatch(matcher)
-    }
-
-    private fun tryConditionMatcherRunnerMatch(
-        matcher: ConditionMatcher
-    ): Boolean {
-        return try {
+    private fun interpretMatcherOnStage(matcher: ConditionMatcher): Boolean =
+        withSharedBuffers {
+            val lookList: MutableList<Look> = getLooksOfRelevantSprites()
+                ?: return@withSharedBuffers false
+            val projectionMatrix = scope.project?.let { createProjectionMatrix(it) }
+                ?: return@withSharedBuffers false
+            matcher.stagePixmap = createPicture(lookList, projectionMatrix, STAGE_PIXMAP_SLOT)
+            val wasLookVisible = look.isLookVisible
+            look.isLookVisible = true
+            try {
+                matcher.spritePixmap =
+                    createPicture(listOf(look), projectionMatrix, SPRITE_PIXMAP_SLOT)
+            } finally {
+                look.isLookVisible = wasLookVisible
+            }
             ConditionMatcherRunner(matcher).match(bufferWidth, bufferHeight)
-        } finally {
-            matcher.stagePixmap?.dispose()
-            matcher.spritePixmap?.dispose()
         }
-    }
 
     @Suppress("TooGenericExceptionCaught")
     fun tryInterpretFunctionColorTouchesColor(spriteColor: Any?, stageColor: Any?): Boolean {
@@ -123,8 +112,15 @@ class ColorCollisionDetection(
 
     override fun getLooksOfRelevantSprites(): MutableList<Look>? =
         stageListener?.let {
+            val background =
+                ProjectManager.getInstance().currentlyPlayingScene?.backgroundSprite
+            val ownHitbox = look.hitbox
             ArrayList<Sprite>(it.spritesFromStage)
-                .filter { s -> (s != scope.sprite || s.isClone) && s.look.isLookVisible }
+                .filter { s ->
+                    s !== scope.sprite &&
+                        (s === background ||
+                            (s.look.isLookVisible && s.look.hitbox.overlaps(ownHitbox)))
+                }
                 .map { s -> s.look }
                 .toMutableList()
         }

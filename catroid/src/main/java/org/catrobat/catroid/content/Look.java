@@ -123,6 +123,8 @@ public class Look extends Image {
 	private static float lastDrawImageX, lastDrawImageY, lastDrawImageWidth, lastDrawImageHeight;
 	private static float lastDrawOriginX, lastDrawOriginY, lastDrawScaleX, lastDrawScaleY, lastDrawRotation;
 	private static float lastDrawColorR, lastDrawColorG, lastDrawColorB, lastDrawColorA, lastDrawAlpha;
+	private static int lastDrawBlendSrc, lastDrawBlendDst;
+	private static ShaderProgram lastDrawShader;
 	private static boolean lastDrawValid = false;
 
 	private final AtomicBoolean collisionDirty = new AtomicBoolean(true);
@@ -212,6 +214,18 @@ public class Look extends Image {
     private transient float cachedHitboxWidth;
     private transient float cachedHitboxHeight;
     private transient float cachedHitboxRotation;
+    private transient Rectangle cachedOpaqueHitbox;
+    private transient LookData.AlphaMask cachedOpaqueMask;
+    private transient float cachedOpaqueX;
+    private transient float cachedOpaqueY;
+    private transient float cachedOpaqueWidth;
+    private transient float cachedOpaqueHeight;
+    private transient float cachedOpaqueOriginX;
+    private transient float cachedOpaqueOriginY;
+    private transient float cachedOpaqueScaleX;
+    private transient float cachedOpaqueScaleY;
+    private transient float cachedOpaqueRotation;
+    private transient boolean cachedOpaqueFlipped;
 
     private static final java.util.Set<Look> collisionDirtyLooks =
             java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Look, Boolean>());
@@ -668,7 +682,10 @@ public class Look extends Image {
 		float g = getColor().g;
 		float b = getColor().b;
 		float a = getColor().a;
-		return lastDrawTexture == region.getTexture()
+		return lastDrawBlendSrc == batch.getBlendSrcFunc()
+				&& lastDrawBlendDst == batch.getBlendDstFunc()
+				&& lastDrawShader == batch.getShader()
+				&& lastDrawTexture == region.getTexture()
 				&& lastDrawU == region.getU()
 				&& lastDrawV == region.getV()
 				&& lastDrawU2 == region.getU2()
@@ -719,6 +736,9 @@ public class Look extends Image {
 		lastDrawColorB = getColor().b;
 		lastDrawColorA = getColor().a;
 		lastDrawAlpha = alpha;
+		lastDrawBlendSrc = batch.getBlendSrcFunc();
+		lastDrawBlendDst = batch.getBlendDstFunc();
+		lastDrawShader = batch.getShader();
 		lastDrawValid = true;
 	}
 
@@ -833,6 +853,10 @@ public class Look extends Image {
 
 	public static void tickGlobalFrame() {
 		globalFrameTicker++;
+	}
+
+	public static int getGlobalFrameTicker() {
+		return globalFrameTicker;
 	}
 
 	@Override
@@ -1132,6 +1156,7 @@ public class Look extends Image {
 	public void setScale(float scaleXY) {
 		if (getScaleX() != scaleXY || getScaleY() != scaleXY) {
 			super.setScale(scaleXY);
+			markCollisionDirty();
 		}
 	}
 
@@ -1139,6 +1164,7 @@ public class Look extends Image {
 	public void setScale(float scaleX, float scaleY) {
 		if (getScaleX() != scaleX || getScaleY() != scaleY) {
 			super.setScale(scaleX, scaleY);
+			markCollisionDirty();
 		}
 	}
 
@@ -1146,6 +1172,7 @@ public class Look extends Image {
 	public void setScaleX(float scaleX) {
 		if (getScaleX() != scaleX) {
 			super.setScaleX(scaleX);
+			markCollisionDirty();
 		}
 	}
 
@@ -1153,6 +1180,7 @@ public class Look extends Image {
 	public void setScaleY(float scaleY) {
 		if (getScaleY() != scaleY) {
 			super.setScaleY(scaleY);
+			markCollisionDirty();
 		}
 	}
 
@@ -1208,6 +1236,7 @@ public class Look extends Image {
 		boolean differentModeButFlipped = mode != ROTATION_STYLE_LEFT_RIGHT_ONLY && isFlipped();
 		boolean facingWrongDirection = mode == ROTATION_STYLE_LEFT_RIGHT_ONLY && (orientedLeft ^ isFlipped());
 		if (differentModeButFlipped || facingWrongDirection) {
+			markCollisionDirty();
 			if (getLookData() != null && getLookData().getTextureRegion() != null) {
 				getLookData().getTextureRegion().flip(true, false);
 			}
@@ -1263,6 +1292,125 @@ public class Look extends Image {
         return cachedHitbox;
     }
 
+	public LookData.AlphaMask getCollisionAlphaMask() {
+		LookData currentLookData = getLookData2();
+		if (currentLookData == null || currentLookData instanceof TilemapLookData
+				|| currentLookData.hasCustomHitboxes() || currentLookData.isFullHitboxMode()) {
+			return null;
+		}
+		if (gifPlaying || spritesheetPlaying || hasCornerOffsets || isPinnedToCamera()) {
+			return null;
+		}
+		if (!(getWidth() > 0f) || !(getHeight() > 0f) || getScaleX() == 0f || getScaleY() == 0f
+				|| !Float.isFinite(getX()) || !Float.isFinite(getY())
+				|| !Float.isFinite(getScaleX()) || !Float.isFinite(getScaleY())
+				|| !Float.isFinite(getRotation())) {
+			return null;
+		}
+		return currentLookData.getAlphaMask();
+	}
+
+	public boolean isCollisionFlippedX() {
+		Drawable drawable = getDrawable();
+		if (drawable instanceof TextureRegionDrawable) {
+			TextureRegion region = ((TextureRegionDrawable) drawable).getRegion();
+			if (region != null) {
+				return region.isFlipX();
+			}
+		}
+		return false;
+	}
+
+	public Rectangle getOpaqueHitbox() {
+		LookData.AlphaMask mask = getCollisionAlphaMask();
+		if (mask == null) {
+			return getHitbox();
+		}
+		float x = getX();
+		float y = getY();
+		float width = getWidth();
+		float height = getHeight();
+		float originX = getOriginX();
+		float originY = getOriginY();
+		float scaleX = getScaleX();
+		float scaleY = getScaleY();
+		float rotation = getRotation();
+		boolean flipped = isCollisionFlippedX();
+		if (cachedOpaqueHitbox != null && cachedOpaqueMask == mask
+				&& cachedOpaqueX == x && cachedOpaqueY == y
+				&& cachedOpaqueWidth == width && cachedOpaqueHeight == height
+				&& cachedOpaqueOriginX == originX && cachedOpaqueOriginY == originY
+				&& cachedOpaqueScaleX == scaleX && cachedOpaqueScaleY == scaleY
+				&& cachedOpaqueRotation == rotation && cachedOpaqueFlipped == flipped) {
+			return cachedOpaqueHitbox;
+		}
+		float localMinX;
+		float localMaxX;
+		float localMinY;
+		float localMaxY;
+		if (mask.isEmpty()) {
+			localMinX = width / 2f;
+			localMaxX = width / 2f;
+			localMinY = height / 2f;
+			localMaxY = height / 2f;
+		} else if (flipped) {
+			localMinX = width - (float) mask.getMaxX() / mask.getImageWidth() * width;
+			localMaxX = width - (float) mask.getMinX() / mask.getImageWidth() * width;
+			localMinY = height - (float) mask.getMaxY() / mask.getImageHeight() * height;
+			localMaxY = height - (float) mask.getMinY() / mask.getImageHeight() * height;
+		} else {
+			localMinX = (float) mask.getMinX() / mask.getImageWidth() * width;
+			localMaxX = (float) mask.getMaxX() / mask.getImageWidth() * width;
+			localMinY = height - (float) mask.getMaxY() / mask.getImageHeight() * height;
+			localMaxY = height - (float) mask.getMinY() / mask.getImageHeight() * height;
+		}
+		double radians = Math.toRadians(rotation);
+		float cos = (float) Math.cos(radians);
+		float sin = (float) Math.sin(radians);
+		float centerX = x + originX;
+		float centerY = y + originY;
+		float minWorldX = Float.POSITIVE_INFINITY;
+		float minWorldY = Float.POSITIVE_INFINITY;
+		float maxWorldX = Float.NEGATIVE_INFINITY;
+		float maxWorldY = Float.NEGATIVE_INFINITY;
+		for (int corner = 0; corner < 4; corner++) {
+			float localX = (corner == 0 || corner == 3) ? localMinX : localMaxX;
+			float localY = corner < 2 ? localMinY : localMaxY;
+			float scaledX = (localX - originX) * scaleX;
+			float scaledY = (localY - originY) * scaleY;
+			float worldX = centerX + scaledX * cos - scaledY * sin;
+			float worldY = centerY + scaledX * sin + scaledY * cos;
+			if (worldX < minWorldX) {
+				minWorldX = worldX;
+			}
+			if (worldX > maxWorldX) {
+				maxWorldX = worldX;
+			}
+			if (worldY < minWorldY) {
+				minWorldY = worldY;
+			}
+			if (worldY > maxWorldY) {
+				maxWorldY = worldY;
+			}
+		}
+		if (cachedOpaqueHitbox == null) {
+			cachedOpaqueHitbox = new Rectangle();
+		}
+		cachedOpaqueHitbox.set(minWorldX, minWorldY, maxWorldX - minWorldX, maxWorldY - minWorldY);
+		cachedOpaqueMask = mask;
+		cachedOpaqueX = x;
+		cachedOpaqueY = y;
+		cachedOpaqueWidth = width;
+		cachedOpaqueHeight = height;
+		cachedOpaqueOriginX = originX;
+		cachedOpaqueOriginY = originY;
+		cachedOpaqueScaleX = scaleX;
+		cachedOpaqueScaleY = scaleY;
+		cachedOpaqueRotation = rotation;
+		cachedOpaqueFlipped = flipped;
+		return cachedOpaqueHitbox;
+	}
+
 	public void setMotionDirectionInUserInterfaceDimensionUnit(float degrees) {
 		rotation = (-degrees + DEGREE_UI_OFFSET) % 360;
 		realRotation = convertStageAngleToCatroidAngle(rotation);
@@ -1274,6 +1422,7 @@ public class Look extends Image {
 				boolean orientedLeft = realRotation < 0;
 				boolean needsFlipping = (isFlipped() && orientedRight) || (!isFlipped() && orientedLeft);
 				if (needsFlipping && lookData != null) {
+					markCollisionDirty();
 					lookData.getTextureRegion().flip(true, false);
 					if(lookData2 != null) {
 						lookData2.getTextureRegion().flip(true, false);

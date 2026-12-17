@@ -11,6 +11,7 @@ import com.badlogic.gdx.math.Vector2;
 import com.danvexteam.lunoscript_annotations.LunoClass;
 
 import org.catrobat.catroid.common.Constants;
+import org.catrobat.catroid.common.LookData;
 import org.catrobat.catroid.content.Look;
 import org.catrobat.catroid.content.Project;
 import org.catrobat.catroid.content.Scene;
@@ -38,6 +39,67 @@ public final class CollisionDetection {
 
 	private static final Circle fingerCollisionCircle = new Circle();
 
+	private static boolean nativeNotWorkingLogged;
+	private static boolean nativeFailureLogged;
+
+	public interface SpriteFilter {
+		boolean accept(Sprite sprite);
+	}
+
+	private static final class MaskTransform {
+		private LookData.AlphaMask mask;
+		private float centerX;
+		private float centerY;
+		private float originX;
+		private float originY;
+		private float cos;
+		private float sin;
+		private float inverseScaleX;
+		private float inverseScaleY;
+		private float imageScaleX;
+		private float imageScaleY;
+		private float width;
+		private float height;
+		private boolean flipped;
+
+		private void set(Look look, LookData.AlphaMask alphaMask) {
+			mask = alphaMask;
+			centerX = look.getX() + look.getOriginX();
+			centerY = look.getY() + look.getOriginY();
+			originX = look.getOriginX();
+			originY = look.getOriginY();
+			double radians = Math.toRadians(look.getRotation());
+			cos = (float) Math.cos(radians);
+			sin = (float) Math.sin(radians);
+			inverseScaleX = 1f / look.getScaleX();
+			inverseScaleY = 1f / look.getScaleY();
+			width = look.getWidth();
+			height = look.getHeight();
+			imageScaleX = (float) alphaMask.getImageWidth() / width;
+			imageScaleY = (float) alphaMask.getImageHeight() / height;
+			flipped = look.isCollisionFlippedX();
+		}
+
+		private float cellWorldSize(Look look) {
+			float cellWidth = Math.abs(look.getScaleX()) * width / mask.getMaskWidth();
+			float cellHeight = Math.abs(look.getScaleY()) * height / mask.getMaskHeight();
+			return Math.min(cellWidth, cellHeight);
+		}
+
+		private boolean isOpaqueAt(float worldX, float worldY) {
+			float deltaX = worldX - centerX;
+			float deltaY = worldY - centerY;
+			float localX = originX + (cos * deltaX + sin * deltaY) * inverseScaleX;
+			float localY = originY + (-sin * deltaX + cos * deltaY) * inverseScaleY;
+			float pixelX = flipped ? (width - localX) * imageScaleX : localX * imageScaleX;
+			float pixelY = (height - localY) * imageScaleY;
+			return mask.isOpaqueAtImagePoint(pixelX, pixelY);
+		}
+	}
+
+	private static final MaskTransform firstMaskTransform = new MaskTransform();
+	private static final MaskTransform secondMaskTransform = new MaskTransform();
+
 	private CollisionDetection() {
 	}
 
@@ -48,10 +110,19 @@ public final class CollisionDetection {
 			return false;
 		}
 
-		Rectangle firstHitbox = firstLook.getHitbox();
-		Rectangle secondHitbox = secondLook.getHitbox();
+		LookData.AlphaMask firstMask = firstLook.getCollisionAlphaMask();
+		LookData.AlphaMask secondMask = secondLook.getCollisionAlphaMask();
+		if ((firstMask != null && firstMask.isEmpty()) || (secondMask != null && secondMask.isEmpty())) {
+			return false;
+		}
+		Rectangle firstHitbox = firstLook.getOpaqueHitbox();
+		Rectangle secondHitbox = secondLook.getOpaqueHitbox();
 		if (firstHitbox == null || secondHitbox == null || !firstHitbox.overlaps(secondHitbox)) {
 			return false;
+		}
+		if (firstMask != null && secondMask != null) {
+			return checkAlphaMaskCollision(firstLook, firstMask, firstHitbox,
+					secondLook, secondMask, secondHitbox);
 		}
 
 		Polygon[] firstPolygons = firstLook.getCurrentCollisionPolygon();
@@ -92,20 +163,69 @@ public final class CollisionDetection {
 			try {
 				return NativeLookOptimizer.checkSingleCollision(firstPreparedPolys, secondPreparedPolys);
 			} catch (Throwable t) {
-				Log.w(CollisionDetection.class.getSimpleName(), "Native collision failed, using java fallback", t);
+				if (!nativeFailureLogged) {
+					nativeFailureLogged = true;
+					Log.w(CollisionDetection.class.getSimpleName(), "Native collision failed, using java fallback", t);
+				}
 			}
-		} else {
+		} else if (!nativeNotWorkingLogged) {
+			nativeNotWorkingLogged = true;
 			Log.w(CollisionDetection.class.getSimpleName(), "NativeLookOptimizer is not working, using java fallback");
 		}
 		return checkCollisionBetweenPolygonArrays(firstPolygons, secondPolygons);
 	}
 
 
+	private static final int MAX_MASK_SAMPLES = 65536;
+
+	private static boolean checkAlphaMaskCollision(Look firstLook, LookData.AlphaMask firstMask,
+			Rectangle firstHitbox, Look secondLook, LookData.AlphaMask secondMask,
+			Rectangle secondHitbox) {
+		float intersectionX = Math.max(firstHitbox.x, secondHitbox.x);
+		float intersectionY = Math.max(firstHitbox.y, secondHitbox.y);
+		float intersectionWidth = Math.min(firstHitbox.x + firstHitbox.width,
+				secondHitbox.x + secondHitbox.width) - intersectionX;
+		float intersectionHeight = Math.min(firstHitbox.y + firstHitbox.height,
+				secondHitbox.y + secondHitbox.height) - intersectionY;
+		if (!(intersectionWidth > 0f) || !(intersectionHeight > 0f)) {
+			return false;
+		}
+		firstMaskTransform.set(firstLook, firstMask);
+		secondMaskTransform.set(secondLook, secondMask);
+		float step = Math.min(firstMaskTransform.cellWorldSize(firstLook),
+				secondMaskTransform.cellWorldSize(secondLook));
+		if (!(step > 0f) || !Float.isFinite(step)) {
+			return false;
+		}
+		int samplesX = Math.max(1, (int) Math.ceil(intersectionWidth / step));
+		int samplesY = Math.max(1, (int) Math.ceil(intersectionHeight / step));
+		long totalSamples = (long) samplesX * samplesY;
+		if (totalSamples > MAX_MASK_SAMPLES) {
+			double shrink = Math.sqrt((double) MAX_MASK_SAMPLES / totalSamples);
+			samplesX = Math.max(1, (int) (samplesX * shrink));
+			samplesY = Math.max(1, (int) (samplesY * shrink));
+		}
+		float stepX = intersectionWidth / samplesX;
+		float stepY = intersectionHeight / samplesY;
+		for (int sampleY = 0; sampleY < samplesY; sampleY++) {
+			float worldY = intersectionY + (sampleY + 0.5f) * stepY;
+			for (int sampleX = 0; sampleX < samplesX; sampleX++) {
+				float worldX = intersectionX + (sampleX + 0.5f) * stepX;
+				if (firstMaskTransform.isOpaqueAt(worldX, worldY)
+						&& secondMaskTransform.isOpaqueAt(worldX, worldY)) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
 	private static final int GRID_MIN_CANDIDATES = 32;
 	private static final int GRID_MAX_CELLS_PER_LOOK = 64;
 	private static List<Sprite> gridCandidates;
 	private static List<Sprite> gridPinnedCandidates;
 	private static Look[] gridLooks;
+	private static Sprite[] gridSprites;
 	private static Rectangle[] gridHitboxes;
 	private static Map<Long, List<Integer>> gridCells;
 	private static List<Integer> gridOverflow;
@@ -117,26 +237,67 @@ public final class CollisionDetection {
 	public static boolean checkCollisionWithAny(Look firstLook, List<Sprite> candidates,
 			boolean useGrid) {
 		if (!useGrid || candidates.size() < GRID_MIN_CANDIDATES) {
-			return checkCollisionWithAnyLinear(firstLook, candidates);
+			return checkCollisionWithAnyLinear(firstLook, candidates, null);
 		}
 		synchronized (CollisionDetection.class) {
 			if (gridPinnedCandidates == candidates) {
-				return checkCollisionWithAnyLinear(firstLook, candidates);
+				return checkCollisionWithAnyLinear(firstLook, candidates, null);
 			}
 			if (gridCandidates != candidates || !updateGridDirtyLooks()) {
 				if (!buildGrid(candidates)) {
 					gridPinnedCandidates = candidates;
-					return checkCollisionWithAnyLinear(firstLook, candidates);
+					return checkCollisionWithAnyLinear(firstLook, candidates, null);
 				}
 			}
-			return queryGrid(firstLook);
+			return queryGrid(firstLook, null);
 		}
 	}
 
-	private static boolean checkCollisionWithAnyLinear(Look firstLook, List<Sprite> candidates) {
+	public static boolean checkCollisionWithAnyFiltered(Look firstLook, List<Sprite> candidates,
+			SpriteFilter filter) {
+		if (candidates == null || candidates.size() < GRID_MIN_CANDIDATES) {
+			return candidates != null && checkCollisionWithAnyLinear(firstLook, candidates, filter);
+		}
+		synchronized (CollisionDetection.class) {
+			if (gridPinnedCandidates == candidates) {
+				return checkCollisionWithAnyLinear(firstLook, candidates, filter);
+			}
+			if (gridCandidates == candidates) {
+				if (!updateGridDirtyLooks()) {
+					if (!buildGrid(candidates)) {
+						gridPinnedCandidates = candidates;
+						return checkCollisionWithAnyLinear(firstLook, candidates, filter);
+					}
+				}
+				return queryGrid(firstLook, filter);
+			}
+			if (gridCandidates == null) {
+				if (!buildGrid(candidates)) {
+					gridPinnedCandidates = candidates;
+					return checkCollisionWithAnyLinear(firstLook, candidates, filter);
+				}
+				return queryGrid(firstLook, filter);
+			}
+			return checkCollisionWithAnyLinear(firstLook, candidates, filter);
+		}
+	}
+
+	private static boolean checkCollisionWithAnyLinear(Look firstLook, List<Sprite> candidates,
+			SpriteFilter filter) {
+		Rectangle firstHitbox = firstLook.getOpaqueHitbox();
 		for (Sprite candidate : candidates) {
+			if (candidate == null || candidate.look == null) {
+				continue;
+			}
 			Look look = candidate.look;
-			if (look != firstLook && checkCollisionBetweenLooks(firstLook, look)) {
+			if (look == firstLook || (filter != null && !filter.accept(candidate))) {
+				continue;
+			}
+			if (!look.isVisible() || !look.isLookVisible()
+					|| !firstHitbox.overlaps(look.getOpaqueHitbox())) {
+				continue;
+			}
+			if (checkCollisionBetweenLooks(firstLook, look)) {
 				return true;
 			}
 		}
@@ -147,6 +308,7 @@ public final class CollisionDetection {
 		Look.consumeCollisionDirtyLooks();
 		int count = candidates.size();
 		Look[] looks = new Look[count];
+		Sprite[] sprites = new Sprite[count];
 		Rectangle[] hitboxes = new Rectangle[count];
 		float sizeSum = 0f;
 		for (int i = 0; i < count; i++) {
@@ -155,7 +317,8 @@ public final class CollisionDetection {
 				return false;
 			}
 			looks[i] = look;
-			Rectangle hitbox = look.getHitbox();
+			sprites[i] = candidates.get(i);
+			Rectangle hitbox = look.getOpaqueHitbox();
 			hitboxes[i] = new Rectangle(hitbox);
 			sizeSum += Math.max(Math.abs(hitbox.width), Math.abs(hitbox.height));
 		}
@@ -164,6 +327,7 @@ public final class CollisionDetection {
 		gridCandidates = candidates;
 		gridPinnedCandidates = null;
 		gridLooks = looks;
+		gridSprites = sprites;
 		gridHitboxes = hitboxes;
 		gridCells = new HashMap<>();
 		gridOverflow = new ArrayList<>();
@@ -188,7 +352,7 @@ public final class CollisionDetection {
 				continue;
 			}
 			removeFromGrid(index, gridHitboxes[index]);
-			Rectangle hitbox = new Rectangle(look.getHitbox());
+			Rectangle hitbox = new Rectangle(look.getOpaqueHitbox());
 			gridHitboxes[index] = hitbox;
 			insertIntoGrid(index, hitbox);
 		}
@@ -256,17 +420,20 @@ public final class CollisionDetection {
 		}
 	}
 
-	private static boolean queryGrid(Look firstLook) {
+	private static boolean queryGrid(Look firstLook, SpriteFilter filter) {
 		for (int index : gridOverflow) {
 			Look look = gridLooks[index];
-			if (look != firstLook && checkCollisionBetweenLooks(firstLook, look)) {
+			if (look != firstLook && (filter == null || filter.accept(gridSprites[index]))
+					&& checkCollisionBetweenLooks(firstLook, look)) {
 				return true;
 			}
 		}
-		Rectangle hitbox = firstLook.getHitbox();
+		Rectangle hitbox = firstLook.getOpaqueHitbox();
 		if (isGridOverflow(hitbox)) {
-			for (Look look : gridLooks) {
-				if (look != firstLook && checkCollisionBetweenLooks(firstLook, look)) {
+			for (int index = 0; index < gridLooks.length; index++) {
+				Look look = gridLooks[index];
+				if (look != firstLook && (filter == null || filter.accept(gridSprites[index]))
+						&& checkCollisionBetweenLooks(firstLook, look)) {
 					return true;
 				}
 			}
@@ -293,7 +460,8 @@ public final class CollisionDetection {
 					}
 					gridSeen[index] = gridQueryStamp;
 					Look look = gridLooks[index];
-					if (look != firstLook && checkCollisionBetweenLooks(firstLook, look)) {
+					if (look != firstLook && (filter == null || filter.accept(gridSprites[index]))
+							&& checkCollisionBetweenLooks(firstLook, look)) {
 						return true;
 					}
 				}

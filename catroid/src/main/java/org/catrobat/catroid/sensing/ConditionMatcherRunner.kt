@@ -23,24 +23,32 @@
 
 package org.catrobat.catroid.sensing
 
-import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.graphics.Pixmap
 import com.badlogic.gdx.math.Polygon
 import kotlin.math.absoluteValue
 
-private const val EPSILON = 8 / 256F
-private val clearColor = Color(1f, 1f, 1f, 0f)
+private const val CHANNEL_TOLERANCE = 8
 
 private fun Int.isOdd(): Boolean = this % 2 == 1
 
-private fun Color.equalsColor(color: Color): Boolean {
-    return this.r.absDiff(color.r) < EPSILON &&
-        this.g.absDiff(color.g) < EPSILON &&
-        this.b.absDiff(color.b) < EPSILON &&
-        this != clearColor
+private fun String.toRgbChannels(): Int {
+    val hex = removePrefix("#")
+    val value = hex.toLong(16)
+    val rgb = if (hex.length <= 6) value else value ushr 8
+    return rgb.toInt() and 0xFFFFFF
 }
 
-private fun Float.absDiff(f: Float): Float = (this - f).absoluteValue
+private fun Int.hasAlpha(): Boolean = this and 0xFF != 0
+
+private fun Int.matchesRgb(targetRgb: Int): Boolean {
+    if (!hasAlpha()) {
+        return false
+    }
+    return ((this ushr 24) - (targetRgb ushr 16)).absoluteValue < CHANNEL_TOLERANCE &&
+        (((this ushr 16) and 0xFF) - ((targetRgb ushr 8) and 0xFF)).absoluteValue <
+        CHANNEL_TOLERANCE &&
+        (((this ushr 8) and 0xFF) - (targetRgb and 0xFF)).absoluteValue < CHANNEL_TOLERANCE
+}
 
 fun Array<Polygon>.toBoundingRectangle() = BoundingRectangle(this.flatMap { polygon -> polygon.vertices.asIterable() })
 
@@ -64,30 +72,36 @@ abstract class ConditionMatcher {
 }
 
 class TouchesColorMatcher(color: String) : ConditionMatcher() {
-    private val color = Color.valueOf(color)
-    override fun matches(x: Int, y: Int): Boolean {
-        val stagePixel = stagePixmap?.getPixel(x, y) ?: return false
-        val spritePixel = spritePixmap?.getPixel(x, y) ?: return false
+    private val targetRgb = color.toRgbChannels()
 
-        return Color(stagePixel).equalsColor(color) && Color(spritePixel) != clearColor
+    override fun matches(x: Int, y: Int): Boolean {
+        val spritePixel = spritePixmap?.getPixel(x, y) ?: return false
+        if (!spritePixel.hasAlpha()) {
+            return false
+        }
+        val stagePixel = stagePixmap?.getPixel(x, y) ?: return false
+        return stagePixel.matchesRgb(targetRgb)
     }
 }
 
 class ColorTouchesColorMatcher(spriteColor: String, stageColor: String) : ConditionMatcher() {
-    private val spriteColor = Color.valueOf(spriteColor)
-    private val stageColor = Color.valueOf(stageColor)
-    override fun matches(x: Int, y: Int): Boolean {
-        val stagePixel = stagePixmap?.getPixel(x, y) ?: return false
-        val spritePixel = spritePixmap?.getPixel(x, y) ?: return false
+    private val spriteTargetRgb = spriteColor.toRgbChannels()
+    private val stageTargetRgb = stageColor.toRgbChannels()
 
-        return Color(stagePixel).equalsColor(stageColor) && Color(spritePixel).equalsColor(spriteColor)
+    override fun matches(x: Int, y: Int): Boolean {
+        val spritePixel = spritePixmap?.getPixel(x, y) ?: return false
+        if (!spritePixel.matchesRgb(spriteTargetRgb)) {
+            return false
+        }
+        val stagePixel = stagePixmap?.getPixel(x, y) ?: return false
+        return stagePixel.matchesRgb(stageTargetRgb)
     }
 }
 
 class ConditionMatcherRunner(val matcher: ConditionMatcher) {
     fun match(width: Int, height: Int): Boolean {
-        for (x in 0 until width) {
-            for (y in 0 until height) {
+        for (y in 0 until height) {
+            for (x in 0 until width) {
                 if (matcher.matches(x, y)) {
                     return true
                 }

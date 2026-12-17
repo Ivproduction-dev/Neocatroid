@@ -26,6 +26,7 @@ import com.google.common.base.Objects;
 
 import org.catrobat.catroid.ProjectManager;
 import org.catrobat.catroid.content.eventids.TouchingSpriteEventId;
+import org.catrobat.catroid.sensing.CollisionDetection;
 import org.catrobat.catroid.stage.StageActivity;
 import org.catrobat.catroid.stage.StageListener;
 
@@ -40,6 +41,8 @@ public class TouchingSpriteTrigger {
 	private final boolean reactToBackground;
 
 	private int status = TRIGGER_NOW;
+	private int lastEvaluatedFrame = Integer.MIN_VALUE;
+	private Sprite lastEvaluatedSprite;
 
 	TouchingSpriteTrigger(String touchedSpriteName, boolean reactToBackground) {
 		this.touchedSpriteName = touchedSpriteName == null ? "" : touchedSpriteName;
@@ -47,6 +50,12 @@ public class TouchingSpriteTrigger {
 	}
 
 	void evaluateAndTriggerActions(Sprite sprite) {
+		int frame = Look.getGlobalFrameTicker();
+		if (sprite == lastEvaluatedSprite && frame == lastEvaluatedFrame) {
+			return;
+		}
+		lastEvaluatedFrame = frame;
+		lastEvaluatedSprite = sprite;
 		if (isTouching(sprite)) {
 			if (status == TRIGGER_NOW) {
 				EventWrapper eventWrapper = new EventWrapper(new TouchingSpriteEventId(sprite, touchedSpriteName), false);
@@ -68,31 +77,14 @@ public class TouchingSpriteTrigger {
 			return false;
 		}
 		Sprite background = scene.getBackgroundSprite();
-
-		float selfX = self.look.getXInUserInterfaceDimensionUnit();
-		float selfY = self.look.getYInUserInterfaceDimensionUnit();
-		float selfHalfWidth = self.look.getWidthInUserInterfaceDimensionUnit() / 2f;
-		float selfHalfHeight = self.look.getHeightInUserInterfaceDimensionUnit() / 2f;
-
-		for (Sprite other : getStageSprites()) {
-			if (other == null || other == self || other.look == null || !other.look.isVisible()) {
-				continue;
-			}
-			if (!reactToBackground && touchedSpriteName.isEmpty() && other == background) {
-				continue;
-			}
-			if (!matchesTargetName(other)) {
-				continue;
-			}
-			float dx = Math.abs(selfX - other.look.getXInUserInterfaceDimensionUnit());
-			float dy = Math.abs(selfY - other.look.getYInUserInterfaceDimensionUnit());
-			float halfWidths = selfHalfWidth + other.look.getWidthInUserInterfaceDimensionUnit() / 2f;
-			float halfHeights = selfHalfHeight + other.look.getHeightInUserInterfaceDimensionUnit() / 2f;
-			if (dx < halfWidths && dy < halfHeights) {
-				return true;
-			}
+		List<Sprite> sprites = getStageSprites();
+		if (sprites == null) {
+			return false;
 		}
-		return false;
+		return CollisionDetection.checkCollisionWithAnyFiltered(self.look, sprites,
+				other -> other != self
+						&& (reactToBackground || !touchedSpriteName.isEmpty() || other != background)
+						&& matchesTargetName(other));
 	}
 
 	private boolean matchesTargetName(Sprite other) {
