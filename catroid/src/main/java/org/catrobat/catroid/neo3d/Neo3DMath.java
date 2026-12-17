@@ -22,14 +22,34 @@ public final class Neo3DMath {
     }
 
     public static float[] quatNormalize(float[] q) {
+        float[] out = new float[4];
+        quatNormalize(q, out);
+        return out;
+    }
+
+    public static void quatNormalize(float[] q, float[] out) {
         float len = (float) Math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
         if (len < 1e-8f) {
-            return quatIdentity();
+            out[0] = 0f;
+            out[1] = 0f;
+            out[2] = 0f;
+            out[3] = 1f;
+            return;
         }
-        return new float[]{q[0] / len, q[1] / len, q[2] / len, q[3] / len};
+        out[0] = q[0] / len;
+        out[1] = q[1] / len;
+        out[2] = q[2] / len;
+        out[3] = q[3] / len;
     }
 
     public static float[] quatFromEulerDeg(float yawDeg, float pitchDeg, float rollDeg) {
+        float[] out = new float[4];
+        quatFromEulerDeg(yawDeg, pitchDeg, rollDeg, out);
+        return out;
+    }
+
+    public static void quatFromEulerDeg(float yawDeg, float pitchDeg, float rollDeg,
+            float[] out) {
         float hy = degToRad(yawDeg) * 0.5f;
         float hx = degToRad(pitchDeg) * 0.5f;
         float hz = degToRad(rollDeg) * 0.5f;
@@ -39,10 +59,19 @@ public final class Neo3DMath {
         float sx = (float) Math.sin(hx);
         float cz = (float) Math.cos(hz);
         float sz = (float) Math.sin(hz);
-        float[] qy = {0f, sy, 0f, cy};
-        float[] qx = {sx, 0f, 0f, cx};
-        float[] qz = {0f, 0f, sz, cz};
-        return quatNormalize(quatMul(quatMul(qy, qx), qz));
+        float x1 = cy * sx + 0f * cx + sy * 0f - 0f * 0f;
+        float y1 = cy * 0f - 0f * 0f + sy * cx + 0f * sx;
+        float z1 = cy * 0f + 0f * 0f - sy * sx + 0f * cx;
+        float w1 = cy * cx - 0f * sx - sy * 0f - 0f * 0f;
+        float x2 = w1 * 0f + x1 * cz + y1 * sz - z1 * 0f;
+        float y2 = w1 * 0f - x1 * sz + y1 * cz + z1 * 0f;
+        float z2 = w1 * sz + x1 * 0f - y1 * 0f + z1 * cz;
+        float w2 = w1 * cz - x1 * 0f - y1 * 0f - z1 * sz;
+        out[0] = x2;
+        out[1] = y2;
+        out[2] = z2;
+        out[3] = w2;
+        quatNormalize(out, out);
     }
 
     public static float[] quatMul(float[] a, float[] b) {
@@ -65,6 +94,11 @@ public final class Neo3DMath {
 
     public static float[] mat4Mul(float[] a, float[] b) {
         float[] out = new float[16];
+        mat4Mul(a, b, out);
+        return out;
+    }
+
+    public static void mat4Mul(float[] a, float[] b, float[] out) {
         for (int col = 0; col < 4; col++) {
             for (int row = 0; row < 4; row++) {
                 out[col * 4 + row]
@@ -74,10 +108,15 @@ public final class Neo3DMath {
                         + a[12 + row] * b[col * 4 + 3];
             }
         }
-        return out;
     }
 
     public static float[] mat4FromTRS(float[] pos, float[] quat, float[] scale) {
+        float[] out = new float[16];
+        mat4FromTRS(pos, quat, scale, out);
+        return out;
+    }
+
+    public static void mat4FromTRS(float[] pos, float[] quat, float[] scale, float[] m) {
         float x = quat[0];
         float y = quat[1];
         float z = quat[2];
@@ -94,7 +133,6 @@ public final class Neo3DMath {
         float sx = scale[0];
         float sy = scale[1];
         float sz = scale[2];
-        float[] m = new float[16];
         m[0] = (1f - 2f * (yy + zz)) * sx;
         m[1] = (2f * (xy + wz)) * sx;
         m[2] = (2f * (xz - wy)) * sx;
@@ -111,7 +149,6 @@ public final class Neo3DMath {
         m[13] = pos[1];
         m[14] = pos[2];
         m[15] = 1f;
-        return m;
     }
 
     public static float[] mat4Translation(float[] pos) {

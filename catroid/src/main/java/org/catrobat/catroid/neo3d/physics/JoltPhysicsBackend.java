@@ -25,6 +25,10 @@ public final class JoltPhysicsBackend implements INeo3DPhysicsBackend {
     private final Map<String, String[]> cachedNamesByScene = new LinkedHashMap<>();
     private final Map<String, float[]> cachedOutputsByScene = new LinkedHashMap<>();
     private final Map<String, Boolean> cacheDirtyByScene = new HashMap<>();
+    private final float[] scratchMatrix = new float[16];
+    private final float[] scratchScale = new float[3];
+    private final float[] scratchRotation = new float[4];
+    private final float[] scratchTransform = new float[7];
     private boolean initialized;
     private float gravityX;
     private float gravityY = -9.81f;
@@ -139,12 +143,16 @@ public final class JoltPhysicsBackend implements INeo3DPhysicsBackend {
         if (handle == null || object == null || world == null) {
             return;
         }
-        float[] matrix = object.getTransform().getWorldMatrix();
-        float[] position = {matrix[12], matrix[13], matrix[14]};
-        float[] rotation = rotationFromMatrix(matrix);
-        JoltNativeBridge.nSetTransform(world, handle.bodyId,
-                new float[]{position[0], position[1], position[2],
-                        rotation[0], rotation[1], rotation[2], rotation[3]});
+        object.getTransform().getWorldMatrix(scratchMatrix);
+        rotationFromMatrix(scratchMatrix, scratchRotation);
+        scratchTransform[0] = scratchMatrix[12];
+        scratchTransform[1] = scratchMatrix[13];
+        scratchTransform[2] = scratchMatrix[14];
+        scratchTransform[3] = scratchRotation[0];
+        scratchTransform[4] = scratchRotation[1];
+        scratchTransform[5] = scratchRotation[2];
+        scratchTransform[6] = scratchRotation[3];
+        JoltNativeBridge.nSetTransform(world, handle.bodyId, scratchTransform);
     }
 
     @Override
@@ -312,13 +320,12 @@ public final class JoltPhysicsBackend implements INeo3DPhysicsBackend {
 
     private BodyHandle createBody(long world, Neo3DGameObject object,
             Neo3DPhysicsBody config, int signature) {
-        float[] matrix = object.getTransform().getWorldMatrix();
-        float[] position = {matrix[12], matrix[13], matrix[14]};
-        float[] rotation = rotationFromMatrix(matrix);
-        float[] scale = object.getTransform().getScale();
-        float sx = Math.max(MIN_EXTENT, Math.abs(scale[0]));
-        float sy = Math.max(MIN_EXTENT, Math.abs(scale[1]));
-        float sz = Math.max(MIN_EXTENT, Math.abs(scale[2]));
+        object.getTransform().getWorldMatrix(scratchMatrix);
+        rotationFromMatrix(scratchMatrix, scratchRotation);
+        object.getTransform().getScale(scratchScale);
+        float sx = Math.max(MIN_EXTENT, Math.abs(scratchScale[0]));
+        float sy = Math.max(MIN_EXTENT, Math.abs(scratchScale[1]));
+        float sz = Math.max(MIN_EXTENT, Math.abs(scratchScale[2]));
         boolean unitPrimitive = isUnitPrimitive(object.getModelPath());
         float baseHalf = unitPrimitive ? 1f : 0.5f;
         Neo3DPhysicsBody.ShapeType shapeType = resolveShapeType(
@@ -353,13 +360,18 @@ public final class JoltPhysicsBackend implements INeo3DPhysicsBackend {
                 shapeValue = 1;
                 break;
         }
+        scratchTransform[0] = scratchMatrix[12];
+        scratchTransform[1] = scratchMatrix[13];
+        scratchTransform[2] = scratchMatrix[14];
+        scratchTransform[3] = scratchRotation[0];
+        scratchTransform[4] = scratchRotation[1];
+        scratchTransform[5] = scratchRotation[2];
+        scratchTransform[6] = scratchRotation[3];
         long bodyId = JoltNativeBridge.nCreateBody(world, config.getMotionType().ordinal(),
                 shapeValue, halfX, halfY, halfZ, radius, halfHeight, config.getMass(),
                 config.getFriction(), config.getRestitution(), config.getGravityFactor(),
                 config.getLinearDamping(), config.getAngularDamping(),
-                config.isContinuousCollision(), config.isNoCollision(),
-                new float[]{position[0], position[1], position[2], rotation[0],
-                        rotation[1], rotation[2], rotation[3]});
+                config.isContinuousCollision(), config.isNoCollision(), scratchTransform);
         if (bodyId < 0L) {
             Log.e(TAG, "Body creation failed for " + object.getName());
             return null;
@@ -375,7 +387,7 @@ public final class JoltPhysicsBackend implements INeo3DPhysicsBackend {
         return bodies == null ? null : bodies.get(objectId);
     }
 
-    private static int configurationSignature(Neo3DPhysicsBody config, Neo3DGameObject object) {
+    private int configurationSignature(Neo3DPhysicsBody config, Neo3DGameObject object) {
         int hash = config.getMotionType().ordinal();
         hash = 31 * hash + config.getShapeType().ordinal();
         hash = 31 * hash + Float.floatToIntBits(config.getMass());
@@ -391,7 +403,8 @@ public final class JoltPhysicsBackend implements INeo3DPhysicsBackend {
         hash = 31 * hash + Float.floatToIntBits(config.getShapeScaleZ());
         String modelPath = object.getModelPath();
         hash = 31 * hash + (modelPath == null ? 0 : modelPath.hashCode());
-        for (float value : object.getTransform().getScale()) {
+        object.getTransform().getScale(scratchScale);
+        for (float value : scratchScale) {
             hash = 31 * hash + Float.floatToIntBits(value);
         }
         return hash;
@@ -418,12 +431,16 @@ public final class JoltPhysicsBackend implements INeo3DPhysicsBackend {
                 || Neo3DPrimitiveMeshes.ASSET_KEY_CYLINDER.equals(modelPath);
     }
 
-    private static float[] rotationFromMatrix(float[] matrix) {
+    private static void rotationFromMatrix(float[] matrix, float[] out) {
         float xAxisLength = length(matrix[0], matrix[1], matrix[2]);
         float yAxisLength = length(matrix[4], matrix[5], matrix[6]);
         float zAxisLength = length(matrix[8], matrix[9], matrix[10]);
         if (xAxisLength < 1e-6f || yAxisLength < 1e-6f || zAxisLength < 1e-6f) {
-            return Neo3DMath.quatIdentity();
+            out[0] = 0f;
+            out[1] = 0f;
+            out[2] = 0f;
+            out[3] = 1f;
+            return;
         }
         float r00 = matrix[0] / xAxisLength;
         float r10 = matrix[1] / xAxisLength;
@@ -464,7 +481,11 @@ public final class JoltPhysicsBackend implements INeo3DPhysicsBackend {
             y = (r12 + r21) / value;
             z = 0.25f * value;
         }
-        return Neo3DMath.quatNormalize(new float[]{x, y, z, w});
+        out[0] = x;
+        out[1] = y;
+        out[2] = z;
+        out[3] = w;
+        Neo3DMath.quatNormalize(out, out);
     }
 
     private static float length(float x, float y, float z) {

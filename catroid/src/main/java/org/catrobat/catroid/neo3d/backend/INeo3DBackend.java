@@ -24,6 +24,10 @@ public interface INeo3DBackend {
 
     void syncObject(String sceneId, Neo3DGameObject obj);
 
+    default void syncObjectTransform(String sceneId, Neo3DGameObject obj) {
+        syncObject(sceneId, obj);
+    }
+
     void removeObject(String sceneId, String objectId);
 
     void loadModelBytes(String sceneId, String objectId, byte[] data, String sourceName);
@@ -46,6 +50,10 @@ public interface INeo3DBackend {
     void onPause();
 
     BackendStats getStats();
+
+    default float getLastFrameMs() {
+        return getStats().lastFrameMs;
+    }
 
     int getLoadedModelCount();
 

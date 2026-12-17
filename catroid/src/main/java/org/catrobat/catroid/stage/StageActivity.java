@@ -249,9 +249,9 @@ public class StageActivity extends AndroidApplication implements ContextProvider
 
 	private FrameLayout cameraContainer;
 
-	private Neo3DEngine neo3DEngine;
-	private SurfaceView neo3dSurfaceView;
-	private boolean neo3dSurfaceShown;
+	private volatile Neo3DEngine neo3DEngine;
+	private volatile SurfaceView neo3dSurfaceView;
+	private volatile boolean neo3dSurfaceShown;
 
 	public Neo3DEngine getNeo3DEngine() {
 		return neo3DEngine;
@@ -1648,20 +1648,28 @@ public class StageActivity extends AndroidApplication implements ContextProvider
 		if (neo3dSurfaceView == null) {
 			return;
 		}
+		Neo3DEngine engine = neo3DEngine;
+		boolean shouldShow = engine != null
+				&& engine.getBackend() instanceof Neo3DFilamentBackend
+				&& engine.getLoadedModelCount() > 0;
+		if (shouldShow == neo3dSurfaceShown) {
+			return;
+		}
 		runOnUiThread(new Runnable() {
 			@Override
 			public void run() {
 				if (neo3dSurfaceView == null) {
 					return;
 				}
-				boolean shouldShow = neo3DEngine != null
-						&& neo3DEngine.getBackend() instanceof Neo3DFilamentBackend
-						&& neo3DEngine.getLoadedModelCount() > 0;
-				if (shouldShow == neo3dSurfaceShown) {
+				Neo3DEngine currentEngine = neo3DEngine;
+				boolean show = currentEngine != null
+						&& currentEngine.getBackend() instanceof Neo3DFilamentBackend
+						&& currentEngine.getLoadedModelCount() > 0;
+				if (show == neo3dSurfaceShown) {
 					return;
 				}
-				neo3dSurfaceShown = shouldShow;
-				neo3dSurfaceView.setVisibility(shouldShow ? View.VISIBLE : View.GONE);
+				neo3dSurfaceShown = show;
+				neo3dSurfaceView.setVisibility(show ? View.VISIBLE : View.GONE);
 			}
 		});
 	}

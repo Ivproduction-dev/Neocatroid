@@ -960,7 +960,7 @@ public class ThreeDManager implements Disposable {
     private void updateCameraAttachments() {
         if (cameraAttachments.isEmpty()) return;
 
-        Matrix4 camWorld = new Matrix4(camera.view).inv();
+        Matrix4 camWorld = tmpMat2.set(camera.view).inv();
         for (CameraAttachment att : cameraAttachments) {
             ModelInstance instance = sceneObjects.get(att.objectId);
             if (instance == null) {
@@ -979,6 +979,11 @@ public class ThreeDManager implements Disposable {
     }
 
     private final Matrix4 tmpMat1 = new Matrix4();
+    private final Matrix4 tmpMat2 = new Matrix4();
+    private final Matrix4 tmpBoneMat = new Matrix4();
+    private final Matrix4 tmpParentGlobalMat = new Matrix4();
+    private final Matrix4 tmpWireframeMat = new Matrix4();
+    private final Matrix4 tmpWireframePartMat = new Matrix4();
 
     private void updateActivePointLights() {
         if (sceneManager == null || pointLights.isEmpty()) return;
@@ -2448,7 +2453,7 @@ public class ThreeDManager implements Disposable {
         if (batch == null) return;
 
         ModelInstance instance;
-        Matrix4 finalTransform = new Matrix4(parentTransform);
+        Matrix4 finalTransform = tmpWireframeMat.set(parentTransform);
 
         switch (shapeData.type) {
             case BOX:
@@ -2472,21 +2477,21 @@ public class ThreeDManager implements Disposable {
                 Vector3 capsuleCenter = shapeData.centerOffset;
                 instance = new ModelInstance(wireframeCylinderModel);
                 instance.transform.scl(shapeData.radius * 2, cylinderHeight, shapeData.radius * 2);
-                instance.transform.mulLeft(finalTransform.cpy().translate(capsuleCenter));
+                instance.transform.mulLeft(tmpWireframePartMat.set(finalTransform).translate(capsuleCenter));
                 ((ColorAttribute)instance.materials.get(0).get(ColorAttribute.Diffuse)).color.set(color);
                 batch.render(instance);
 
                 ModelInstance topSphere = new ModelInstance(wireframeSphereModel);
                 tmpVec.set(capsuleCenter).add(0, cylinderHeight / 2f, 0);
                 topSphere.transform.scl(shapeData.radius * 2);
-                topSphere.transform.mulLeft(finalTransform.cpy().translate(tmpVec));
+                topSphere.transform.mulLeft(tmpWireframePartMat.set(finalTransform).translate(tmpVec));
                 ((ColorAttribute)topSphere.materials.get(0).get(ColorAttribute.Diffuse)).color.set(color);
                 batch.render(topSphere);
 
                 ModelInstance bottomSphere = new ModelInstance(wireframeSphereModel);
                 tmpVec.set(capsuleCenter).add(0, -cylinderHeight / 2f, 0);
                 bottomSphere.transform.scl(shapeData.radius * 2);
-                bottomSphere.transform.mulLeft(finalTransform.cpy().translate(tmpVec));
+                bottomSphere.transform.mulLeft(tmpWireframePartMat.set(finalTransform).translate(tmpVec));
                 ((ColorAttribute)bottomSphere.materials.get(0).get(ColorAttribute.Diffuse)).color.set(color);
                 batch.render(bottomSphere);
                 break;
@@ -2919,8 +2924,8 @@ public class ThreeDManager implements Disposable {
             }
         }
 
-        Matrix4 tempBoneMat = new Matrix4();
-        Matrix4 parentGlobal = new Matrix4();
+        Matrix4 tempBoneMat = tmpBoneMat;
+        Matrix4 parentGlobal = tmpParentGlobalMat;
         for (BoneOverride override : boneOverrides) {
             ModelInstance model = sceneObjects.get(override.modelId);
             ModelInstance target = sceneObjects.get(override.targetId);
@@ -3500,7 +3505,7 @@ public class ThreeDManager implements Disposable {
 
             modelBatch.begin(camera);
 
-            List<String> failedObjects = new java.util.ArrayList<>();
+            List<String> failedObjects = null;
             for (Map.Entry<String, ModelInstance> entry : sceneObjects.entrySet()) {
                 String id = entry.getKey();
                 if (inactiveRenderObjects.contains(id)) continue;
@@ -3510,16 +3515,21 @@ public class ThreeDManager implements Disposable {
                     modelBatch.render(getObjectRenderProvider(id, entry.getValue()), environment);
                 } catch (Throwable t) {
                     Gdx.app.error("3DManager", "Render failed for object '" + id + "' — removing it to keep the game running", t);
+                    if (failedObjects == null) {
+                        failedObjects = new java.util.ArrayList<>();
+                    }
                     failedObjects.add(id);
                 }
             }
             modelBatch.end();
 
-            for (String id : failedObjects) {
-                sceneObjects.remove(id);
-                objectRenderProviders.remove(id);
-                gltfObjectIds.remove(id);
-                animationControllers.remove(id);
+            if (failedObjects != null) {
+                for (String id : failedObjects) {
+                    sceneObjects.remove(id);
+                    objectRenderProviders.remove(id);
+                    gltfObjectIds.remove(id);
+                    animationControllers.remove(id);
+                }
             }
         }
 
@@ -3910,7 +3920,7 @@ public class ThreeDManager implements Disposable {
 
                         modelBatch.begin(camera);
 
-                        List<String> failedObjects = new java.util.ArrayList<>();
+                        List<String> failedObjects = null;
                         for (Map.Entry<String, ModelInstance> entry : sceneObjects.entrySet()) {
                             String id = entry.getKey();
                             if (inactiveRenderObjects.contains(id)) continue;
@@ -3920,16 +3930,21 @@ public class ThreeDManager implements Disposable {
                                 modelBatch.render(getObjectRenderProvider(id, entry.getValue()), environment);
                             } catch (Throwable t) {
                                 Gdx.app.error("3DManager", "Render failed for object '" + id + "' — removing it to keep the game running", t);
+                                if (failedObjects == null) {
+                                    failedObjects = new java.util.ArrayList<>();
+                                }
                                 failedObjects.add(id);
                             }
                         }
                         modelBatch.end();
 
-                        for (String id : failedObjects) {
-                            sceneObjects.remove(id);
-                            objectRenderProviders.remove(id);
-                            gltfObjectIds.remove(id);
-                            animationControllers.remove(id);
+                        if (failedObjects != null) {
+                            for (String id : failedObjects) {
+                                sceneObjects.remove(id);
+                                objectRenderProviders.remove(id);
+                                gltfObjectIds.remove(id);
+                                animationControllers.remove(id);
+                            }
                         }
                     }
 
@@ -6568,7 +6583,7 @@ public class ThreeDManager implements Disposable {
                 sceneManager.renderColors();
             } else {
                 modelBatch.begin(customCamera);
-                List<String> failedObjects = new java.util.ArrayList<>();
+                List<String> failedObjects = null;
                 for (Map.Entry<String, ModelInstance> entry : sceneObjects.entrySet()) {
                     String id = entry.getKey();
                     if (inactiveRenderObjects.contains(id)) continue;
@@ -6576,16 +6591,21 @@ public class ThreeDManager implements Disposable {
                         modelBatch.render(getObjectRenderProvider(id, entry.getValue()), environment);
                     } catch (Throwable t) {
                         Gdx.app.error("3DManager", "Render failed for object '" + id + "' — removing it to keep the game running", t);
+                        if (failedObjects == null) {
+                            failedObjects = new java.util.ArrayList<>();
+                        }
                         failedObjects.add(id);
                     }
                 }
                 modelBatch.end();
 
-                for (String id : failedObjects) {
-                    sceneObjects.remove(id);
-                    objectRenderProviders.remove(id);
-                    gltfObjectIds.remove(id);
-                    animationControllers.remove(id);
+                if (failedObjects != null) {
+                    for (String id : failedObjects) {
+                        sceneObjects.remove(id);
+                        objectRenderProviders.remove(id);
+                        gltfObjectIds.remove(id);
+                        animationControllers.remove(id);
+                    }
                 }
             }
 

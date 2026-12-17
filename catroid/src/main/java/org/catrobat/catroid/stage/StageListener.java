@@ -2061,24 +2061,36 @@ public class StageListener implements ApplicationListener {
 	private static String findNeo3DObjectWithin(
 			org.catrobat.catroid.neo3d.Neo3DScene neoScene, String name, float distance) {
 		org.catrobat.catroid.neo3d.Neo3DGameObject self = neoScene.findByName(name);
-		if (self == null) {
+		if (self == null || !(distance >= 0f)) {
 			return null;
 		}
-		float[] selfPos = self.getTransform().getPosition();
+		float[] selfPos = new float[3];
+		self.getTransform().getPosition(selfPos);
+		float[] otherPos = new float[3];
 		String bestName = null;
 		float bestDist = distance;
+		float distanceSq = distance * distance;
+		float bestDistSq = distanceSq;
+		boolean squaredOverflow = distanceSq == Float.POSITIVE_INFINITY
+				&& distance != Float.POSITIVE_INFINITY;
 		for (org.catrobat.catroid.neo3d.Neo3DGameObject other : neoScene.getAllObjects()) {
 			if (other == null || other == self || !other.isActive() || !other.isVisible()) {
 				continue;
 			}
-			float[] otherPos = other.getTransform().getPosition();
+			other.getTransform().getPosition(otherPos);
 			float dx = otherPos[0] - selfPos[0];
 			float dy = otherPos[1] - selfPos[1];
 			float dz = otherPos[2] - selfPos[2];
-			float dist = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
-			if (dist <= distance && (bestName == null || dist < bestDist)) {
+			float distSq = dx * dx + dy * dy + dz * dz;
+			if (squaredOverflow) {
+				float dist = (float) Math.sqrt(distSq);
+				if (dist <= distance && (bestName == null || dist < bestDist)) {
+					bestName = other.getName();
+					bestDist = dist;
+				}
+			} else if (distSq <= distanceSq && (bestName == null || distSq < bestDistSq)) {
 				bestName = other.getName();
-				bestDist = dist;
+				bestDistSq = distSq;
 			}
 		}
 		return bestName;

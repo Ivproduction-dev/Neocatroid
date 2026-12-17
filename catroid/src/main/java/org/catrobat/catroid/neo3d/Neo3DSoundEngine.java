@@ -144,6 +144,11 @@ public final class Neo3DSoundEngine {
         if (engine == null || sceneId == null) {
             return;
         }
+        synchronized (Neo3DSoundEngine.class) {
+            if (active.isEmpty()) {
+                return;
+            }
+        }
         Neo3DScene scene;
         try {
             scene = engine.getScene(sceneId);

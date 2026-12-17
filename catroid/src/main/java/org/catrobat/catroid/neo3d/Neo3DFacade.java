@@ -64,7 +64,7 @@ public final class Neo3DFacade {
             mainCamera.setCamera(new Neo3DCamera());
         }
         mainCamera.getTransform().setPosition(x, y, z);
-        e.syncObject(sceneId, mainCamera.getId());
+        e.syncObjectTransform(sceneId, mainCamera.getId());
         return mainCamera.getId();
     }
 
@@ -89,7 +89,7 @@ public final class Neo3DFacade {
             throw new IllegalArgumentException("Unknown object: " + objectId);
         }
         obj.getTransform().setPosition(x, y, z);
-        e.syncObject(sceneId, objectId);
+        e.syncObjectTransform(sceneId, objectId);
     }
 
     public static void facadeSetRotation(String sceneId, String objectId, float yawDeg,
@@ -101,7 +101,7 @@ public final class Neo3DFacade {
             throw new IllegalArgumentException("Unknown object: " + objectId);
         }
         obj.getTransform().setRotationEulerDeg(yawDeg, pitchDeg, rollDeg);
-        e.syncObject(sceneId, objectId);
+        e.syncObjectTransform(sceneId, objectId);
     }
 
     public static void facadeSetScale(String sceneId, String objectId, float x, float y, float z) {
@@ -133,7 +133,7 @@ public final class Neo3DFacade {
         }
         mainCamera.getCamera().setUseTransformOrientation(true);
         mainCamera.getTransform().setRotationEulerDeg(yawDeg, pitchDeg, rollDeg);
-        e.syncObject(sceneId, mainCamera.getId());
+        e.syncObjectTransform(sceneId, mainCamera.getId());
         return mainCamera.getId();
     }
 

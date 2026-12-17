@@ -24,10 +24,10 @@ public final class Neo3DPrimitiveMeshes {
         float safeCell = Math.max(0.1f, cell);
         float halfThick = Math.max(0.001f, thickness) * 0.5f;
         int linesPerAxis = (int) (safeExtent * 2f / safeCell) + 1;
-        List<Float> pos = new ArrayList<>(linesPerAxis * 2 * 4 * 3);
-        List<Float> nor = new ArrayList<>(linesPerAxis * 2 * 4 * 3);
-        List<Float> uv = new ArrayList<>(linesPerAxis * 2 * 4 * 2);
-        List<Integer> idx = new ArrayList<>(linesPerAxis * 2 * 6);
+        FloatList pos = new FloatList(linesPerAxis * 2 * 4 * 3);
+        FloatList nor = new FloatList(linesPerAxis * 2 * 4 * 3);
+        FloatList uv = new FloatList(linesPerAxis * 2 * 4 * 2);
+        IntList idx = new IntList(linesPerAxis * 2 * 6);
         float[] quadUv = {0, 0, 1, 0, 1, 1, 0, 1};
         for (int i = 0; i < linesPerAxis; i++) {
             float coord = -safeExtent + i * safeCell;
@@ -39,8 +39,8 @@ public final class Neo3DPrimitiveMeshes {
         return packGlb("NeoEditorGrid", pos, nor, uv, idx, baseColorRgba);
     }
 
-    private static void addGridQuad(List<Float> pos, List<Float> nor, List<Float> uv,
-            List<Integer> idx, float[] quadUv,
+    private static void addGridQuad(FloatList pos, FloatList nor, FloatList uv,
+            IntList idx, float[] quadUv,
             float minX, float minZ, float maxX, float maxZ) {
         int base = pos.size() / 3;
         float[] xs = {minX, maxX, maxX, minX};
@@ -74,10 +74,10 @@ public final class Neo3DPrimitiveMeshes {
     public static final String ASSET_KEY_GIZMO_SCALE_Z = "embedded:neo-gizmo-scale-z";
 
     public static byte[] buildGizmoArrow(int axis, float[] colorRgba) {
-        List<Float> pos = new ArrayList<>();
-        List<Float> nor = new ArrayList<>();
-        List<Float> uv = new ArrayList<>();
-        List<Integer> idx = new ArrayList<>();
+        FloatList pos = new FloatList();
+        FloatList nor = new FloatList();
+        FloatList uv = new FloatList();
+        IntList idx = new IntList();
         addCylinderAlongAxis(pos, nor, uv, idx, axis, 0f, 0.85f, 0.025f, 0.025f, 10);
         addDiskAlongAxis(pos, nor, uv, idx, axis, 0.85f, 0.075f, 10, true);
         addCylinderAlongAxis(pos, nor, uv, idx, axis, 0.85f, 1.15f, 0.075f, 0.002f, 10);
@@ -85,20 +85,20 @@ public final class Neo3DPrimitiveMeshes {
     }
 
     public static byte[] buildGizmoScale(int axis, float[] colorRgba) {
-        List<Float> pos = new ArrayList<>();
-        List<Float> nor = new ArrayList<>();
-        List<Float> uv = new ArrayList<>();
-        List<Integer> idx = new ArrayList<>();
+        FloatList pos = new FloatList();
+        FloatList nor = new FloatList();
+        FloatList uv = new FloatList();
+        IntList idx = new IntList();
         addCylinderAlongAxis(pos, nor, uv, idx, axis, 0f, 0.90f, 0.025f, 0.025f, 10);
         addCubeAtAxis(pos, nor, uv, idx, axis, 0.98f, 0.12f);
         return packGlb("GizmoScale" + axis, pos, nor, uv, idx, colorRgba);
     }
 
     public static byte[] buildGizmoRing(int axis, float[] colorRgba) {
-        List<Float> pos = new ArrayList<>();
-        List<Float> nor = new ArrayList<>();
-        List<Float> uv = new ArrayList<>();
-        List<Integer> idx = new ArrayList<>();
+        FloatList pos = new FloatList();
+        FloatList nor = new FloatList();
+        FloatList uv = new FloatList();
+        IntList idx = new IntList();
         addTorusAroundAxis(pos, nor, uv, idx, axis, 1.0f, 0.022f, 28, 8);
         return packGlb("GizmoRing" + axis, pos, nor, uv, idx, colorRgba);
     }
@@ -109,8 +109,8 @@ public final class Neo3DPrimitiveMeshes {
         return new float[]{u, v, primary};
     }
 
-    private static void addCylinderAlongAxis(List<Float> pos, List<Float> nor, List<Float> uv,
-            List<Integer> idx, int axis, float t0, float t1, float r0, float r1, int seg) {
+    private static void addCylinderAlongAxis(FloatList pos, FloatList nor, FloatList uv,
+            IntList idx, int axis, float t0, float t1, float r0, float r1, int seg) {
         int baseIdx = pos.size() / 3;
         for (int i = 0; i <= seg; i++) {
             float phi = (float) (i * 2.0 * Math.PI / seg);
@@ -139,8 +139,8 @@ public final class Neo3DPrimitiveMeshes {
         }
     }
 
-    private static void addDiskAlongAxis(List<Float> pos, List<Float> nor, List<Float> uv,
-            List<Integer> idx, int axis, float t, float r, int seg, boolean flipNormal) {
+    private static void addDiskAlongAxis(FloatList pos, FloatList nor, FloatList uv,
+            IntList idx, int axis, float t, float r, int seg, boolean flipNormal) {
         int centerIdx = pos.size() / 3;
         float sign = flipNormal ? -1f : 1f;
         float[] cp = makeAxisPoint(axis, t, 0f, 0f);
@@ -168,8 +168,8 @@ public final class Neo3DPrimitiveMeshes {
         }
     }
 
-    private static void addCubeAtAxis(List<Float> pos, List<Float> nor, List<Float> uv,
-            List<Integer> idx, int axis, float centerT, float size) {
+    private static void addCubeAtAxis(FloatList pos, FloatList nor, FloatList uv,
+            IntList idx, int axis, float centerT, float size) {
         float h = size * 0.5f;
         float[] center = makeAxisPoint(axis, centerT, 0f, 0f);
         float[][] faces = {
@@ -199,8 +199,8 @@ public final class Neo3DPrimitiveMeshes {
         }
     }
 
-    private static void addTorusAroundAxis(List<Float> pos, List<Float> nor, List<Float> uv,
-            List<Integer> idx, int axis, float majorR, float minorR, int segR, int segTube) {
+    private static void addTorusAroundAxis(FloatList pos, FloatList nor, FloatList uv,
+            IntList idx, int axis, float majorR, float minorR, int segR, int segTube) {
         int baseIdx = pos.size() / 3;
         for (int i = 0; i <= segR; i++) {
             float theta = (float) (i * 2.0 * Math.PI / segR);
@@ -255,10 +255,10 @@ public final class Neo3DPrimitiveMeshes {
         float[][] normals = {
                 {1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}
         };
-        List<Float> pos = new ArrayList<>(72);
-        List<Float> nor = new ArrayList<>(72);
-        List<Float> uv = new ArrayList<>(48);
-        List<Integer> idx = new ArrayList<>(36);
+        FloatList pos = new FloatList(72);
+        FloatList nor = new FloatList(72);
+        FloatList uv = new FloatList(48);
+        IntList idx = new IntList(36);
         float[] quadUv = {0, 0, 1, 0, 1, 1, 0, 1};
         for (int f = 0; f < 6; f++) {
             int base = f * 4;
@@ -286,10 +286,10 @@ public final class Neo3DPrimitiveMeshes {
             float[] baseColorRgba) {
         int lat = Math.max(2, latBands);
         int lon = Math.max(3, lonBands);
-        List<Float> pos = new ArrayList<>((lat + 1) * (lon + 1) * 3);
-        List<Float> nor = new ArrayList<>((lat + 1) * (lon + 1) * 3);
-        List<Float> uv = new ArrayList<>((lat + 1) * (lon + 1) * 2);
-        List<Integer> idx = new ArrayList<>(lat * lon * 6);
+        FloatList pos = new FloatList((lat + 1) * (lon + 1) * 3);
+        FloatList nor = new FloatList((lat + 1) * (lon + 1) * 3);
+        FloatList uv = new FloatList((lat + 1) * (lon + 1) * 2);
+        IntList idx = new IntList(lat * lon * 6);
         for (int i = 0; i <= lat; i++) {
             float theta = (float) (i * Math.PI / lat);
             float sinT = (float) Math.sin(theta);
@@ -328,10 +328,10 @@ public final class Neo3DPrimitiveMeshes {
             float[] baseColorRgba) {
         int seg = Math.max(3, segments);
         float h = height / 2f;
-        List<Float> pos = new ArrayList<>();
-        List<Float> nor = new ArrayList<>();
-        List<Float> uv = new ArrayList<>();
-        List<Integer> idx = new ArrayList<>();
+        FloatList pos = new FloatList();
+        FloatList nor = new FloatList();
+        FloatList uv = new FloatList();
+        IntList idx = new IntList();
         for (int j = 0; j <= seg; j++) {
             float phi = (float) (j * 2.0 * Math.PI / seg);
             float x = (float) Math.cos(phi);
@@ -428,10 +428,10 @@ public final class Neo3DPrimitiveMeshes {
         List<float[]> sourcePositions = new ArrayList<>();
         List<float[]> sourceNormals = new ArrayList<>();
         List<float[]> sourceUvs = new ArrayList<>();
-        List<Float> positions = new ArrayList<>();
-        List<Float> normals = new ArrayList<>();
-        List<Float> uvs = new ArrayList<>();
-        List<Integer> indices = new ArrayList<>();
+        FloatList positions = new FloatList();
+        FloatList normals = new FloatList();
+        FloatList uvs = new FloatList();
+        IntList indices = new IntList();
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(
                 new ByteArrayInputStream(objBytes), StandardCharsets.UTF_8))) {
             String line;
@@ -473,10 +473,10 @@ public final class Neo3DPrimitiveMeshes {
     }
 
     public static byte[] convertStlToGlb(byte[] stlBytes, float[] color) {
-        List<Float> positions = new ArrayList<>();
-        List<Float> normals = new ArrayList<>();
-        List<Float> uvs = new ArrayList<>();
-        List<Integer> indices = new ArrayList<>();
+        FloatList positions = new FloatList();
+        FloatList normals = new FloatList();
+        FloatList uvs = new FloatList();
+        IntList indices = new IntList();
         if (stlBytes.length >= 84) {
             ByteBuffer input = ByteBuffer.wrap(stlBytes).order(ByteOrder.LITTLE_ENDIAN);
             long triangles = Integer.toUnsignedLong(input.getInt(80));
@@ -523,8 +523,8 @@ public final class Neo3DPrimitiveMeshes {
     }
 
     private static void appendStlTriangle(float[][] vertices, float[] normal,
-            List<Float> positions, List<Float> normals, List<Float> uvs,
-            List<Integer> indices) {
+            FloatList positions, FloatList normals, FloatList uvs,
+            IntList indices) {
         float[] faceNormal = normalize(normal);
         for (float[] vertex : vertices) {
             positions.add(vertex[0]); positions.add(vertex[1]); positions.add(vertex[2]);
@@ -555,8 +555,8 @@ public final class Neo3DPrimitiveMeshes {
 
     private static void addObjTriangle(ObjCorner a, ObjCorner b, ObjCorner c,
             List<float[]> sourcePositions, List<float[]> sourceNormals, List<float[]> sourceUvs,
-            List<Float> positions, List<Float> normals, List<Float> uvs,
-            List<Integer> indices) {
+            FloatList positions, FloatList normals, FloatList uvs,
+            IntList indices) {
         float[] pa = sourcePositions.get(a.position);
         float[] pb = sourcePositions.get(b.position);
         float[] pc = sourcePositions.get(c.position);
@@ -586,6 +586,72 @@ public final class Neo3DPrimitiveMeshes {
         return new float[]{vector[0] / length, vector[1] / length, vector[2] / length};
     }
 
+    private static final class FloatList {
+        private float[] data;
+        private int size;
+
+        FloatList() {
+            this(16);
+        }
+
+        FloatList(int capacity) {
+            if (capacity < 0) {
+                throw new IllegalArgumentException("Illegal Capacity: " + capacity);
+            }
+            data = new float[capacity];
+        }
+
+        void add(float value) {
+            if (size == data.length) {
+                data = java.util.Arrays.copyOf(data, size == 0 ? 16 : size * 2);
+            }
+            data[size++] = value;
+        }
+
+        float get(int index) {
+            return data[index];
+        }
+
+        int size() {
+            return size;
+        }
+
+        boolean isEmpty() {
+            return size == 0;
+        }
+    }
+
+    private static final class IntList {
+        private int[] data;
+        private int size;
+
+        IntList() {
+            this(16);
+        }
+
+        IntList(int capacity) {
+            if (capacity < 0) {
+                throw new IllegalArgumentException("Illegal Capacity: " + capacity);
+            }
+            data = new int[capacity];
+        }
+
+        void add(int value) {
+            if (size == data.length) {
+                data = java.util.Arrays.copyOf(data, size == 0 ? 16 : size * 2);
+            }
+            data[size++] = value;
+        }
+
+        int get(int index) {
+            return data[index];
+        }
+
+        int size() {
+            return size;
+        }
+    }
+
     private static final class ObjCorner {
         final int position;
         final int uv;
@@ -598,11 +664,12 @@ public final class Neo3DPrimitiveMeshes {
         }
     }
 
-    static byte[] packGlb(String name, List<Float> pos, List<Float> nor, List<Float> uv,
-            List<Integer> idx, float[] baseColorRgba) {
+    static byte[] packGlb(String name, FloatList pos, FloatList nor, FloatList uv,
+            IntList idx, float[] baseColorRgba) {
         int vertCount = pos.size() / 3;
         int maxIndex = 0;
-        for (int v : idx) {
+        for (int i = 0; i < idx.size(); i++) {
+            int v = idx.get(i);
             if (v > maxIndex) {
                 maxIndex = v;
             }
@@ -615,16 +682,17 @@ public final class Neo3DPrimitiveMeshes {
         int idxBytes = idx.size() * indexByteSize;
         int binLen = posBytes + norBytes + uvBytes + idxBytes;
         ByteBuffer bin = ByteBuffer.allocate(binLen).order(ByteOrder.LITTLE_ENDIAN);
-        for (float v : pos) {
-            bin.putFloat(v);
+        for (int i = 0; i < pos.size(); i++) {
+            bin.putFloat(pos.get(i));
         }
-        for (float v : nor) {
-            bin.putFloat(v);
+        for (int i = 0; i < nor.size(); i++) {
+            bin.putFloat(nor.get(i));
         }
-        for (float v : uv) {
-            bin.putFloat(v);
+        for (int i = 0; i < uv.size(); i++) {
+            bin.putFloat(uv.get(i));
         }
-        for (int v : idx) {
+        for (int i = 0; i < idx.size(); i++) {
+            int v = idx.get(i);
             if (useShort) {
                 bin.putShort((short) v);
             } else {

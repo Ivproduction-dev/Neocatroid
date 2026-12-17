@@ -59,6 +59,8 @@ public class Neo3DFilamentBackend implements INeo3DBackend {
     private int viewWidth = 1;
     private int viewHeight = 1;
     private String activeSceneId;
+    private volatile int loadedModelCount;
+    private final float[] scratchWorldMatrix = new float[16];
     private final BackendStats stats = new BackendStats();
 
     private final Map<String, Neo3DScene> scenes = new HashMap<>();
@@ -71,6 +73,11 @@ public class Neo3DFilamentBackend implements INeo3DBackend {
         int cameraEntity;
         Skybox skybox;
         IndirectLight ibl;
+        boolean skyboxApplied;
+        Neo3DSkybox.Mode appliedSkyboxMode;
+        String appliedSkyboxKtxPath;
+        final int[] appliedSkyboxColorBits = new int[4];
+        int appliedSkyboxIblBits;
         final Map<String, Integer> lightEntities = new HashMap<>();
         final Map<String, ModelEntry> models = new HashMap<>();
     }
@@ -79,6 +86,13 @@ public class Neo3DFilamentBackend implements INeo3DBackend {
         FilamentAsset asset;
         ByteBuffer sourceBuffer;
         boolean addedToScene;
+        int cachedAnimationCount = -1;
+        boolean clipIndexCached;
+        String cachedClipName;
+        int cachedClipIndex;
+        boolean poseApplied;
+        int lastAppliedIndex;
+        float lastAppliedTimeSec;
     }
 
     @Override
@@ -215,6 +229,11 @@ public class Neo3DFilamentBackend implements INeo3DBackend {
         if (fs == null) {
             return;
         }
+        for (ModelEntry entry : fs.models.values()) {
+            if (entry != null && entry.asset != null) {
+                loadedModelCount--;
+            }
+        }
         try {
             for (ModelEntry entry : fs.models.values()) {
                 destroyModelEntry(fs, entry);
@@ -243,11 +262,19 @@ public class Neo3DFilamentBackend implements INeo3DBackend {
             activeSceneId = nativeScenes.isEmpty() ? null : nativeScenes.keySet().iterator().next();
         }
         stats.liveScenes = nativeScenes.size();
-        stats.liveObjects = countLiveObjects();
     }
 
     @Override
     public void syncObject(String sceneId, Neo3DGameObject obj) {
+        syncObjectInternal(sceneId, obj, true);
+    }
+
+    @Override
+    public void syncObjectTransform(String sceneId, Neo3DGameObject obj) {
+        syncObjectInternal(sceneId, obj, false);
+    }
+
+    private void syncObjectInternal(String sceneId, Neo3DGameObject obj, boolean full) {
         FilamentScene fs = nativeScenes.get(sceneId);
         if (fs == null || obj == null) {
             return;
@@ -256,12 +283,13 @@ public class Neo3DFilamentBackend implements INeo3DBackend {
             syncTransform(fs, obj);
             syncLight(sceneId, fs, obj);
             syncCamera(fs, obj);
-            applyCustomMaterial(fs, obj);
+            if (full) {
+                applyCustomMaterial(fs, obj);
+            }
             syncVisibility(fs, obj);
         } catch (Throwable t) {
             Log.e(TAG, "syncObject failed: " + obj.getName(), t);
         }
-        stats.liveObjects = countLiveObjects();
     }
 
     private void syncTransform(FilamentScene fs, Neo3DGameObject obj) {
@@ -270,10 +298,10 @@ public class Neo3DFilamentBackend implements INeo3DBackend {
             return;
         }
         try {
-            float[] world = obj.getTransform().getWorldMatrix();
+            obj.getTransform().getWorldMatrix(scratchWorldMatrix);
             TransformManager tm = engine.getTransformManager();
             int root = entry.asset.getRoot();
-            tm.setTransform(tm.getInstance(root), world);
+            tm.setTransform(tm.getInstance(root), scratchWorldMatrix);
         } catch (Throwable t) {
             Log.e(TAG, "syncTransform failed: " + obj.getName(), t);
         }
@@ -306,21 +334,24 @@ public class Neo3DFilamentBackend implements INeo3DBackend {
             builder.color(color[0], color[1], color[2]);
             builder.intensity(light.getIntensity());
             builder.castShadows(light.isCastShadows());
+            obj.getTransform().getWorldMatrix(scratchWorldMatrix);
             if (light.getType() == Neo3DLight.Type.POINT
                     || light.getType() == Neo3DLight.Type.SPOT) {
-                float[] world = obj.getTransform().getWorldMatrix();
-                builder.position(world[12], world[13], world[14]);
+                builder.position(scratchWorldMatrix[12], scratchWorldMatrix[13],
+                        scratchWorldMatrix[14]);
                 if (light.getRange() > 0f) {
                     builder.falloff(light.getRange());
                 }
             }
             if (light.getType() == Neo3DLight.Type.DIRECTIONAL
                     || light.getType() == Neo3DLight.Type.SPOT) {
-                float[] world = obj.getTransform().getWorldMatrix();
                 float[] dir = light.getDirection();
-                float dx = world[0] * dir[0] + world[4] * dir[1] + world[8] * dir[2];
-                float dy = world[1] * dir[0] + world[5] * dir[1] + world[9] * dir[2];
-                float dz = world[2] * dir[0] + world[6] * dir[1] + world[10] * dir[2];
+                float dx = scratchWorldMatrix[0] * dir[0] + scratchWorldMatrix[4] * dir[1]
+                        + scratchWorldMatrix[8] * dir[2];
+                float dy = scratchWorldMatrix[1] * dir[0] + scratchWorldMatrix[5] * dir[1]
+                        + scratchWorldMatrix[9] * dir[2];
+                float dz = scratchWorldMatrix[2] * dir[0] + scratchWorldMatrix[6] * dir[1]
+                        + scratchWorldMatrix[10] * dir[2];
                 float len = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
                 if (len > 1e-8f) {
                     builder.direction(dx / len, dy / len, dz / len);
@@ -362,13 +393,14 @@ public class Neo3DFilamentBackend implements INeo3DBackend {
             if (tm.getInstance(fs.cameraEntity) == 0) {
                 tm.create(fs.cameraEntity);
             }
-            float[] world = obj.getTransform().getWorldMatrix();
+            obj.getTransform().getWorldMatrix(scratchWorldMatrix);
             if (cam.isUseTransformOrientation()) {
-                fs.camera.setModelMatrix(world);
+                fs.camera.setModelMatrix(scratchWorldMatrix);
             } else {
                 float[] target = cam.getLookAtTarget();
                 float[] up = cam.getUp();
-                fs.camera.lookAt(world[12], world[13], world[14],
+                fs.camera.lookAt(scratchWorldMatrix[12], scratchWorldMatrix[13],
+                        scratchWorldMatrix[14],
                         target[0], target[1], target[2],
                         up[0], up[1], up[2]);
             }
@@ -405,6 +437,9 @@ public class Neo3DFilamentBackend implements INeo3DBackend {
         try {
             ModelEntry entry = fs.models.remove(objectId);
             if (entry != null) {
+                if (entry.asset != null) {
+                    loadedModelCount--;
+                }
                 destroyModelEntry(fs, entry);
             }
             Integer lightEntity = fs.lightEntities.remove(objectId);
@@ -414,7 +449,6 @@ public class Neo3DFilamentBackend implements INeo3DBackend {
         } catch (Throwable t) {
             Log.e(TAG, "removeObject failed: " + objectId, t);
         }
-        stats.liveObjects = countLiveObjects();
     }
 
     private void destroyModelEntry(FilamentScene fs, ModelEntry entry) {
@@ -468,6 +502,7 @@ public class Neo3DFilamentBackend implements INeo3DBackend {
             Log.w(TAG, "loadModelBytes: model exceeds Neo3D limits, skipping " + sourceName);
             return;
         }
+        boolean replacedLoadedModel = false;
         try {
             ByteBuffer buffer = ByteBuffer.allocateDirect(data.length);
             buffer.put(data);
@@ -480,6 +515,7 @@ public class Neo3DFilamentBackend implements INeo3DBackend {
             }
             ModelEntry old = fs.models.remove(objectId);
             if (old != null) {
+                replacedLoadedModel = old.asset != null;
                 destroyModelEntry(fs, old);
             }
             for (String resourceUri : asset.getResourceUris()) {
@@ -497,6 +533,10 @@ public class Neo3DFilamentBackend implements INeo3DBackend {
             entry.asset = asset;
             entry.addedToScene = false;
             fs.models.put(objectId, entry);
+            if (!replacedLoadedModel) {
+                loadedModelCount++;
+            }
+            replacedLoadedModel = false;
             Neo3DGameObject obj = scene.getObject(objectId);
             if (obj != null) {
                 logAnimationInfo(obj, asset);
@@ -510,9 +550,11 @@ public class Neo3DFilamentBackend implements INeo3DBackend {
             Log.i(TAG, "Model loaded: " + sourceName + " (" + data.length + " bytes, "
                     + asset.getEntities().length + " entities)");
         } catch (Throwable t) {
+            if (replacedLoadedModel) {
+                loadedModelCount--;
+            }
             Log.e(TAG, "loadModelBytes failed: " + sourceName, t);
         }
-        stats.liveObjects = countLiveObjects();
     }
 
     private void logAnimationInfo(Neo3DGameObject obj, FilamentAsset asset) {
@@ -597,6 +639,18 @@ public class Neo3DFilamentBackend implements INeo3DBackend {
     }
 
     private void applySkyboxNative(FilamentScene fs, Neo3DSkybox skybox) {
+        float[] color = skybox.getColorA();
+        if (fs.skyboxApplied && fs.appliedSkyboxMode == skybox.getMode()
+                && java.util.Objects.equals(fs.appliedSkyboxKtxPath, skybox.getKtxPath())
+                && fs.appliedSkyboxColorBits[0] == Float.floatToRawIntBits(color[0])
+                && fs.appliedSkyboxColorBits[1] == Float.floatToRawIntBits(color[1])
+                && fs.appliedSkyboxColorBits[2] == Float.floatToRawIntBits(color[2])
+                && fs.appliedSkyboxColorBits[3] == Float.floatToRawIntBits(color[3])
+                && fs.appliedSkyboxIblBits
+                        == Float.floatToRawIntBits(skybox.getIblIntensity())) {
+            return;
+        }
+        fs.skyboxApplied = false;
         if (fs.skybox != null) {
             engine.destroySkybox(fs.skybox);
             fs.skybox = null;
@@ -605,7 +659,6 @@ public class Neo3DFilamentBackend implements INeo3DBackend {
             engine.destroyIndirectLight(fs.ibl);
             fs.ibl = null;
         }
-        float[] color = skybox.getColorA();
         switch (skybox.getMode()) {
             case KTX_FILE:
                 Log.w(TAG, "KTX_FILE skybox not implemented in prototype (needs KTX1Loader); "
@@ -628,6 +681,14 @@ public class Neo3DFilamentBackend implements INeo3DBackend {
                 .intensity(skybox.getIblIntensity())
                 .build(engine);
         fs.scene.setIndirectLight(fs.ibl);
+        fs.appliedSkyboxMode = skybox.getMode();
+        fs.appliedSkyboxKtxPath = skybox.getKtxPath();
+        fs.appliedSkyboxColorBits[0] = Float.floatToRawIntBits(color[0]);
+        fs.appliedSkyboxColorBits[1] = Float.floatToRawIntBits(color[1]);
+        fs.appliedSkyboxColorBits[2] = Float.floatToRawIntBits(color[2]);
+        fs.appliedSkyboxColorBits[3] = Float.floatToRawIntBits(color[3]);
+        fs.appliedSkyboxIblBits = Float.floatToRawIntBits(skybox.getIblIntensity());
+        fs.skyboxApplied = true;
     }
 
     private void applyShadowSettings(FilamentScene fs, Neo3DShadowSettings settings) {
@@ -652,12 +713,34 @@ public class Neo3DFilamentBackend implements INeo3DBackend {
             }
             try {
                 Animator animator = entry.asset.getInstance().getAnimator();
-                if (animator.getAnimationCount() == 0) {
+                if (entry.cachedAnimationCount < 0) {
+                    entry.cachedAnimationCount = animator.getAnimationCount();
+                }
+                if (entry.cachedAnimationCount == 0) {
                     continue;
                 }
-                int index = resolveAnimationIndex(animator, obj.getAnimationState().getClipName());
-                animator.applyAnimation(index, obj.getAnimationState().getTimeSec());
+                String clipName = obj.getAnimationState().getClipName();
+                int index;
+                if (entry.clipIndexCached && (clipName == entry.cachedClipName
+                        || (clipName != null && clipName.equals(entry.cachedClipName)))) {
+                    index = entry.cachedClipIndex;
+                } else {
+                    index = resolveAnimationIndex(animator, clipName);
+                    entry.cachedClipName = clipName;
+                    entry.cachedClipIndex = index;
+                    entry.clipIndexCached = true;
+                }
+                float timeSec = obj.getAnimationState().getTimeSec();
+                if (entry.poseApplied && entry.lastAppliedIndex == index
+                        && Float.floatToRawIntBits(entry.lastAppliedTimeSec)
+                                == Float.floatToRawIntBits(timeSec)) {
+                    continue;
+                }
+                animator.applyAnimation(index, timeSec);
                 animator.updateBoneMatrices();
+                entry.lastAppliedIndex = index;
+                entry.lastAppliedTimeSec = timeSec;
+                entry.poseApplied = true;
             } catch (Throwable t) {
                 Log.e(TAG, "tickAnimations failed: " + obj.getName(), t);
             }
@@ -760,16 +843,13 @@ public class Neo3DFilamentBackend implements INeo3DBackend {
     }
 
     @Override
-    public synchronized int getLoadedModelCount() {
-        int n = 0;
-        for (FilamentScene fs : nativeScenes.values()) {
-            for (ModelEntry entry : fs.models.values()) {
-                if (entry != null && entry.asset != null) {
-                    n++;
-                }
-            }
-        }
-        return n;
+    public float getLastFrameMs() {
+        return stats.lastFrameMs;
+    }
+
+    @Override
+    public int getLoadedModelCount() {
+        return loadedModelCount;
     }
 
     @Override

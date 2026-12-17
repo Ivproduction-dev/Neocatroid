@@ -237,6 +237,14 @@ public class Neo3DEngine {
     }
 
     public void syncObject(String sceneId, String objectId) {
+        syncObjectInternal(sceneId, objectId, true);
+    }
+
+    public void syncObjectTransform(String sceneId, String objectId) {
+        syncObjectInternal(sceneId, objectId, false);
+    }
+
+    private void syncObjectInternal(String sceneId, String objectId, boolean full) {
         Neo3DScene scene = requireScene(sceneId);
         Neo3DGameObject obj = scene.getObject(objectId);
         if (obj != null) {
@@ -246,7 +254,13 @@ public class Neo3DEngine {
             } catch (Throwable t) {
                 Log.e(TAG, "syncObject: physics transform failed", t);
             }
-            dispatcher.dispatch(() -> backend.syncObject(sceneId, obj));
+            dispatcher.dispatch(() -> {
+                if (full) {
+                    backend.syncObject(sceneId, obj);
+                } else {
+                    backend.syncObjectTransform(sceneId, obj);
+                }
+            });
         }
     }
 
@@ -336,7 +350,7 @@ public class Neo3DEngine {
             return 0f;
         }
         dispatcher.dispatch(() -> backend.renderFrame(deltaSec, frameTimeNanos));
-        float frameMs = backend.getStats().lastFrameMs;
+        float frameMs = backend.getLastFrameMs();
         updateCount++;
         if (deltaSec > 0f) {
             float fps = 1f / deltaSec;
@@ -378,7 +392,7 @@ public class Neo3DEngine {
                 for (Neo3DPhysicsPose pose : applied) {
                     Neo3DGameObject obj = scene.getObject(pose.getObjectId());
                     if (obj != null) {
-                        backend.syncObject(sceneId, obj);
+                        backend.syncObjectTransform(sceneId, obj);
                     }
                 }
             });
@@ -455,8 +469,9 @@ public class Neo3DEngine {
             return false;
         }
         cameraObject.getCamera().setUseTransformOrientation(true);
+        float[] euler = new float[3];
         if (!state.hasPose) {
-            float[] euler = cameraObject.getTransform().getEulerDeg();
+            cameraObject.getTransform().getEulerDeg(euler);
             state.yawDeg = euler[0];
             state.pitchDeg = euler[1];
             state.hasPose = true;
@@ -469,9 +484,9 @@ public class Neo3DEngine {
         }
         state.yawDeg = normalizeAngle(state.yawDeg);
         state.pitchDeg = normalizeAngle(state.pitchDeg);
-        float[] euler = cameraObject.getTransform().getEulerDeg();
+        cameraObject.getTransform().getEulerDeg(euler);
         cameraObject.getTransform().setRotationEulerDeg(state.yawDeg, state.pitchDeg, euler[2]);
-        syncObject(sceneId, cameraObject.getId());
+        syncObjectTransform(sceneId, cameraObject.getId());
         return true;
     }
 
@@ -517,13 +532,16 @@ public class Neo3DEngine {
         if (cameraObject == null || target == null) {
             return false;
         }
-        float[] eye = worldPosition(cameraObject);
-        float[] aim = worldPosition(target);
+        float[] eye = new float[3];
+        float[] aim = new float[3];
+        worldPosition(cameraObject, eye);
+        worldPosition(target, aim);
         float[] yawPitch = Neo3DMath.yawPitchToTarget(eye, aim);
-        float[] euler = cameraObject.getTransform().getEulerDeg();
+        float[] euler = new float[3];
+        cameraObject.getTransform().getEulerDeg(euler);
         cameraObject.getTransform().setRotationEulerDeg(yawPitch[0], yawPitch[1], euler[2]);
         cameraObject.getCamera().setUseTransformOrientation(true);
-        syncObject(sceneId, cameraObject.getId());
+        syncObjectTransform(sceneId, cameraObject.getId());
         return true;
     }
 
@@ -536,11 +554,13 @@ public class Neo3DEngine {
         if (obj == null) {
             return false;
         }
-        float[] world = obj.getTransform().getWorldMatrix();
-        float[] pos = obj.getTransform().getPosition();
+        float[] world = new float[16];
+        obj.getTransform().getWorldMatrix(world);
+        float[] pos = new float[3];
+        obj.getTransform().getPosition(pos);
         obj.getTransform().setPosition(pos[0] - world[8] * distance,
                 pos[1] - world[9] * distance, pos[2] - world[10] * distance);
-        syncObject(sceneId, objectId);
+        syncObjectTransform(sceneId, objectId);
         return true;
     }
 
@@ -552,12 +572,15 @@ public class Neo3DEngine {
         if (obj == null || target == null) {
             return false;
         }
-        float[] eye = worldPosition(obj);
-        float[] aim = worldPosition(target);
+        float[] eye = new float[3];
+        float[] aim = new float[3];
+        worldPosition(obj, eye);
+        worldPosition(target, aim);
         float[] yawPitch = Neo3DMath.yawPitchToTarget(eye, aim);
-        float[] euler = obj.getTransform().getEulerDeg();
+        float[] euler = new float[3];
+        obj.getTransform().getEulerDeg(euler);
         obj.getTransform().setRotationEulerDeg(yawPitch[0], yawPitch[1], euler[2]);
-        syncObject(sceneId, objectId);
+        syncObjectTransform(sceneId, objectId);
         return true;
     }
 
@@ -568,7 +591,7 @@ public class Neo3DEngine {
             return;
         }
         obj.getTransform().setScale(x, y, z);
-        syncObject(sceneId, objectId);
+        syncObjectTransform(sceneId, objectId);
         Log.i(TAG, "scale applied: '" + obj.getName() + "' -> " + x + "," + y + "," + z);
     }
 
@@ -615,9 +638,10 @@ public class Neo3DEngine {
         if (obj == null || source == null) {
             return false;
         }
-        float[] pos = source.getTransform().getPosition();
+        float[] pos = new float[3];
+        source.getTransform().getPosition(pos);
         obj.getTransform().setPosition(pos[0], pos[1], pos[2]);
-        syncObject(sceneId, objectId);
+        syncObjectTransform(sceneId, objectId);
         return true;
     }
 
@@ -628,9 +652,10 @@ public class Neo3DEngine {
         if (obj == null || cameraObject == null) {
             return false;
         }
-        float[] pos = cameraObject.getTransform().getPosition();
+        float[] pos = new float[3];
+        cameraObject.getTransform().getPosition(pos);
         obj.getTransform().setPosition(pos[0], pos[1], pos[2]);
-        syncObject(sceneId, objectId);
+        syncObjectTransform(sceneId, objectId);
         return true;
     }
 
@@ -642,9 +667,10 @@ public class Neo3DEngine {
         if (cameraObject == null || target == null) {
             return false;
         }
-        float[] pos = target.getTransform().getPosition();
+        float[] pos = new float[3];
+        target.getTransform().getPosition(pos);
         cameraObject.getTransform().setPosition(pos[0], pos[1], pos[2]);
-        syncObject(sceneId, cameraObject.getId());
+        syncObjectTransform(sceneId, cameraObject.getId());
         return true;
     }
 
@@ -655,12 +681,15 @@ public class Neo3DEngine {
         if (obj == null || cameraObject == null) {
             return false;
         }
-        float[] eye = worldPosition(obj);
-        float[] aim = worldPosition(cameraObject);
+        float[] eye = new float[3];
+        float[] aim = new float[3];
+        worldPosition(obj, eye);
+        worldPosition(cameraObject, aim);
         float[] yawPitch = Neo3DMath.yawPitchToTarget(eye, aim);
-        float[] euler = obj.getTransform().getEulerDeg();
+        float[] euler = new float[3];
+        obj.getTransform().getEulerDeg(euler);
         obj.getTransform().setRotationEulerDeg(yawPitch[0], yawPitch[1], euler[2]);
-        syncObject(sceneId, objectId);
+        syncObjectTransform(sceneId, objectId);
         return true;
     }
 
@@ -704,22 +733,24 @@ public class Neo3DEngine {
         if (cameraObject == null || target == null) {
             return;
         }
-        float[] targetPos = worldPosition(target);
+        float[] targetPos = new float[3];
+        worldPosition(target, targetPos);
         cameraObject.getTransform().setPosition(targetPos[0] + state.offX,
                 targetPos[1] + state.offY, targetPos[2] + state.offZ);
         if (state.lookAt) {
-            float[] eye = worldPosition(cameraObject);
+            float[] eye = new float[3];
+            worldPosition(cameraObject, eye);
             float[] yawPitch = Neo3DMath.yawPitchToTarget(eye, targetPos);
-            float[] euler = cameraObject.getTransform().getEulerDeg();
+            float[] euler = new float[3];
+            cameraObject.getTransform().getEulerDeg(euler);
             cameraObject.getTransform().setRotationEulerDeg(yawPitch[0], yawPitch[1], euler[2]);
             cameraObject.getCamera().setUseTransformOrientation(true);
         }
-        syncObject(sceneId, cameraObject.getId());
+        syncObjectTransform(sceneId, cameraObject.getId());
     }
 
-    private static float[] worldPosition(Neo3DGameObject obj) {
-        float[] world = obj.getTransform().getWorldMatrix();
-        return new float[]{world[12], world[13], world[14]};
+    private static void worldPosition(Neo3DGameObject obj, float[] out) {
+        obj.getTransform().getWorldPosition(out);
     }
 
     public void setRay(String sceneId, String rayName, String fromName, String towardName,
@@ -771,21 +802,64 @@ public class Neo3DEngine {
             state.lastHits.put(rayName, empty);
             return empty;
         }
-        float[] origin = from.getTransform().getPosition();
-        float[] aim = toward.getTransform().getPosition();
-        java.util.List<Neo3DRaycaster.Target> targets = new java.util.ArrayList<>();
-        for (Neo3DGameObject obj : scene.getAllObjects()) {
-            if (obj == null || obj == from || !obj.isActive() || !obj.isVisible()) {
-                continue;
+        float[] origin = new float[3];
+        float[] aim = new float[3];
+        from.getTransform().getPosition(origin);
+        toward.getTransform().getPosition(aim);
+        java.util.List<Neo3DRaycaster.Hit> hits = new java.util.ArrayList<>();
+        if (def.maxHits > 0 && def.distance > 0f) {
+            float dx = aim[0] - origin[0];
+            float dy = aim[1] - origin[1];
+            float dz = aim[2] - origin[2];
+            float len = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+            if (len >= 1e-8f && !Float.isNaN(len) && !Float.isInfinite(len)) {
+                float nx = dx / len;
+                float ny = dy / len;
+                float nz = dz / len;
+                float[] pos = new float[3];
+                float[] scale = new float[3];
+                for (Neo3DGameObject obj : scene.getAllObjects()) {
+                    if (obj == null || obj == from || !obj.isActive() || !obj.isVisible()) {
+                        continue;
+                    }
+                    obj.getTransform().getPosition(pos);
+                    obj.getTransform().getScale(scale);
+                    float radius = Neo3DRaycaster.boundingRadius(scale[0], scale[1], scale[2]);
+                    String name = obj.getName();
+                    if (name == null || radius <= 0f) {
+                        continue;
+                    }
+                    float cx = pos[0] - origin[0];
+                    float cy = pos[1] - origin[1];
+                    float cz = pos[2] - origin[2];
+                    float t = cx * nx + cy * ny + cz * nz;
+                    if (t < 0f || t > def.distance) {
+                        continue;
+                    }
+                    float d2 = cx * cx + cy * cy + cz * cz - t * t;
+                    float r2 = radius * radius;
+                    if (d2 > r2) {
+                        continue;
+                    }
+                    float hitDist = t - (float) Math.sqrt(Math.max(0f, r2 - d2));
+                    if (hitDist < 0f || hitDist > def.distance) {
+                        continue;
+                    }
+                    hits.add(new Neo3DRaycaster.Hit(name, hitDist, origin[0] + nx * hitDist,
+                            origin[1] + ny * hitDist, origin[2] + nz * hitDist));
+                }
+                java.util.Collections.sort(hits,
+                        new java.util.Comparator<Neo3DRaycaster.Hit>() {
+                            @Override
+                            public int compare(Neo3DRaycaster.Hit a, Neo3DRaycaster.Hit b) {
+                                return Float.compare(a.distance, b.distance);
+                            }
+                        });
+                if (hits.size() > def.maxHits) {
+                    hits = new java.util.ArrayList<>(hits.subList(0, def.maxHits));
+                }
             }
-            float[] pos = obj.getTransform().getPosition();
-            float[] scale = obj.getTransform().getScale();
-            targets.add(new Neo3DRaycaster.Target(obj.getName(), pos[0], pos[1], pos[2],
-                    Neo3DRaycaster.boundingRadius(scale[0], scale[1], scale[2])));
         }
-        java.util.List<Neo3DRaycaster.Hit> hits = Neo3DRaycaster.cast(origin[0], origin[1],
-                origin[2], aim[0] - origin[0], aim[1] - origin[1], aim[2] - origin[2],
-                def.distance, targets, def.maxHits);
         state.lastHits.put(rayName, hits);
         return hits;
     }

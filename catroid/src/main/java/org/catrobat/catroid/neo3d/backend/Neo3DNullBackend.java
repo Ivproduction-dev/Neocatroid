@@ -167,6 +167,11 @@ public class Neo3DNullBackend implements INeo3DBackend {
     }
 
     @Override
+    public float getLastFrameMs() {
+        return stats.lastFrameMs;
+    }
+
+    @Override
     public synchronized int getLoadedModelCount() {
         return 0;
     }
