@@ -116,6 +116,7 @@ import org.catrobat.catroid.formulaeditor.UserVariable;
 import org.catrobat.catroid.userbrick.UserDefinedBrickData;
 import org.catrobat.catroid.userbrick.UserDefinedBrickInput;
 import org.catrobat.catroid.userbrick.UserDefinedBrickLabel;
+import org.catrobat.catroid.utils.FileMetaDataExtractor;
 import org.catrobat.catroid.utils.StringFinder;
 
 import java.io.File;
@@ -1455,11 +1456,7 @@ public final class XstreamSerializer {
 			}
 			StorageOperations.writeToFile(tmpCodeFile, currentXml);
 
-			if (currentCodeFile.exists() && !currentCodeFile.delete()) {
-				Log.e(TAG, "Cannot delete " + currentCodeFile.getName());
-			}
-
-			if (!tmpCodeFile.renameTo(currentCodeFile)) {
+			if (!FileMetaDataExtractor.moveFileAtomically(tmpCodeFile, currentCodeFile)) {
 				Log.e(TAG, "Cannot rename code.xml for " + project.getName());
 				return false;
 			}
@@ -1480,11 +1477,12 @@ public final class XstreamSerializer {
 		File actualXmlFile = new File(projectDir, CODE_XML_FILE_NAME);
 
 		try {
+			FileMetaDataExtractor.restoreOrphanedCodeXml(projectDir);
 			if (tmpXmlFile.exists()) {
 				if (actualXmlFile.exists()) {
 					tmpXmlFile.delete();
 				} else {
-					if (!tmpXmlFile.renameTo(actualXmlFile)) {
+					if (!FileMetaDataExtractor.moveFileAtomically(tmpXmlFile, actualXmlFile)) {
 						throw new LoadingProjectException(CODE_XML_FILE_NAME + " did not exist. But wait, renaming "
 								+ tmpXmlFile.getAbsolutePath() + " failed too.");
 					}

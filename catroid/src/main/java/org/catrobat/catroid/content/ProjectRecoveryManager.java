@@ -5,6 +5,7 @@ import android.util.Log;
 import android.util.Xml;
 
 import org.catrobat.catroid.ProjectManager;
+import org.catrobat.catroid.utils.FileMetaDataExtractor;
 import org.xmlpull.v1.XmlPullParser;
 import org.xmlpull.v1.XmlPullParserFactory;
 
@@ -37,6 +38,7 @@ public class ProjectRecoveryManager {
 
         for (File file : files) {
             if (file.isDirectory()) {
+                FileMetaDataExtractor.restoreOrphanedCodeXml(file);
 
                 File codeXml = new File(file, "code.xml");
                 if (codeXml.exists()) {

@@ -30,11 +30,15 @@ import org.catrobat.catroid.content.backwardcompatibility.ProjectMetaDataParser;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
 import static org.catrobat.catroid.common.Constants.CODE_XML_FILE_NAME;
+import static org.catrobat.catroid.common.Constants.TMP_CODE_XML_FILE_NAME;
+import static org.catrobat.catroid.common.Constants.UNDO_CODE_XML_FILE_NAME;
 
 public final class FileMetaDataExtractor {
 
@@ -69,6 +73,56 @@ public final class FileMetaDataExtractor {
 		return Formatter.formatShortFileSize(context, bytes);
 	}
 
+	public static boolean moveFileAtomically(File fromFile, File toFile) {
+		try {
+			java.nio.file.Files.move(fromFile.toPath(), toFile.toPath(),
+					StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+			return true;
+		} catch (AtomicMoveNotSupportedException e) {
+			try {
+				java.nio.file.Files.move(fromFile.toPath(), toFile.toPath(),
+						StandardCopyOption.REPLACE_EXISTING);
+				return true;
+			} catch (IOException ioException) {
+				Log.e(TAG, "Cannot move " + fromFile.getName() + " to " + toFile.getName(), ioException);
+				return false;
+			}
+		} catch (IOException e) {
+			Log.e(TAG, "Cannot move " + fromFile.getName() + " to " + toFile.getName(), e);
+			return false;
+		}
+	}
+
+	private static boolean isParsableProjectXml(File xmlFile) {
+		try {
+			return new ProjectMetaDataParser(xmlFile).getProjectMetaData().getName() != null;
+		} catch (Exception e) {
+			return false;
+		}
+	}
+
+	public static boolean restoreOrphanedCodeXml(File projectDirectory) {
+		if (projectDirectory == null || !projectDirectory.isDirectory()) {
+			return false;
+		}
+		File codeXmlFile = new File(projectDirectory, CODE_XML_FILE_NAME);
+		File tmpCodeXmlFile = new File(projectDirectory, TMP_CODE_XML_FILE_NAME);
+		File undoCodeXmlFile = new File(projectDirectory, UNDO_CODE_XML_FILE_NAME);
+		if (!tmpCodeXmlFile.exists() && !undoCodeXmlFile.exists()) {
+			return codeXmlFile.exists();
+		}
+		if (codeXmlFile.exists() && isParsableProjectXml(codeXmlFile)) {
+			return true;
+		}
+		for (File candidateFile : new File[] {tmpCodeXmlFile, undoCodeXmlFile}) {
+			if (candidateFile.exists() && isParsableProjectXml(candidateFile)
+					&& moveFileAtomically(candidateFile, codeXmlFile)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	public static List<String> getProjectNames(File directory) {
 		if (directory.listFiles() == null) {
 			return Collections.emptyList();
@@ -77,6 +131,7 @@ public final class FileMetaDataExtractor {
 		List<String> projectNames = new ArrayList<>();
 
 		for (File file : directory.listFiles()) {
+			restoreOrphanedCodeXml(file);
 			File xmlFile = new File(file, CODE_XML_FILE_NAME);
 			if (!xmlFile.exists()) {
 				continue;

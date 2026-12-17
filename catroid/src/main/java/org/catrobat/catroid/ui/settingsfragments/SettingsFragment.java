@@ -403,6 +403,7 @@ public class SettingsFragment extends PreferenceFragment {
         int count = 0;
         for (int i = 0; i < projects.size(); i++) {
             if (checked[i]) {
+                org.catrobat.catroid.utils.FileMetaDataExtractor.restoreOrphanedCodeXml(projects.get(i).path);
                 File codeXml = new File(projects.get(i).path, "code.xml");
                 if(codeXml.exists()) {
                     boolean touched = codeXml.setLastModified(System.currentTimeMillis());

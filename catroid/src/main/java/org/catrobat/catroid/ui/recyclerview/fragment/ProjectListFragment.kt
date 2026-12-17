@@ -889,6 +889,7 @@ class ProjectListFragment : RecyclerViewFragment<ProjectData?>(), ProjectLoadLis
         fun getLocalProjectList(items: MutableList<ProjectData>): Int {
             var unreadableProjects = 0
             FlavoredConstants.DEFAULT_ROOT_DIRECTORY.listFiles()?.forEach { projectDir ->
+                FileMetaDataExtractor.restoreOrphanedCodeXml(projectDir)
                 val codeXml = File(projectDir, Constants.CODE_XML_FILE_NAME)
                 val scenesDir = File(projectDir, "scenes")
                 val filesDir = File(projectDir, "files")
