@@ -113,9 +113,6 @@ public class ImportScriptBrick extends FormulaBrick {
 			}
 		});
 
-		android.widget.TextView fileEdit = view.findViewById(R.id.brick_import_script_file_edit);
-		fileEdit.setOnClickListener(v -> openFilePicker(context));
-
 		return view;
 	}
 

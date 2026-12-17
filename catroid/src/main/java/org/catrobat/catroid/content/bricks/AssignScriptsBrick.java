@@ -113,9 +113,6 @@ public class AssignScriptsBrick extends FormulaBrick {
 			}
 		});
 
-		TextView fileEdit = view.findViewById(R.id.brick_assign_scripts_file_edit);
-		fileEdit.setOnClickListener(v -> openFilePicker(context));
-
 		return view;
 	}
 
