@@ -19,6 +19,7 @@ class ConnectUdpAction() : TemporalAction() {
         val portText = port?.interpretString(scope)
         val portInt = portText?.toIntOrNull()
         if (ipStr.isEmpty() || portInt == null || portInt !in 1..65535) {
+            UdpManager.node(name).recordError("udp connect failed: invalid peer " + ipStr + ":" + portText.orEmpty())
             Log.w(TAG, "UDP endpoint '$name': invalid peer '$ipText' '$portText'")
             return
         }

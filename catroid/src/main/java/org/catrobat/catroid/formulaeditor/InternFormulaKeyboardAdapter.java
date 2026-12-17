@@ -358,6 +358,34 @@ case R.string.formula_editor_function_state_time:
                 return buildSingleParameterFunction(Functions.NEO3D_SPEED, STRING, "name");
             case R.string.formula_neo3d_exists:
                 return buildSingleParameterFunction(Functions.NEO3D_EXISTS, STRING, "name");
+            case R.string.formula_tcp_is_running:
+                return buildSingleParameterFunction(Functions.TCP_IS_RUNNING, STRING, "server");
+            case R.string.formula_tcp_port:
+                return buildSingleParameterFunction(Functions.TCP_PORT, STRING, "server");
+            case R.string.formula_tcp_peer:
+                return buildSingleParameterFunction(Functions.TCP_PEER, STRING, "server");
+            case R.string.formula_tcp_last_error:
+                return buildSingleParameterFunction(Functions.TCP_LAST_ERROR, STRING, "server");
+            case R.string.formula_tcp_dropped:
+                return buildSingleParameterFunction(Functions.TCP_DROPPED, STRING, "server");
+            case R.string.formula_tcp_received:
+                return buildSingleParameterFunction(Functions.TCP_RECEIVED, STRING, "server");
+            case R.string.formula_udp_is_running:
+                return buildSingleParameterFunction(Functions.UDP_IS_RUNNING, STRING, "udp");
+            case R.string.formula_udp_port:
+                return buildSingleParameterFunction(Functions.UDP_PORT, STRING, "udp");
+            case R.string.formula_udp_peer:
+                return buildSingleParameterFunction(Functions.UDP_PEER, STRING, "udp");
+            case R.string.formula_udp_last_error:
+                return buildSingleParameterFunction(Functions.UDP_LAST_ERROR, STRING, "udp");
+            case R.string.formula_udp_dropped:
+                return buildSingleParameterFunction(Functions.UDP_DROPPED, STRING, "udp");
+            case R.string.formula_udp_received:
+                return buildSingleParameterFunction(Functions.UDP_RECEIVED, STRING, "udp");
+            case R.string.formula_ws_is_connected:
+                return buildFunctionWithoutParametersAndBrackets(Functions.WS_IS_CONNECTED);
+            case R.string.formula_ws_last_error:
+                return buildFunctionWithoutParametersAndBrackets(Functions.WS_LAST_ERROR);
             case R.string.formula_pt_value:
                 return buildDoubleParameterFunction(Functions.PT_VALUE, STRING, "tensor", NUMBER, "0");
             case R.string.formula_pt_valuend:

@@ -35,6 +35,7 @@ class UdpEndpoint(val name: String) {
     @Volatile private var pollingWanted = false
     @Volatile private var destroyed = false
     @Volatile private var sendGeneration = 0L
+    @Volatile private var lastError: String = ""
 
     private data class StoredMessage(val seq: Long, val text: String)
     private data class PendingSend(val ip: String, val port: Int, val text: String, val generation: Long)
@@ -56,6 +57,7 @@ class UdpEndpoint(val name: String) {
         transport.stop()
         val ok = transport.start(port)
         if (!ok) {
+            recordError("udp bind failed on port $port")
             pollingWanted = false
             if (queuedSendCount.get() > 0) {
                 ensurePolling()
@@ -63,6 +65,7 @@ class UdpEndpoint(val name: String) {
             return false
         }
         clearMessages()
+        lastError = ""
         ensurePolling()
         return true
     }
@@ -101,6 +104,7 @@ class UdpEndpoint(val name: String) {
 
     fun connect(ip: String, port: Int) {
         transport.connect(ip, port)
+        lastError = ""
         if (!destroyed) {
             scope.launch {
                 resolveHost(ip)
@@ -119,10 +123,18 @@ class UdpEndpoint(val name: String) {
         val host = ip.trim()
         if (destroyed || host.isEmpty() || port !in 1..65535 || text.length > MAX_TEXT_LENGTH) {
             droppedSendCount.incrementAndGet()
+            recordError(
+                if (text.length > MAX_TEXT_LENGTH) {
+                    "udp packet too large dropped"
+                } else {
+                    "udp send dropped: invalid target"
+                }
+            )
             return false
         }
         if (!takeToken()) {
             droppedSendCount.incrementAndGet()
+            recordError("udp send dropped: rate limit")
             return false
         }
         ensureSender()
@@ -132,6 +144,7 @@ class UdpEndpoint(val name: String) {
         if (sendQueue.trySend(item).isFailure) {
             queuedSendCount.decrementAndGet()
             droppedSendCount.incrementAndGet()
+            recordError("udp send dropped: queue full")
             return false
         }
         return true
@@ -142,6 +155,7 @@ class UdpEndpoint(val name: String) {
         val port = transport.getPeerPort()
         if (ip.isEmpty() || port !in 1..65535) {
             droppedSendCount.incrementAndGet()
+            recordError("udp send failed: no peer, connect first")
             return false
         }
         return sendTo(ip, port, text)
@@ -202,6 +216,14 @@ class UdpEndpoint(val name: String) {
 
     fun getQueuedSendCount(): Int = queuedSendCount.get()
 
+    fun getLastError(): String = lastError
+
+    fun recordError(message: String) {
+        if (message.isNotEmpty() && message != lastError) {
+            lastError = message
+        }
+    }
+
     fun getPort(): String = transport.getPort()
     fun isRunning(): Boolean = transport.isRunning()
     fun usesNative(): Boolean = transport is UdpNativeTransport
@@ -246,6 +268,7 @@ class UdpEndpoint(val name: String) {
                     val resolved = resolveHost(item.ip)
                     if (resolved == null) {
                         droppedSendCount.incrementAndGet()
+                        recordError("udp dns failed for " + item.ip)
                         Log.w(TAG, "UDP endpoint '$name': cannot resolve '${item.ip}'")
                         continue
                     }
@@ -255,6 +278,7 @@ class UdpEndpoint(val name: String) {
                     }
                     if (!transport.sendTo(resolved, item.port, item.text)) {
                         droppedSendCount.incrementAndGet()
+                        recordError("udp send failed to " + item.ip + ":" + item.port)
                         Log.w(TAG, "UDP endpoint '$name': send to ${item.ip}:${item.port} failed")
                     }
                 }

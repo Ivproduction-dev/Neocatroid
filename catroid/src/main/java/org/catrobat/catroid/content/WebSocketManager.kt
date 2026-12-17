@@ -32,35 +32,75 @@ import okhttp3.WebSocketListener
 import java.util.concurrent.TimeUnit
 
 object WebSocketManager {
-    private var webSocket: WebSocket? = null
-    private var lastMessage: String = ""
+    @Volatile private var webSocket: WebSocket? = null
+    @Volatile private var lastMessage: String = ""
+    @Volatile private var connected: Boolean = false
+    @Volatile private var lastError: String = ""
     private val client = OkHttpClient.Builder()
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .build()
 
     fun connect(url: String) {
         close()
-        val request = Request.Builder().url(url).build()
+        val request = try {
+            Request.Builder().url(url).build()
+        } catch (e: Exception) {
+            lastError = "websocket connect failed: " + e.message.orEmpty()
+            Log.e("WebSocketManager", lastError)
+            return
+        }
         webSocket = client.newWebSocket(request, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                if (this@WebSocketManager.webSocket !== webSocket) {
+                    return
+                }
+                connected = true
+                lastError = ""
+            }
             override fun onMessage(webSocket: WebSocket, text: String) {
+                if (this@WebSocketManager.webSocket !== webSocket) {
+                    return
+                }
                 lastMessage = text
             }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                if (this@WebSocketManager.webSocket !== webSocket) {
+                    return
+                }
+                connected = false
+                lastError = "websocket failed: " + (t.message ?: t.javaClass.simpleName)
                 Log.e("WebSocketManager", "Error: ${t.message}")
             }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (this@WebSocketManager.webSocket !== webSocket) {
+                    return
+                }
+                connected = false
+                if (code != 1000) {
+                    lastError = "websocket closed: $code $reason"
+                }
                 Log.d("WebSocketManager", "Closed: $reason")
             }
         })
     }
 
     fun send(message: String) {
-        webSocket?.send(message)
+        val socket = webSocket
+        if (socket == null || !socket.send(message)) {
+            lastError = "websocket send failed: not connected"
+        }
     }
 
     fun getLatestMessage(): String = lastMessage
 
+    @JvmStatic
+    fun isConnected(): Boolean = connected
+
+    @JvmStatic
+    fun getLastError(): String = lastError
+
     fun close() {
+        connected = false
         webSocket?.close(1000, "User closed")
         webSocket = null
     }

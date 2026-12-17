@@ -244,6 +244,21 @@
     <string name="formula_neo3d_distance_param" formatted="false">(\'name1\', \'name2\')</string>
     <string name="formula_neo3d_speed" formatted="false">Neo3D_скорость</string>
     <string name="formula_neo3d_exists" formatted="false">Neo3D_существует</string>
+    <string name="formula_tcp_is_running" formatted="false">TCP_запущен</string>
+    <string name="formula_tcp_port" formatted="false">TCP_порт</string>
+    <string name="formula_tcp_peer" formatted="false">TCP_пир</string>
+    <string name="formula_tcp_last_error" formatted="false">TCP_последняя_ошибка</string>
+    <string name="formula_tcp_dropped" formatted="false">TCP_потеряно</string>
+    <string name="formula_tcp_received" formatted="false">TCP_принято</string>
+    <string name="formula_udp_is_running" formatted="false">UDP_запущен</string>
+    <string name="formula_udp_port" formatted="false">UDP_порт</string>
+    <string name="formula_udp_peer" formatted="false">UDP_пир</string>
+    <string name="formula_udp_last_error" formatted="false">UDP_последняя_ошибка</string>
+    <string name="formula_udp_dropped" formatted="false">UDP_потеряно</string>
+    <string name="formula_udp_received" formatted="false">UDP_принято</string>
+    <string name="formula_ws_is_connected" formatted="false">WS_подключён</string>
+    <string name="formula_ws_last_error" formatted="false">WS_последняя_ошибка</string>
+    <string name="formula_network_name_param" formatted="false">(\'name\')</string>
     <string formatted="false" name="brick_when_neo3d_collides">Когда 3D-объект касается</string>
     <string name="formula_neo3d_body_count" formatted="false">Neo3D_число_тел</string>
     <string formatted="false" name="brick_detach_from_camera">Отвязать объект от камеры</string>

@@ -29,6 +29,7 @@ class SendUdpAction() : TemporalAction() {
             val portText = port?.interpretString(scope)
             val portInt = portText?.toIntOrNull()
             if (ipStr.isEmpty() || portInt == null || portInt !in 1..65535) {
+                node.recordError("udp send failed: invalid target " + ipStr + ":" + portText.orEmpty())
                 Log.w(TAG, "UDP endpoint '$name': send skipped, invalid target '$ipText' '$portText'")
                 return
             }

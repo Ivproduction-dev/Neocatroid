@@ -17,6 +17,14 @@ class UdpManager private constructor() {
         }
 
         @JvmStatic
+        fun peek(name: String?): UdpEndpoint? {
+            val key = LocalServer.normServerKey(name)
+            synchronized(nodes) {
+                return nodes[key]
+            }
+        }
+
+        @JvmStatic
         fun stopAll() {
             synchronized(nodes) {
                 for (n in nodes.values) {

@@ -64,6 +64,7 @@ class TcpNode(val name: String) {
     private var lastMessageAt = 0L
     @Volatile private var lastActivityAt = 0L
     @Volatile private var pendingTarget: String? = null
+    @Volatile private var lastError: String = ""
 
     private var serverJob: Job? = null
     private val coroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -87,6 +88,9 @@ class TcpNode(val name: String) {
                 try {
                     startServer(port, session)
                 } catch (e: Exception) {
+                    if (session == sessionCounter && e !is CancellationException) {
+                        recordError("tcp start failed on port $port: " + e.message.orEmpty())
+                    }
                     if (isRunning) {
                         Log.e(TAG, e.message.orEmpty(), e)
                     }
@@ -121,6 +125,10 @@ class TcpNode(val name: String) {
                 try {
                     connectToServer(ip, port, session, generation)
                 } catch (e: Exception) {
+                    if (session == sessionCounter && generation == clientGeneration &&
+                        e !is CancellationException) {
+                        recordError("tcp connect failed to $ip:$port: " + e.message.orEmpty())
+                    }
                     if (session == sessionCounter && generation == clientGeneration) {
                         resetClientConnectionState()
                         LocalServer.fireTcpDisconnectedEvent("refused", name)
@@ -175,10 +183,13 @@ class TcpNode(val name: String) {
                     while (pendingSends.size > PENDING_SEND_CAPACITY) {
                         pendingSends.removeFirst()
                         droppedSendCount.incrementAndGet()
+                        recordError("tcp send dropped: queue full")
                     }
                 }
                 ensurePendingDispatcherLocked()
             } else {
+                droppedSendCount.addAndGet(datas.size.toLong())
+                recordError("tcp send failed: no connection")
                 Log.e(TAG, "no connection")
             }
         }
@@ -316,6 +327,42 @@ class TcpNode(val name: String) {
     fun getIP(): String = connectedIP ?: "NaN"
     fun getPort(): String = connectedPort ?: "NaN"
 
+    fun getRunning(): Boolean = isRunning
+
+    fun getLastError(): String = lastError
+
+    fun recordError(message: String) {
+        if (message.isNotEmpty() && message != lastError) {
+            lastError = message
+        }
+    }
+
+    fun getPeer(): String {
+        val client = clientSocket
+        if (client != null && !client.isClosed) {
+            val ip = connectedIP
+            val port = connectedPort
+            if (!ip.isNullOrEmpty() && !port.isNullOrEmpty()) {
+                return "$ip:$port"
+            }
+            val address = client.remoteSocketAddress as? InetSocketAddress
+            if (address != null) {
+                return address.hostString + ":" + address.port
+            }
+        }
+        synchronized(clients) {
+            for (socket in clients.keys) {
+                if (!socket.isClosed) {
+                    val address = socket.remoteSocketAddress as? InetSocketAddress
+                    if (address != null) {
+                        return address.hostString + ":" + address.port
+                    }
+                }
+            }
+        }
+        return ""
+    }
+
     private fun timeoutMillis(seconds: Int): Int {
         if (seconds <= 0) {
             return 0
@@ -347,6 +394,7 @@ class TcpNode(val name: String) {
     ) {
         val queue = Channel<ByteArray>(SEND_QUEUE_CAPACITY, BufferOverflow.DROP_OLDEST) {
             droppedSendCount.incrementAndGet()
+            recordError("tcp send dropped: queue full")
         }
         @Volatile var writerJob: Job? = null
         @Volatile var suppressDisconnectEvent = false
@@ -356,6 +404,7 @@ class TcpNode(val name: String) {
         fun enqueue(data: ByteArray) {
             if (queue.trySend(data).isFailure) {
                 droppedSendCount.incrementAndGet()
+                recordError("tcp send dropped: queue full")
             }
         }
 
@@ -386,6 +435,7 @@ class TcpNode(val name: String) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                recordError("tcp send failed: " + e.message.orEmpty())
                 if (!connection.socket.isClosed) {
                     Log.e(TAG, e.message.orEmpty())
                 }
@@ -412,6 +462,7 @@ class TcpNode(val name: String) {
                         }
                         if (expired > 0) {
                             droppedSendCount.addAndGet(expired.toLong())
+                            recordError("tcp send failed: no connection")
                             Log.e(TAG, "no connection")
                         }
                         if (!isRunning) {
@@ -471,6 +522,7 @@ class TcpNode(val name: String) {
         }
         serverSocket = server
         serverPort = port
+        lastError = ""
         lastActivityAt = System.currentTimeMillis()
         connectedPort = port
         connectedIP = getLocalIPAddress()
@@ -544,6 +596,7 @@ class TcpNode(val name: String) {
                     connectedIP = ip
                     connectedPort = port
                     clientSocket = socket
+                    lastError = ""
                     accepted
                 }
             }
@@ -575,6 +628,7 @@ class TcpNode(val name: String) {
                 startWriter(connection)
                 connection
             } catch (e: IOException) {
+                recordError("tcp accept failed: " + e.message.orEmpty())
                 Log.w(TAG, e.message.orEmpty())
                 null
             }
@@ -737,6 +791,7 @@ class TcpNode(val name: String) {
                 }
                 buf.write(b)
                 if (buf.size() > maxBytes) {
+                    recordError("tcp message too large dropped")
                     var d = input.read()
                     while (d != -1 && d != 10) {
                         d = input.read()

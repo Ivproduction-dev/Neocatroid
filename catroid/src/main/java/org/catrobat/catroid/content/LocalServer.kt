@@ -38,10 +38,18 @@ class LocalServer private constructor() {
         @JvmStatic
         fun normServerKey(name: String?): String {
             val key = name?.trim().orEmpty()
-            if (key == "0") {
+            if (key == "0" || key == "0.0") {
                 return ""
             }
             return key
+        }
+
+        @JvmStatic
+        fun peek(name: String?): TcpNode? {
+            val key = normServerKey(name)
+            synchronized(nodes) {
+                return nodes[key]
+            }
         }
 
         var clientLimit: Int
@@ -142,6 +150,9 @@ class LocalServer private constructor() {
 
         @JvmStatic
         fun getDroppedEventCountNamed(name: String?): Long = node(name).getDroppedEventCount()
+
+        @JvmStatic
+        fun getDroppedSendCountNamed(name: String?): Long = node(name).getDroppedSendCount()
 
         @JvmStatic
         fun clearRecentMessages() {

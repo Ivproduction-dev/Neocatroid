@@ -396,6 +396,40 @@ public class CategoryListFragment extends Fragment implements CategoryListRVAdap
             R.string.formula_sprite_distance_param, R.string.formula_sprite_distance_param, R.string.formula_sprite_distance_param
     );
 
+    private static final List<Integer> NETWORK_FUNCTIONS = asList(
+            R.string.formula_tcp_is_running,
+            R.string.formula_tcp_port,
+            R.string.formula_tcp_peer,
+            R.string.formula_tcp_last_error,
+            R.string.formula_tcp_dropped,
+            R.string.formula_tcp_received,
+            R.string.formula_udp_is_running,
+            R.string.formula_udp_port,
+            R.string.formula_udp_peer,
+            R.string.formula_udp_last_error,
+            R.string.formula_udp_dropped,
+            R.string.formula_udp_received,
+            R.string.formula_ws_is_connected,
+            R.string.formula_ws_last_error
+    );
+
+    private static final List<Integer> NETWORK_PARAMS = asList(
+            R.string.formula_network_name_param,
+            R.string.formula_network_name_param,
+            R.string.formula_network_name_param,
+            R.string.formula_network_name_param,
+            R.string.formula_network_name_param,
+            R.string.formula_network_name_param,
+            R.string.formula_network_name_param,
+            R.string.formula_network_name_param,
+            R.string.formula_network_name_param,
+            R.string.formula_network_name_param,
+            R.string.formula_network_name_param,
+            R.string.formula_network_name_param,
+            R.string.formula_no_param,
+            R.string.formula_no_param
+    );
+
     private static final List<Integer> ADMOB_FUNCTIONS = asList(
             R.string.formula_admob_is_initialized,
             R.string.formula_admob_is_test_mode,
@@ -897,6 +931,7 @@ public class CategoryListFragment extends Fragment implements CategoryListRVAdap
 			groups.add(new CategoryGroup("3D", THREED_FUNCTIONS, THREED_PARAMS));
 			groups.add(new CategoryGroup("PockeTensor", PT_FUNCTIONS, PT_PARAMS));
 			groups.add(new CategoryGroup("Device info", DEVICE_FUNCTIONS, DEVICE_PARAMS));
+			groups.add(new CategoryGroup("Network", NETWORK_FUNCTIONS, NETWORK_PARAMS));
 			groups.add(new CategoryGroup("AdMob", ADMOB_FUNCTIONS, ADMOB_PARAMS));
 			groups.add(new CategoryGroup(context.getString(R.string.formula_editor_functions_crypto), CRYPTO_FUNCTIONS, CRYPTO_PARAMS));
 			groups.add(new CategoryGroup("Sprite info", OBJECTS_FUNCTIONS, OBJECTS_PARAMS));

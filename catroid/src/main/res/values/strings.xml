@@ -233,6 +233,21 @@
     <string name="formula_neo3d_distance_param" formatted="false">(\'name1\', \'name2\')</string>
     <string name="formula_neo3d_speed" formatted="false">Neo3D_speed</string>
     <string name="formula_neo3d_exists" formatted="false">Neo3D_exists</string>
+    <string name="formula_tcp_is_running" formatted="false">TCP_is_running</string>
+    <string name="formula_tcp_port" formatted="false">TCP_port</string>
+    <string name="formula_tcp_peer" formatted="false">TCP_peer</string>
+    <string name="formula_tcp_last_error" formatted="false">TCP_last_error</string>
+    <string name="formula_tcp_dropped" formatted="false">TCP_dropped</string>
+    <string name="formula_tcp_received" formatted="false">TCP_received</string>
+    <string name="formula_udp_is_running" formatted="false">UDP_is_running</string>
+    <string name="formula_udp_port" formatted="false">UDP_port</string>
+    <string name="formula_udp_peer" formatted="false">UDP_peer</string>
+    <string name="formula_udp_last_error" formatted="false">UDP_last_error</string>
+    <string name="formula_udp_dropped" formatted="false">UDP_dropped</string>
+    <string name="formula_udp_received" formatted="false">UDP_received</string>
+    <string name="formula_ws_is_connected" formatted="false">WS_is_connected</string>
+    <string name="formula_ws_last_error" formatted="false">WS_last_error</string>
+    <string name="formula_network_name_param" formatted="false">(\'name\')</string>
     <string formatted="false" name="brick_when_neo3d_collides">When 3D object touches</string>
     <string name="formula_neo3d_body_count" formatted="false">Neo3D_bodyCount</string>
     <string formatted="false" name="brick_detach_from_camera">Detach object from camera</string>

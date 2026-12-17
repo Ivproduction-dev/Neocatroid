@@ -16,6 +16,7 @@ class StartUdpAction() : TemporalAction() {
         val portText = port?.interpretString(scope)
         val portInt = portText?.toIntOrNull()
         if (portInt == null || portInt !in 0..65535) {
+            UdpManager.node(name).recordError("udp start failed: invalid port " + portText.orEmpty())
             Log.w(TAG, "UDP endpoint '$name' was not started: invalid port '$portText'")
             return
         }

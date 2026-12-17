@@ -952,6 +952,81 @@ public class FormulaElement implements Serializable {
                 return Neo3DFormulaBridge.getSpeed(String.valueOf(arg0));
             case NEO3D_EXISTS:
                 return Neo3DFormulaBridge.getExists(String.valueOf(arg0));
+            case TCP_IS_RUNNING: {
+                org.catrobat.catroid.content.TcpNode node =
+                        org.catrobat.catroid.content.LocalServer.peek(String.valueOf(arg0));
+                return node != null && node.getRunning();
+            }
+            case TCP_PORT: {
+                org.catrobat.catroid.content.TcpNode node =
+                        org.catrobat.catroid.content.LocalServer.peek(String.valueOf(arg0));
+                if (node == null) {
+                    return 0.0;
+                }
+                return (double) tryParseIntFromObject(node.getPort());
+            }
+            case TCP_PEER: {
+                org.catrobat.catroid.content.TcpNode node =
+                        org.catrobat.catroid.content.LocalServer.peek(String.valueOf(arg0));
+                return node != null ? node.getPeer() : "";
+            }
+            case TCP_LAST_ERROR: {
+                org.catrobat.catroid.content.TcpNode node =
+                        org.catrobat.catroid.content.LocalServer.peek(String.valueOf(arg0));
+                return node != null ? node.getLastError() : "";
+            }
+            case TCP_DROPPED: {
+                org.catrobat.catroid.content.TcpNode node =
+                        org.catrobat.catroid.content.LocalServer.peek(String.valueOf(arg0));
+                return node != null
+                        ? (double) (node.getDroppedSendCount() + node.getDroppedEventCount()) : 0.0;
+            }
+            case TCP_RECEIVED: {
+                org.catrobat.catroid.content.TcpNode node =
+                        org.catrobat.catroid.content.LocalServer.peek(String.valueOf(arg0));
+                return node != null ? (double) node.getMessageCount() : 0.0;
+            }
+            case UDP_IS_RUNNING: {
+                org.catrobat.catroid.content.UdpEndpoint node =
+                        org.catrobat.catroid.content.UdpManager.peek(String.valueOf(arg0));
+                return node != null && node.isRunning();
+            }
+            case UDP_PORT: {
+                org.catrobat.catroid.content.UdpEndpoint node =
+                        org.catrobat.catroid.content.UdpManager.peek(String.valueOf(arg0));
+                if (node == null) {
+                    return 0.0;
+                }
+                return (double) tryParseIntFromObject(node.getPort());
+            }
+            case UDP_PEER: {
+                org.catrobat.catroid.content.UdpEndpoint node =
+                        org.catrobat.catroid.content.UdpManager.peek(String.valueOf(arg0));
+                if (node == null || node.getPeerIp().isEmpty() || node.getPeerPort() < 0) {
+                    return "";
+                }
+                return node.getPeerIp() + ":" + node.getPeerPort();
+            }
+            case UDP_LAST_ERROR: {
+                org.catrobat.catroid.content.UdpEndpoint node =
+                        org.catrobat.catroid.content.UdpManager.peek(String.valueOf(arg0));
+                return node != null ? node.getLastError() : "";
+            }
+            case UDP_DROPPED: {
+                org.catrobat.catroid.content.UdpEndpoint node =
+                        org.catrobat.catroid.content.UdpManager.peek(String.valueOf(arg0));
+                return node != null
+                        ? (double) (node.getDroppedSendCount() + node.getDroppedEventCount()) : 0.0;
+            }
+            case UDP_RECEIVED: {
+                org.catrobat.catroid.content.UdpEndpoint node =
+                        org.catrobat.catroid.content.UdpManager.peek(String.valueOf(arg0));
+                return node != null ? (double) node.getReceivedCount() : 0.0;
+            }
+            case WS_IS_CONNECTED:
+                return org.catrobat.catroid.content.WebSocketManager.isConnected();
+            case WS_LAST_ERROR:
+                return org.catrobat.catroid.content.WebSocketManager.getLastError();
             case PT_DUMP:
                 return MLBridge.nativeGetTensorAsString(String.valueOf(arg0));
             case PT_TOTALSIZE:
