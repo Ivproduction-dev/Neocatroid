@@ -1111,7 +1111,7 @@ class ProjectFilesFragment : Fragment() {
             }
             particleLayer.addView(particle, params)
             val dx = (Random.nextFloat() - 0.5f) * dp(140f)
-            val dy = dp(90f + Random.nextFloat() * 180f)
+            val dy = dp(90f + Random.nextFloat() * 180f).toFloat()
             particle.animate()
                 .translationX(dx)
                 .translationY(dy)
