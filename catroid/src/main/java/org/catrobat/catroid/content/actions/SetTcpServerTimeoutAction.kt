@@ -13,6 +13,6 @@ class SetTcpServerTimeoutAction() : TemporalAction() {
     override fun update(percent: Float) {
         val value = timeout?.interpretString(scope)?.toIntOrNull() ?: return
         val name = serverName?.interpretString(scope).orEmpty()
-        LocalServer.node(name).serverTimeoutSeconds = value.coerceAtLeast(1)
+        LocalServer.node(name).serverTimeoutSeconds = value
     }
 }

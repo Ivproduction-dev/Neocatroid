@@ -28,7 +28,20 @@ data class PingResult(val ok: Boolean, val ms: Long)
 class TcpNode(val name: String) {
 
     @Volatile var clientLimit: Int = 10
-    @Volatile var serverTimeoutSeconds: Int = 30
+    @Volatile var serverIdleTimeoutSeconds: Int = 0
+    @Volatile private var readTimeoutSecondsField: Int = 0
+    var readTimeoutSeconds: Int
+        get() = readTimeoutSecondsField
+        set(value) {
+            readTimeoutSecondsField = value
+            applyReadTimeoutToLiveSockets()
+        }
+    var serverTimeoutSeconds: Int
+        get() = serverIdleTimeoutSeconds
+        set(value) {
+            serverIdleTimeoutSeconds = value
+            readTimeoutSeconds = value
+        }
 
     @Volatile private var connectedPort: String? = null
     @Volatile private var connectedIP: String? = null
@@ -268,6 +281,28 @@ class TcpNode(val name: String) {
     fun getIP(): String = connectedIP ?: "NaN"
     fun getPort(): String = connectedPort ?: "NaN"
 
+    private fun timeoutMillis(seconds: Int): Int {
+        if (seconds <= 0) {
+            return 0
+        }
+        return (seconds.toLong() * 1000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    }
+
+    private fun applyReadTimeoutToLiveSockets() {
+        val timeoutMs = timeoutMillis(readTimeoutSecondsField)
+        val sockets: List<Socket>
+        synchronized(clients) {
+            sockets = clients.keys.toList()
+        }
+        for (socket in sockets) {
+            try {
+                socket.soTimeout = timeoutMs
+            } catch (e: Exception) {
+                Log.w(TAG, e.message.orEmpty())
+            }
+        }
+    }
+
     private data class PendingSend(val data: ByteArray, val deadlineMs: Long)
 
     private inner class ClientConnection(val socket: Socket, val out: OutputStream) {
@@ -399,12 +434,17 @@ class TcpNode(val name: String) {
         connectedPort = port
         connectedIP = getLocalIPAddress()
         while (isRunning && session == sessionCounter) {
-            val idleLimitMs = serverTimeoutSeconds.coerceAtLeast(1) * 1000L
-            val remaining = idleLimitMs - (System.currentTimeMillis() - lastActivityAt)
-            if (remaining <= 0) {
-                break
+            val idleSeconds = serverIdleTimeoutSeconds
+            if (idleSeconds > 0) {
+                val idleLimitMs = idleSeconds.toLong() * 1000L
+                val remaining = idleLimitMs - (System.currentTimeMillis() - lastActivityAt)
+                if (remaining <= 0) {
+                    break
+                }
+                server.soTimeout = remaining.coerceIn(1L, ACCEPT_POLL_MS).toInt()
+            } else {
+                server.soTimeout = ACCEPT_POLL_MS.toInt()
             }
-            server.soTimeout = remaining.coerceIn(200L, Int.MAX_VALUE.toLong()).toInt()
             try {
                 val socket = server.accept()
                 lastActivityAt = System.currentTimeMillis()
@@ -484,6 +524,11 @@ class TcpNode(val name: String) {
                 return null
             }
             return try {
+                try {
+                    socket.keepAlive = true
+                } catch (e: Exception) {
+                    Log.w(TAG, e.message.orEmpty())
+                }
                 val connection = ClientConnection(socket, socket.getOutputStream())
                 clients[socket] = connection
                 startWriter(connection)
@@ -527,9 +572,9 @@ class TcpNode(val name: String) {
     }
 
     private suspend fun setupConnection(socket: Socket, connection: ClientConnection) = withContext(Dispatchers.IO) {
-        socket.soTimeout = serverTimeoutSeconds.coerceAtLeast(1) * 1000
         var sawEof = false
         try {
+            socket.soTimeout = timeoutMillis(readTimeoutSecondsField)
             val input = BufferedInputStream(socket.getInputStream())
             while (isRunning && !socket.isClosed) {
                 val message = readFramedLine(input)
@@ -687,6 +732,7 @@ class TcpNode(val name: String) {
         const val SEND_QUEUE_CAPACITY = 256
         const val PENDING_SEND_CAPACITY = 256
         const val SEND_WAIT_MS = 2000L
+        const val ACCEPT_POLL_MS = 1000L
 
         fun pingHost(ip: String, port: Int, timeoutMs: Int = PING_TIMEOUT_MS): PingResult {
             val token = System.currentTimeMillis().toString() + "-" + (Math.random() * Int.MAX_VALUE).toInt().toString()
