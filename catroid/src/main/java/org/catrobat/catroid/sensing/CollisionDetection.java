@@ -470,10 +470,27 @@ public final class CollisionDetection {
 		return false;
 	}
 
+	private static final class BoundingBoxScratch {
+		private Rectangle[] firstBoxes = new Rectangle[0];
+		private Rectangle[] secondBoxes = new Rectangle[0];
+		private final Rectangle fingerBox = new Rectangle();
+	}
+
+	private static final ThreadLocal<BoundingBoxScratch> boundingBoxScratch =
+			new ThreadLocal<BoundingBoxScratch>() {
+				@Override
+				protected BoundingBoxScratch initialValue() {
+					return new BoundingBoxScratch();
+				}
+			};
+
 	private static boolean checkCollisionBetweenPolygonArrays(Polygon[] first, Polygon[] second) {
 
-		Rectangle[] firstBoxes = createBoundingBoxesOfCollisionPolygons(first);
-		Rectangle[] secondBoxes = createBoundingBoxesOfCollisionPolygons(second);
+		BoundingBoxScratch scratch = boundingBoxScratch.get();
+		scratch.firstBoxes = fillBoundingBoxesOfCollisionPolygons(first, scratch.firstBoxes);
+		scratch.secondBoxes = fillBoundingBoxesOfCollisionPolygons(second, scratch.secondBoxes);
+		Rectangle[] firstBoxes = scratch.firstBoxes;
+		Rectangle[] secondBoxes = scratch.secondBoxes;
 
 
 		for (int firstIndex = 0; firstIndex < first.length; firstIndex++) {
@@ -532,19 +549,48 @@ public final class CollisionDetection {
 	}
 
 
-	private static Rectangle[] createBoundingBoxesOfCollisionPolygons(Polygon[] polygons) {
-		Rectangle[] boundingBoxes = new Rectangle[polygons.length];
+	private static Rectangle[] fillBoundingBoxesOfCollisionPolygons(Polygon[] polygons,
+			Rectangle[] boundingBoxes) {
+		if (boundingBoxes.length < polygons.length) {
+			boundingBoxes = Arrays.copyOf(boundingBoxes,
+					Math.max(polygons.length, boundingBoxes.length * 2));
+		}
 		for (int i = 0; i < polygons.length; i++) {
-
-			if (polygons[i] != null) {
-				boundingBoxes[i] = polygons[i].getBoundingRectangle();
-			} else {
-
-
+			if (boundingBoxes[i] == null) {
 				boundingBoxes[i] = new Rectangle();
+			}
+			if (polygons[i] != null) {
+				computeBoundingRectangle(polygons[i], boundingBoxes[i]);
+			} else {
+				boundingBoxes[i].set(0f, 0f, 0f, 0f);
 			}
 		}
 		return boundingBoxes;
+	}
+
+	private static void computeBoundingRectangle(Polygon polygon, Rectangle out) {
+		float[] vertices = polygon.getTransformedVertices();
+		float minX = vertices[0];
+		float minY = vertices[1];
+		float maxX = vertices[0];
+		float maxY = vertices[1];
+		for (int i = 2; i < vertices.length; i += 2) {
+			float x = vertices[i];
+			float y = vertices[i + 1];
+			if (x < minX) {
+				minX = x;
+			}
+			if (x > maxX) {
+				maxX = x;
+			}
+			if (y < minY) {
+				minY = y;
+			}
+			if (y > maxY) {
+				maxY = y;
+			}
+		}
+		out.set(minX, minY, maxX - minX, maxY - minY);
 	}
 
 	public static boolean intersectPolygons(Polygon first, Polygon second) {
@@ -595,7 +641,8 @@ public final class CollisionDetection {
 
 
 			boolean potentiallyContained = false;
-			for(Rectangle outerBox : outerBoxes) {
+			for (int outerIndex = 0; outerIndex < outer.length; outerIndex++) {
+				Rectangle outerBox = outerBoxes[outerIndex];
 				if (outerBox != null && outerBox.contains(testX, testY)) {
 					potentiallyContained = true;
 					break;
@@ -732,7 +779,8 @@ public final class CollisionDetection {
 				if (polygon == null) continue;
 
 
-				Rectangle boundingRectangle = polygon.getBoundingRectangle();
+				Rectangle boundingRectangle = boundingBoxScratch.get().fingerBox;
+				computeBoundingRectangle(polygon, boundingRectangle);
 
 
 				fingerCollisionCircle.set(center.x, center.y, touchRadius);

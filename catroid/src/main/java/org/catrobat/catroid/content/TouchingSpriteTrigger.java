@@ -220,12 +220,14 @@ public class TouchingSpriteTrigger {
 			columns = Math.max(1, (int) Math.ceil((right - left) / step));
 			rows = Math.max(1, (int) Math.ceil((top - bottom) / step));
 		}
+		selfMaskTransform.set(self, selfMask);
+		otherMaskTransform.set(other, otherMask);
 		for (int row = 0; row < rows; row++) {
 			float y = bottom + (row + 0.5f) * step;
 			for (int column = 0; column < columns; column++) {
 				float x = left + (column + 0.5f) * step;
-				if (isOpaqueAtUiPoint(self, selfMask, x, y)
-						&& isOpaqueAtUiPoint(other, otherMask, x, y)) {
+				if (selfMaskTransform.isOpaqueAt(x, y)
+						&& otherMaskTransform.isOpaqueAt(x, y)) {
 					return true;
 				}
 			}
@@ -296,26 +298,50 @@ public class TouchingSpriteTrigger {
 				&& Float.isFinite(out[2]) && Float.isFinite(out[3]);
 	}
 
-	private static boolean isOpaqueAtUiPoint(Look look, LookData.AlphaMask mask, float x, float y) {
-		float width = look.getWidthInUserInterfaceDimensionUnit();
-		float height = look.getHeightInUserInterfaceDimensionUnit();
-		if (width == 0f || height == 0f) {
-			return false;
+	private static final class UiMaskTransform {
+		private LookData.AlphaMask mask;
+		private final float[] center = new float[2];
+		private float centerX;
+		private float centerY;
+		private float width;
+		private float height;
+		private double cos;
+		private double sin;
+		private float imageWidth;
+		private float imageHeight;
+		private boolean flipped;
+
+		private void set(Look look, LookData.AlphaMask alphaMask) {
+			mask = alphaMask;
+			width = look.getWidthInUserInterfaceDimensionUnit();
+			height = look.getHeightInUserInterfaceDimensionUnit();
+			look.getCenterInUserInterfaceDimensionUnit(center);
+			centerX = center[0];
+			centerY = center[1];
+			double rad = Math.toRadians(look.getRotation());
+			cos = Math.cos(rad);
+			sin = Math.sin(rad);
+			imageWidth = alphaMask.getImageWidth();
+			imageHeight = alphaMask.getImageHeight();
+			flipped = look.isCollisionFlippedX();
 		}
-		float deltaX = x - look.getXInUserInterfaceDimensionUnit();
-		float deltaY = y - look.getYInUserInterfaceDimensionUnit();
-		double rad = Math.toRadians(look.getRotation());
-		double cos = Math.cos(rad);
-		double sin = Math.sin(rad);
-		float localX = (float) (deltaX * cos + deltaY * sin);
-		float localY = (float) (-deltaX * sin + deltaY * cos);
-		float pixelX = (localX / width + 0.5f) * mask.getImageWidth();
-		if (look.isCollisionFlippedX()) {
-			pixelX = mask.getImageWidth() - pixelX;
+
+		private boolean isOpaqueAt(float x, float y) {
+			float deltaX = x - centerX;
+			float deltaY = y - centerY;
+			float localX = (float) (deltaX * cos + deltaY * sin);
+			float localY = (float) (-deltaX * sin + deltaY * cos);
+			float pixelX = (localX / width + 0.5f) * imageWidth;
+			if (flipped) {
+				pixelX = imageWidth - pixelX;
+			}
+			float pixelY = (0.5f - localY / height) * imageHeight;
+			return mask.isOpaqueAtImagePoint(pixelX, pixelY);
 		}
-		float pixelY = (0.5f - localY / height) * mask.getImageHeight();
-		return mask.isOpaqueAtImagePoint(pixelX, pixelY);
 	}
+
+	private static final UiMaskTransform selfMaskTransform = new UiMaskTransform();
+	private static final UiMaskTransform otherMaskTransform = new UiMaskTransform();
 
 	private static boolean ensureGrid(List<Sprite> sprites) {
 		long version = Look.getCollisionDirtyVersion();

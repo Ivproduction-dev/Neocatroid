@@ -68,6 +68,7 @@ import java.util.List;
 import com.danvexteam.lunoscript_annotations.LunoClass;
 
 import org.catrobat.catroid.ProjectManager;
+import org.catrobat.catroid.common.HitboxData;
 import org.catrobat.catroid.common.LookData;
 import org.catrobat.catroid.common.ThreadScheduler;
 import org.catrobat.catroid.common.TilemapLookData;
@@ -417,8 +418,9 @@ public class Look extends Image {
 
 	public void copyTo(final Look destination) {
 		destination.setLookVisible(this.isLookVisible());
-		destination.setPositionInUserInterfaceDimensionUnit(this.getXInUserInterfaceDimensionUnit(),
-				this.getYInUserInterfaceDimensionUnit());
+		float[] center = centerScratch.get();
+		getCenterInUserInterfaceDimensionUnit(center);
+		destination.setPositionInUserInterfaceDimensionUnit(center[0], center[1]);
 		destination.setSizeInUserInterfaceDimensionUnit(this.getSizeInUserInterfaceDimensionUnit());
 		destination.setTransparencyInUserInterfaceDimensionUnit(this.getTransparencyInUserInterfaceDimensionUnit());
 		destination.setColorInUserInterfaceDimensionUnit(this.getColorInUserInterfaceDimensionUnit());
@@ -912,15 +914,15 @@ public class Look extends Image {
 
 		if (sprite != null && sprite.penConfiguration != null && sprite.penConfiguration.isPenDown()
 				&& !simultaneousMovementXY) {
-			float x = getXInUserInterfaceDimensionUnit();
-			float y = getYInUserInterfaceDimensionUnit();
-			sprite.penConfiguration.addPosition(new PointF(x, y));
+			float[] center = centerScratch.get();
+			getCenterInUserInterfaceDimensionUnit(center);
+			sprite.penConfiguration.addPosition(new PointF(center[0], center[1]));
 		}
 		if (sprite != null && sprite.plot != null && sprite.plot.isPlotting()
 				&& !simultaneousMovementXY) {
-			float x = getXInUserInterfaceDimensionUnit();
-			float y = getYInUserInterfaceDimensionUnit();
-			sprite.plot.addPoint(new PointF(x, y));
+			float[] center = centerScratch.get();
+			getCenterInUserInterfaceDimensionUnit(center);
+			sprite.plot.addPoint(new PointF(center[0], center[1]));
 		}
 	}
 
@@ -1050,6 +1052,12 @@ public class Look extends Image {
 	}
 
 	private final transient Vector3 tempVec3 = new Vector3();
+	private static final ThreadLocal<float[]> centerScratch = new ThreadLocal<float[]>() {
+		@Override
+		protected float[] initialValue() {
+			return new float[2];
+		}
+	};
 
 	public float getXInUserInterfaceDimensionUnit() {
 		if (isPinnedToCamera()) {
@@ -1071,6 +1079,20 @@ public class Look extends Image {
 			return tempVec3.y;
 		}
 		return getY() + getHeight() / 2f;
+	}
+
+	public void getCenterInUserInterfaceDimensionUnit(float[] out) {
+		if (isPinnedToCamera()) {
+			tempVec3.set(getX() + getWidth() / 2f, getY() + getHeight() / 2f, 0);
+			if (gameCamera != null) {
+				gameCamera.unproject(tempVec3);
+			}
+			out[0] = tempVec3.x;
+			out[1] = tempVec3.y;
+		} else {
+			out[0] = getX() + getWidth() / 2f;
+			out[1] = getY() + getHeight() / 2f;
+		}
 	}
 
 	public void setXInUserInterfaceDimensionUnit(float worldX) {
@@ -1114,8 +1136,10 @@ public class Look extends Image {
 	public float getDistanceToTouchPositionInUserInterfaceDimensions() {
 		int touchIndex = TouchUtil.getLastTouchIndex();
 
-		float dx = TouchUtil.getX(touchIndex) - getXInUserInterfaceDimensionUnit();
-		float dy = TouchUtil.getY(touchIndex) - getYInUserInterfaceDimensionUnit();
+		float[] center = centerScratch.get();
+		getCenterInUserInterfaceDimensionUnit(center);
+		float dx = TouchUtil.getX(touchIndex) - center[0];
+		float dy = TouchUtil.getY(touchIndex) - center[1];
 
 		return (float) Math.hypot(dx, dy);
 	}
@@ -1273,8 +1297,10 @@ public class Look extends Image {
     public Rectangle getHitbox() {
         float w = getWidthInUserInterfaceDimensionUnit();
         float h = getHeightInUserInterfaceDimensionUnit();
-        float x = getXInUserInterfaceDimensionUnit() - w / 2;
-        float y = getYInUserInterfaceDimensionUnit() - h / 2;
+        float[] center = centerScratch.get();
+        getCenterInUserInterfaceDimensionUnit(center);
+        float x = center[0] - w / 2;
+        float y = center[1] - h / 2;
         float rotation = getRotation();
         if (cachedHitbox != null && cachedHitboxX == x && cachedHitboxY == y
                 && cachedHitboxWidth == w && cachedHitboxHeight == h
@@ -1688,6 +1714,18 @@ public class Look extends Image {
 		}
 	}
 	private Polygon[] cachedCollisionPolygons = null;
+    private static final class CachedOriginalPolygons {
+        private final int[] key;
+        private final Polygon[] polygons;
+
+        private CachedOriginalPolygons(int[] key, Polygon[] polygons) {
+            this.key = key;
+            this.polygons = polygons;
+        }
+    }
+
+    private transient CachedOriginalPolygons cachedHitboxPolygons;
+    private transient CachedOriginalPolygons cachedTilemapPolygons;
 
     public Polygon[] getCurrentCollisionPolygon() {
         if (cachedCollisionPolygons != null && !collisionDirty.get()) {
@@ -1698,17 +1736,12 @@ public class Look extends Image {
         if (getLookData2() == null) {
             originalPolygons = new Polygon[0];
         } else if (getLookData2() instanceof TilemapLookData) {
-            float w = getWidth();
-            float h = getHeight();
-            originalPolygons = new Polygon[] {
-                    new Polygon(new float[] {0f, 0f, w, 0f, w, h, 0f, h})
-            };
+            originalPolygons = getTilemapPolygonsCached(getWidth(), getHeight());
         } else {
             LookData ld = getLookData2();
             Polygon[] fromBoxes = null;
             if (ld.isFullHitboxMode() && ld.hasCustomHitboxes()) {
-                fromBoxes = CollisionInformation.buildPolygonsFromHitboxes(
-                        ld.getHitboxes(), getWidth(), getHeight());
+                fromBoxes = getHitboxPolygonsCached(ld.getHitboxes(), getWidth(), getHeight());
             }
             if (fromBoxes != null) {
                 originalPolygons = fromBoxes;
@@ -1739,6 +1772,83 @@ public class Look extends Image {
 
         collisionDirty.set(false);
         return cachedCollisionPolygons;
+    }
+
+    private Polygon[] getTilemapPolygonsCached(float w, float h) {
+        CachedOriginalPolygons cached = cachedTilemapPolygons;
+        if (cached != null
+                && cached.key[0] == Float.floatToRawIntBits(w)
+                && cached.key[1] == Float.floatToRawIntBits(h)) {
+            return cached.polygons;
+        }
+        Polygon[] built = new Polygon[] {
+                new Polygon(new float[] {0f, 0f, w, 0f, w, h, 0f, h})
+        };
+        cachedTilemapPolygons = new CachedOriginalPolygons(
+                new int[] {Float.floatToRawIntBits(w), Float.floatToRawIntBits(h)}, built);
+        return built;
+    }
+
+    private Polygon[] getHitboxPolygonsCached(List<HitboxData> boxes, float imgW, float imgH) {
+        CachedOriginalPolygons cached = cachedHitboxPolygons;
+        if (cached != null && hitboxPolygonsKeyMatches(cached.key, boxes, imgW, imgH)) {
+            return cached.polygons;
+        }
+        Polygon[] built = CollisionInformation.buildPolygonsFromHitboxes(boxes, imgW, imgH);
+        cachedHitboxPolygons = new CachedOriginalPolygons(
+                buildHitboxPolygonsKey(boxes, imgW, imgH), built);
+        return built;
+    }
+
+    private boolean hitboxPolygonsKeyMatches(int[] key, List<HitboxData> boxes,
+            float imgW, float imgH) {
+        int count = boxes == null ? 0 : boxes.size();
+        if (key == null || key.length != 2 + count * 6
+                || key[0] != Float.floatToRawIntBits(imgW)
+                || key[1] != Float.floatToRawIntBits(imgH)) {
+            return false;
+        }
+        int index = 2;
+        if (boxes != null) {
+            for (HitboxData hb : boxes) {
+                if (hb == null) {
+                    if (key[index] != 0) {
+                        return false;
+                    }
+                } else if (key[index] != 1
+                        || key[index + 1] != Float.floatToRawIntBits(hb.x)
+                        || key[index + 2] != Float.floatToRawIntBits(hb.y)
+                        || key[index + 3] != Float.floatToRawIntBits(hb.width)
+                        || key[index + 4] != Float.floatToRawIntBits(hb.height)
+                        || key[index + 5] != Float.floatToRawIntBits(hb.rotation)) {
+                    return false;
+                }
+                index += 6;
+            }
+        }
+        return true;
+    }
+
+    private int[] buildHitboxPolygonsKey(List<HitboxData> boxes, float imgW, float imgH) {
+        int count = boxes == null ? 0 : boxes.size();
+        int[] key = new int[2 + count * 6];
+        key[0] = Float.floatToRawIntBits(imgW);
+        key[1] = Float.floatToRawIntBits(imgH);
+        int index = 2;
+        if (boxes != null) {
+            for (HitboxData hb : boxes) {
+                if (hb != null) {
+                    key[index] = 1;
+                    key[index + 1] = Float.floatToRawIntBits(hb.x);
+                    key[index + 2] = Float.floatToRawIntBits(hb.y);
+                    key[index + 3] = Float.floatToRawIntBits(hb.width);
+                    key[index + 4] = Float.floatToRawIntBits(hb.height);
+                    key[index + 5] = Float.floatToRawIntBits(hb.rotation);
+                }
+                index += 6;
+            }
+        }
+        return key;
     }
 
 	void notifyAllWaiters() {

@@ -153,9 +153,12 @@ object FormulaElementOperations {
     fun calculateTouchingSprite(look: Look): String {
         val stageListener = StageActivity.activeStageActivity.get()?.stageListener ?: return ""
         val currentSprite = look.sprite ?: return ""
+        var lookHitbox: Rectangle? = null
         for (sprite in stageListener.spritesFromStage) {
             if (sprite == currentSprite || !sprite.look.isLookVisible) continue
-            if (CollisionDetection.checkCollisionBetweenLooks(look, sprite.look)) {
+            val hitbox = lookHitbox ?: look.opaqueHitbox.also { lookHitbox = it }
+            if (hitbox.overlaps(sprite.look.opaqueHitbox)
+                && CollisionDetection.checkCollisionBetweenLooks(look, sprite.look)) {
                 return sprite.name
             }
         }
@@ -302,8 +305,15 @@ object FormulaElementOperations {
 
     @JvmStatic
     fun interpretLookCollision(look: Look, looks: List<Look>): Double {
+        var lookHitbox: Rectangle? = null
         val collides = looks.any {
-            look != it && CollisionDetection.checkCollisionBetweenLooks(look, it)
+            if (look == it) {
+                false
+            } else {
+                val hitbox = lookHitbox ?: look.opaqueHitbox.also { box -> lookHitbox = box }
+                hitbox.overlaps(it.opaqueHitbox)
+                    && CollisionDetection.checkCollisionBetweenLooks(look, it)
+            }
         }
         return Conversions.booleanToDouble(collides)
     }
