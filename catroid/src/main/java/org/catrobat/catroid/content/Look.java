@@ -648,7 +648,9 @@ public class Look extends Image {
 			batch.setShader(shader);
 		}
 		if (isLookVisible() && currentDrawable != null) {
-			super.draw(batch, this.alpha);
+			if (useShader || !drawCropped(batch, renderRegion)) {
+				super.draw(batch, this.alpha);
+			}
 		}
 		if (useShader) {
 			batch.setShader(null);
@@ -673,6 +675,69 @@ public class Look extends Image {
 			}
 		}
 
+	}
+
+	private boolean drawCropped(Batch batch, TextureRegion region) {
+		if (region == null || lookData == null || lookData instanceof TilemapLookData
+				|| gifPlaying || spritesheetPlaying || hasCornerOffsets
+				|| useCustomShader || batch.getShader() != null
+				|| batch.getBlendSrcFunc() != GL20.GL_SRC_ALPHA
+				|| batch.getBlendDstFunc() != GL20.GL_ONE_MINUS_SRC_ALPHA
+				|| maskBufferName != null || maskMode != 0
+				|| region.getTexture() == null
+				|| region != lookData.getTextureRegion()) {
+			return false;
+		}
+		validate();
+		float imageWidth = getImageWidth();
+		float imageHeight = getImageHeight();
+		if (!(getWidth() > 0f) || !(getHeight() > 0f)
+				|| !(imageWidth > 0f) || !(imageHeight > 0f)
+				|| getScaleX() == 0f || getScaleY() == 0f
+				|| !Float.isFinite(getX()) || !Float.isFinite(getY())
+				|| !Float.isFinite(imageWidth) || !Float.isFinite(imageHeight)
+				|| !Float.isFinite(getScaleX()) || !Float.isFinite(getScaleY())
+				|| !Float.isFinite(getRotation())) {
+			return false;
+		}
+		LookData.AlphaMask mask = lookData.getAlphaMask();
+		if (mask == null || region.getRegionWidth() != mask.getImageWidth()
+				|| region.getRegionHeight() != mask.getImageHeight()) {
+			return false;
+		}
+		if (mask.isEmpty()) {
+			return true;
+		}
+		int srcMinX = Math.max(0, mask.getMinX() - 1);
+		int srcMinY = Math.max(0, mask.getMinY() - 1);
+		int srcMaxX = Math.min(mask.getImageWidth(), mask.getMaxX() + 1);
+		int srcMaxY = Math.min(mask.getImageHeight(), mask.getMaxY() + 1);
+		int srcWidth = srcMaxX - srcMinX;
+		int srcHeight = srcMaxY - srcMinY;
+		if (srcWidth <= 0 || srcHeight <= 0
+				|| (long) srcWidth * srcHeight * 10L
+					> (long) mask.getImageWidth() * mask.getImageHeight() * 9L) {
+			return false;
+		}
+		boolean flipX = region.isFlipX();
+		boolean flipY = region.isFlipY();
+		float offsetX = (flipX ? mask.getImageWidth() - srcMaxX : srcMinX)
+				* imageWidth / mask.getImageWidth();
+		float offsetY = (flipY ? srcMinY : mask.getImageHeight() - srcMaxY)
+				* imageHeight / mask.getImageHeight();
+		float width = srcWidth * imageWidth / mask.getImageWidth();
+		float height = srcHeight * imageHeight / mask.getImageHeight();
+		batch.setColor(getColor().r, getColor().g, getColor().b, getColor().a * alpha);
+		batch.draw(region.getTexture(),
+				getX() + getImageX() + offsetX,
+				getY() + getImageY() + offsetY,
+				getOriginX() - getImageX() - offsetX,
+				getOriginY() - getImageY() - offsetY,
+				width, height, getScaleX(), getScaleY(), getRotation(),
+				region.getRegionX() + srcMinX,
+				region.getRegionY() + srcMinY,
+				srcWidth, srcHeight, flipX, flipY);
+		return true;
 	}
 
 	private boolean isDuplicateDraw(Batch batch, TextureRegion region) {
