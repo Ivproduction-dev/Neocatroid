@@ -26,23 +26,25 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.view.View
-import android.widget.Button
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.widget.Toolbar
-import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.floatingactionbutton.FloatingActionButton
 import org.catrobat.catroid.R
+import org.catrobat.catroid.ui.dialogs.ProjectFilesActionOverlay
+import org.catrobat.catroid.ui.dialogs.ThemeActionsDialog
 import org.catrobat.catroid.ui.theme.NeoThemeException
 import org.catrobat.catroid.ui.theme.ThemeManager
 import org.catrobat.catroid.ui.theme.ThemeManager.ThemeEntry
+import org.catrobat.catroid.ui.theme.ThemePalette
 import org.catrobat.catroid.ui.theme.ThemesAdapter
 
 class ThemesActivity : BaseActivity() {
 
     private lateinit var adapter: ThemesAdapter
-    private lateinit var overlay: View
+    private var applyOverlay: ProjectFilesActionOverlay? = null
     private val handler = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -54,8 +56,6 @@ class ThemesActivity : BaseActivity() {
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         supportActionBar?.setTitle(R.string.settings_themes_title)
 
-        overlay = findViewById(R.id.theme_apply_overlay)
-
         adapter = ThemesAdapter(
             entries = ThemeManager.listThemes(this),
             selectedId = ThemeManager.selectedId(this),
@@ -64,11 +64,16 @@ class ThemesActivity : BaseActivity() {
         )
 
         val recycler = findViewById<RecyclerView>(R.id.theme_recycler)
-        recycler.layoutManager = GridLayoutManager(this, 2)
+        recycler.layoutManager = LinearLayoutManager(this)
         recycler.adapter = adapter
 
-        findViewById<Button>(R.id.theme_import_button).setOnClickListener { launchImportPicker() }
-        findViewById<Button>(R.id.theme_export_button).setOnClickListener { launchExportPicker() }
+        findViewById<FloatingActionButton>(R.id.theme_add).setOnClickListener {
+            ThemeActionsDialog(
+                this,
+                onImport = { launchImportPicker() },
+                onDownloadTemplate = { launchExportPicker() }
+            ).show()
+        }
     }
 
     private fun refresh() {
@@ -79,9 +84,20 @@ class ThemesActivity : BaseActivity() {
         if (entry.id == ThemeManager.selectedId(this)) {
             return
         }
-        overlay.visibility = View.VISIBLE
+        val palette = if (entry.isDefault) ThemePalette.DEFAULT else entry.palette
+        val overlay = ProjectFilesActionOverlay(
+            this,
+            R.string.theme_applying_progress,
+            palette.background
+        )
+        applyOverlay = overlay
+        overlay.show()
         ThemeManager.applyTheme(this, entry)
-        handler.postDelayed({ recreate() }, THEME_APPLY_DELAY_MS)
+        handler.postDelayed({
+            applyOverlay?.dismissNow()
+            applyOverlay = null
+            recreate()
+        }, THEME_APPLY_DELAY_MS)
     }
 
     private fun onCubeLongClicked(entry: ThemeEntry) {
@@ -157,12 +173,14 @@ class ThemesActivity : BaseActivity() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        applyOverlay?.dismissNow()
+        applyOverlay = null
         super.onDestroy()
     }
 
     companion object {
         private const val REQUEST_IMPORT_THEME = 4711
         private const val REQUEST_EXPORT_TEMPLATE = 4712
-        private const val THEME_APPLY_DELAY_MS = 450L
+        private const val THEME_APPLY_DELAY_MS = 1200L
     }
 }

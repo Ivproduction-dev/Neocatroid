@@ -3,7 +3,10 @@ package org.catrobat.catroid.ui.dialogs
 import android.app.Dialog
 import android.content.Context
 import android.graphics.Color
+import android.animation.ArgbEvaluator
+import android.animation.ValueAnimator
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.view.View
@@ -12,12 +15,14 @@ import android.view.Window
 import android.view.WindowManager
 import android.view.animation.AccelerateInterpolator
 import android.view.animation.DecelerateInterpolator
+import androidx.core.graphics.ColorUtils
 import org.catrobat.catroid.R
 import org.catrobat.catroid.databinding.DialogProjectFilesActionBinding
 
 class ProjectFilesActionOverlay(
     context: Context,
-    actionRes: Int
+    actionRes: Int,
+    private val targetBackgroundColor: Int? = null
 ) : Dialog(context, R.style.NeoCatroid_Dialog_ProjectFilesActions) {
 
     private val binding = DialogProjectFilesActionBinding.inflate(layoutInflater)
@@ -29,6 +34,7 @@ class ProjectFilesActionOverlay(
     )
     private var phraseIndex = 0
     private var closing = false
+    private var colorAnimator: ValueAnimator? = null
 
     private val rotatePhrase = object : Runnable {
         override fun run() {
@@ -82,6 +88,36 @@ class ProjectFilesActionOverlay(
             .setDuration(220L)
             .setInterpolator(DecelerateInterpolator())
             .start()
+        if (targetBackgroundColor != null) {
+            val lightBackground = ColorUtils.blendARGB(targetBackgroundColor, Color.WHITE, 0.12f)
+            val overlayColor = ColorUtils.setAlphaComponent(lightBackground, 245)
+            val lightContent = ColorUtils.calculateLuminance(overlayColor) > 0.5
+            val contentColor = if (lightContent) Color.BLACK else Color.WHITE
+            val circleColor = if (lightContent) 0xFFD8D8DD.toInt() else 0xFF48484A.toInt()
+            binding.actionOverlayCircle.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(circleColor)
+            }
+            colorAnimator = ValueAnimator.ofObject(
+                ArgbEvaluator(),
+                Color.argb(102, 0, 0, 0),
+                overlayColor
+            ).apply {
+                duration = 650L
+                interpolator = DecelerateInterpolator()
+                addUpdateListener { animator ->
+                    binding.actionOverlayDim.setBackgroundColor(animator.animatedValue as Int)
+                    val animatedContent = ArgbEvaluator().evaluate(
+                        animator.animatedFraction,
+                        Color.WHITE,
+                        contentColor
+                    ) as Int
+                    binding.actionOverlayPhrase.setTextColor(animatedContent)
+                    binding.actionOverlayIndicator.setIndicatorColor(animatedContent)
+                }
+                start()
+            }
+        }
         handler.postDelayed({
             if (!isShowing || closing) return@postDelayed
             showPhrase(phrases[0])
@@ -96,6 +132,7 @@ class ProjectFilesActionOverlay(
     override fun dismiss() {
         if (closing) return
         closing = true
+        colorAnimator?.cancel()
         handler.removeCallbacksAndMessages(null)
         binding.root.animate()
             .alpha(0f)
@@ -109,6 +146,7 @@ class ProjectFilesActionOverlay(
 
     fun dismissNow() {
         closing = true
+        colorAnimator?.cancel()
         handler.removeCallbacksAndMessages(null)
         finishDismiss()
     }

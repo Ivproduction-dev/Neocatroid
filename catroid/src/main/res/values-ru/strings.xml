@@ -6265,6 +6265,7 @@ Catrobat — это визуальный язык программировани
     <string name="theme_import_button">Импортировать тему</string>
     <string name="theme_applied">Применено</string>
     <string name="theme_applying">Применение темы…</string>
+    <string name="theme_applying_progress">Настраиваем темы...</string>
     <string name="theme_by_author">Автор: %1$s</string>
     <string name="theme_import_success">Тема импортирована</string>
     <string name="theme_import_error">Не удалось импортировать тему: %1$s</string>

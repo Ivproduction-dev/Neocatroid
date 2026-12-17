@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/actions_dialog_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <View
+        android:id="@+id/actions_dialog_scrim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/project_files_actions_scrim"
+        android:clickable="true"
+        android:focusable="true"
+        android:importantForAccessibility="no" />
+
+    <LinearLayout
+        android:id="@+id/actions_dialog_card"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:layout_marginHorizontal="@dimen/project_files_actions_card_margin_horizontal"
+        android:background="@drawable/bg_project_files_actions_card"
+        android:clickable="true"
+        android:elevation="8dp"
+        android:focusable="true"
+        android:orientation="horizontal"
+        android:paddingStart="@dimen/project_files_actions_card_padding_horizontal"
+        android:paddingTop="@dimen/project_files_actions_card_padding_vertical"
+        android:paddingEnd="@dimen/project_files_actions_card_padding_horizontal"
+        android:paddingBottom="@dimen/project_files_actions_card_padding_vertical">
+
+        <org.catrobat.catroid.ui.widgets.ActionTileView
+            android:id="@+id/theme_action_import"
+            style="@style/ProjectFilesActionTile">
+
+            <ImageView
+                android:id="@+id/theme_action_import_icon"
+                style="@style/ProjectFilesActionTileIcon"
+                android:src="@drawable/ic_import_project"
+                app:tint="@color/solid_white" />
+
+            <TextView
+                android:id="@+id/theme_action_import_label"
+                style="@style/ProjectFilesActionTileLabel"
+                android:text="@string/theme_import_button" />
+        </org.catrobat.catroid.ui.widgets.ActionTileView>
+
+        <org.catrobat.catroid.ui.widgets.ActionTileView
+            android:id="@+id/theme_action_template"
+            style="@style/ProjectFilesActionTile">
+
+            <ImageView
+                android:id="@+id/theme_action_template_icon"
+                style="@style/ProjectFilesActionTileIcon"
+                android:src="@drawable/baseline_save_alt_24"
+                app:tint="@color/solid_white" />
+
+            <TextView
+                android:id="@+id/theme_action_template_label"
+                style="@style/ProjectFilesActionTileLabel"
+                android:text="@string/theme_export_template" />
+        </org.catrobat.catroid.ui.widgets.ActionTileView>
+
+    </LinearLayout>
+
+</FrameLayout>
