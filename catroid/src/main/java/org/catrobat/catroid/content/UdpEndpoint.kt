@@ -1,6 +1,7 @@
 package org.catrobat.catroid.content
 
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -26,8 +27,11 @@ class UdpEndpoint(val name: String) {
 
     @Volatile var timeoutMs: Int = DEFAULT_PING_TIMEOUT_MS
 
-    private val transport: UdpTransport =
-        if (UdpNative.available) UdpNativeTransport() else UdpJvmTransport()
+    private val transportLock = Any()
+    @Volatile private var peerIp: String? = null
+    @Volatile private var peerPort: Int? = null
+    @Volatile private var listeningPort: Int? = null
+    @Volatile private var transport: UdpTransport = createTransport()
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var pollJob: Job? = null
     private var sendJob: Job? = null
@@ -53,9 +57,56 @@ class UdpEndpoint(val name: String) {
     private var lastRefillNanos = System.nanoTime()
     private val dnsCache = mutableMapOf<String, DnsEntry>()
 
+    private fun createTransport(): UdpTransport {
+        if (UdpNative.available) {
+            val native = UdpNativeTransport()
+            if (native.isUsable()) {
+                return native
+            }
+            native.destroy()
+            Log.w(TAG, "UDP endpoint '$name': native unavailable, using jvm")
+        }
+        return UdpJvmTransport { message -> recordError(message) }
+    }
+
+    private fun activeTransport(rebindAfterSwap: Boolean = true): UdpTransport {
+        synchronized(transportLock) {
+            val current = transport
+            if (destroyed || current !is UdpNativeTransport || current.isUsable()) {
+                return current
+            }
+            val boundPort = listeningPort
+            current.destroy()
+            val jvm = UdpJvmTransport { message -> recordError(message) }
+            val ip = peerIp
+            val port = peerPort
+            if (!ip.isNullOrEmpty() && port != null && port in 1..65535) {
+                jvm.connect(ip, port)
+            }
+            transport = jvm
+            Log.w(TAG, "UDP endpoint '$name': native failed, using jvm")
+            if (rebindAfterSwap && boundPort != null && pollingWanted && !destroyed) {
+                if (!jvm.start(boundPort)) {
+                    listeningPort = null
+                    recordError("udp bind failed on port $boundPort")
+                }
+            }
+            return jvm
+        }
+    }
+
     fun start(port: Int): Boolean {
-        transport.stop()
-        val ok = transport.start(port)
+        val ok = synchronized(transportLock) {
+            val active = activeTransport(rebindAfterSwap = false)
+            active.stop()
+            val started = active.start(port)
+            listeningPort = if (started) {
+                active.getPort().toIntOrNull() ?: port
+            } else {
+                null
+            }
+            started
+        }
         if (!ok) {
             recordError("udp bind failed on port $port")
             pollingWanted = false
@@ -73,6 +124,7 @@ class UdpEndpoint(val name: String) {
     fun stop() {
         sendGeneration++
         pollingWanted = false
+        listeningPort = null
         synchronized(jobLock) {
             pollJob?.cancel()
             pollJob = null
@@ -84,26 +136,33 @@ class UdpEndpoint(val name: String) {
             queuedSendCount.decrementAndGet()
             droppedSendCount.incrementAndGet()
         }
-        transport.stop()
+        synchronized(transportLock) {
+            transport.stop()
+        }
     }
 
     fun shutdown() {
         destroyed = true
         sendGeneration++
         pollingWanted = false
+        listeningPort = null
         runBlocking {
             pollJob?.cancelAndJoin()
             sendJob?.cancelAndJoin()
         }
         pollJob = null
         sendJob = null
-        transport.destroy()
+        synchronized(transportLock) {
+            transport.destroy()
+        }
         scope.cancel()
         clearMessages()
     }
 
     fun connect(ip: String, port: Int) {
-        transport.connect(ip, port)
+        peerIp = ip
+        peerPort = port
+        activeTransport().connect(ip, port)
         lastError = ""
         if (!destroyed) {
             scope.launch {
@@ -113,11 +172,13 @@ class UdpEndpoint(val name: String) {
     }
 
     fun disconnectPeer() {
+        peerIp = null
+        peerPort = null
         transport.disconnectPeer()
     }
 
-    fun getPeerIp(): String = transport.getPeerIp()
-    fun getPeerPort(): Int = transport.getPeerPort()
+    fun getPeerIp(): String = peerIp ?: ""
+    fun getPeerPort(): Int = peerPort ?: -1
 
     fun sendTo(ip: String, port: Int, text: String): Boolean {
         val host = ip.trim()
@@ -151,8 +212,8 @@ class UdpEndpoint(val name: String) {
     }
 
     fun sendToPeer(text: String): Boolean {
-        val ip = transport.getPeerIp()
-        val port = transport.getPeerPort()
+        val ip = getPeerIp()
+        val port = getPeerPort()
         if (ip.isEmpty() || port !in 1..65535) {
             droppedSendCount.incrementAndGet()
             recordError("udp send failed: no peer, connect first")
@@ -229,8 +290,8 @@ class UdpEndpoint(val name: String) {
     fun usesNative(): Boolean = transport is UdpNativeTransport
 
     fun pingPeer(timeout: Int = timeoutMs): PingResult {
-        val ip = transport.getPeerIp()
-        val port = transport.getPeerPort()
+        val ip = getPeerIp()
+        val port = getPeerPort()
         if (ip.isEmpty() || port < 0) {
             return PingResult(false, -1)
         }
@@ -245,10 +306,28 @@ class UdpEndpoint(val name: String) {
             }
             pollJob = scope.launch {
                 while (pollingWanted) {
-                    drainTransport()
+                    try {
+                        drainTransport()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, e.message.orEmpty())
+                        recordError(
+                            "udp poll failed: " + (e.message ?: e.javaClass.simpleName)
+                        )
+                    }
                     delay(POLL_MS)
                 }
-                drainTransport()
+                try {
+                    drainTransport()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, e.message.orEmpty())
+                    recordError(
+                        "udp poll failed: " + (e.message ?: e.javaClass.simpleName)
+                    )
+                }
             }
         }
     }
@@ -276,7 +355,7 @@ class UdpEndpoint(val name: String) {
                         droppedSendCount.incrementAndGet()
                         continue
                     }
-                    if (!transport.sendTo(resolved, item.port, item.text)) {
+                    if (!activeTransport().sendTo(resolved, item.port, item.text)) {
                         droppedSendCount.incrementAndGet()
                         recordError("udp send failed to " + item.ip + ":" + item.port)
                         Log.w(TAG, "UDP endpoint '$name': send to ${item.ip}:${item.port} failed")
@@ -337,9 +416,12 @@ class UdpEndpoint(val name: String) {
 
     private suspend fun drainTransport() {
         val fresh = try {
-            transport.drain()
+            activeTransport().drain()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, e.message.orEmpty())
+            recordError("udp poll failed: " + (e.message ?: e.javaClass.simpleName))
             return
         }
         if (fresh.isEmpty()) {
@@ -355,7 +437,16 @@ class UdpEndpoint(val name: String) {
             }
         }
         for (m in fresh) {
-            UdpManager.fireUdpMessageEvent(m.text, m.fromIp, m.fromPort, name)
+            try {
+                UdpManager.fireUdpMessageEvent(m.text, m.fromIp, m.fromPort, name)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, e.message.orEmpty())
+                recordError(
+                    "udp event delivery failed: " + (e.message ?: e.javaClass.simpleName)
+                )
+            }
         }
     }
 

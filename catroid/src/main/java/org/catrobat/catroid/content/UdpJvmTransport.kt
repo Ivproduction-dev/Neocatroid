@@ -1,11 +1,13 @@
 package org.catrobat.catroid.content
 
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.DatagramPacket
@@ -14,7 +16,9 @@ import java.net.InetSocketAddress
 import java.net.SocketTimeoutException
 import java.io.IOException
 
-class UdpJvmTransport : UdpTransport {
+class UdpJvmTransport(
+    private val onError: (String) -> Unit = {}
+) : UdpTransport {
 
     @Volatile private var running = false
     @Volatile private var boundPort: Int? = null
@@ -158,6 +162,7 @@ class UdpJvmTransport : UdpTransport {
 
     private suspend fun receiveLoop(s: DatagramSocket) = withContext(Dispatchers.IO) {
         val buf = ByteArray(MAX_DATAGRAM)
+        var failures = 0
         while (!s.isClosed) {
             try {
                 val packet = DatagramPacket(buf, buf.size)
@@ -165,18 +170,60 @@ class UdpJvmTransport : UdpTransport {
                 val text = String(packet.data, 0, packet.length, Charsets.UTF_8)
                 val addr = packet.socketAddress as? InetSocketAddress
                 handleDatagram(text, addr?.hostString ?: "", addr?.port ?: -1, s)
+                failures = 0
             } catch (e: SocketTimeoutException) {
+                failures = 0
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: IOException) {
-                if (!s.isClosed) {
-                    Log.w(TAG, e.message.orEmpty())
+                if (s.isClosed) {
+                    break
                 }
-                break
+                failures++
+                Log.w(TAG, e.message.orEmpty())
+                onError("udp receive failed: " + (e.message ?: e.javaClass.simpleName))
+                if (failures > MAX_RECV_RETRIES) {
+                    markReceiveDead(s)
+                    break
+                }
+                delay(recvBackoffMs(failures))
             } catch (e: Exception) {
-                if (!s.isClosed) {
-                    Log.w(TAG, e.message.orEmpty())
+                if (s.isClosed) {
+                    break
                 }
-                break
+                failures++
+                Log.w(TAG, e.message.orEmpty())
+                onError("udp receive failed: " + (e.message ?: e.javaClass.simpleName))
+                if (failures > MAX_RECV_RETRIES) {
+                    markReceiveDead(s)
+                    break
+                }
+                delay(recvBackoffMs(failures))
             }
+        }
+    }
+
+    private fun recvBackoffMs(failures: Int): Long {
+        var backoff = RECV_BACKOFF_BASE_MS
+        repeat(failures - 1) {
+            backoff = minOf(backoff * 2, RECV_BACKOFF_MAX_MS)
+        }
+        return backoff
+    }
+
+    @Synchronized
+    private fun markReceiveDead(s: DatagramSocket) {
+        if (socket !== s) {
+            return
+        }
+        running = false
+        boundPort = null
+        socket = null
+        recvJob = null
+        try {
+            s.close()
+        } catch (e: Exception) {
+            Log.w(TAG, e.message.orEmpty())
         }
     }
 
@@ -252,5 +299,8 @@ class UdpJvmTransport : UdpTransport {
         const val UDP_PREFIX = "U"
         const val MAX_DATAGRAM = 8192
         const val MAX_MESSAGES = 200
+        const val MAX_RECV_RETRIES = 8
+        const val RECV_BACKOFF_BASE_MS = 100L
+        const val RECV_BACKOFF_MAX_MS = 2000L
     }
 }
