@@ -42,8 +42,10 @@ import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.ParticleEffect;
 import com.badlogic.gdx.graphics.g2d.ParticleEmitter;
+import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
+import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Polygon;
 import com.badlogic.gdx.math.Rectangle;
@@ -208,6 +210,7 @@ public class Look extends Image {
     }
 
     private final transient float[] hitboxVertices = new float[8];
+    private final transient float[] spanVertices = new float[20];
     private final transient Polygon hitboxPolygon = new Polygon(hitboxVertices);
     private transient Rectangle cachedHitbox;
     private transient float cachedHitboxX;
@@ -721,6 +724,10 @@ public class Look extends Image {
 		}
 		boolean flipX = region.isFlipX();
 		boolean flipY = region.isFlipY();
+		if (batch instanceof SpriteBatch && drawSpans(batch, region, mask,
+				imageWidth, imageHeight, srcWidth, srcHeight, flipX, flipY)) {
+			return true;
+		}
 		float offsetX = (flipX ? mask.getImageWidth() - srcMaxX : srcMinX)
 				* imageWidth / mask.getImageWidth();
 		float offsetY = (flipY ? srcMinY : mask.getImageHeight() - srcMaxY)
@@ -738,6 +745,77 @@ public class Look extends Image {
 				region.getRegionY() + srcMinY,
 				srcWidth, srcHeight, flipX, flipY);
 		return true;
+	}
+
+	private boolean drawSpans(Batch batch, TextureRegion region, LookData.AlphaMask mask,
+			float imageWidth, float imageHeight, int srcWidth, int srcHeight,
+			boolean flipX, boolean flipY) {
+		float displayedWidth = srcWidth * imageWidth / mask.getImageWidth()
+				* Math.abs(getScaleX());
+		float displayedHeight = srcHeight * imageHeight / mask.getImageHeight()
+				* Math.abs(getScaleY());
+		double displayedArea = (double) displayedWidth * displayedHeight;
+		if (!(displayedArea >= 32768.0)) {
+			return false;
+		}
+		int[] spans = mask.getDrawSpans();
+		if (spans == null || spans.length < 8) {
+			return false;
+		}
+		long bboxArea = (long) srcWidth * srcHeight;
+		long spanArea = mask.getDrawSpanArea();
+		if (spanArea <= 0L || spanArea * 4L > bboxArea * 3L) {
+			return false;
+		}
+		double savedArea = displayedArea * (1.0 - (double) spanArea / (double) bboxArea);
+		int spanCount = spans.length / 4;
+		if (!(savedArea >= (spanCount - 1) * 1024.0)) {
+			return false;
+		}
+		Texture texture = region.getTexture();
+		float invTexWidth = 1f / texture.getWidth();
+		float invTexHeight = 1f / texture.getHeight();
+		float cos = MathUtils.cosDeg(getRotation());
+		float sin = MathUtils.sinDeg(getRotation());
+		batch.setColor(getColor().r, getColor().g, getColor().b, getColor().a * alpha);
+		float packedColor = batch.getPackedColor();
+		for (int i = 0; i < spans.length; i += 4) {
+			int x0 = spans[i];
+			int y0 = spans[i + 1];
+			int x1 = spans[i + 2];
+			int y1 = spans[i + 3];
+			int leftX = flipX ? x1 : x0;
+			int rightX = flipX ? x0 : x1;
+			int bottomY = flipY ? y0 : y1;
+			int topY = flipY ? y1 : y0;
+			setSpanVertex(0, leftX, bottomY, region, mask, imageWidth, imageHeight,
+					flipX, flipY, cos, sin, packedColor, invTexWidth, invTexHeight);
+			setSpanVertex(5, leftX, topY, region, mask, imageWidth, imageHeight,
+					flipX, flipY, cos, sin, packedColor, invTexWidth, invTexHeight);
+			setSpanVertex(10, rightX, topY, region, mask, imageWidth, imageHeight,
+					flipX, flipY, cos, sin, packedColor, invTexWidth, invTexHeight);
+			setSpanVertex(15, rightX, bottomY, region, mask, imageWidth, imageHeight,
+					flipX, flipY, cos, sin, packedColor, invTexWidth, invTexHeight);
+			batch.draw(texture, spanVertices, 0, 20);
+		}
+		return true;
+	}
+
+	private void setSpanVertex(int index, int pixelX, int pixelY, TextureRegion region,
+			LookData.AlphaMask mask, float imageWidth, float imageHeight,
+			boolean flipX, boolean flipY, float cos, float sin, float packedColor,
+			float invTexWidth, float invTexHeight) {
+		float offsetX = (flipX ? mask.getImageWidth() - pixelX : pixelX)
+				* imageWidth / mask.getImageWidth();
+		float offsetY = (flipY ? pixelY : mask.getImageHeight() - pixelY)
+				* imageHeight / mask.getImageHeight();
+		float localX = (getImageX() + offsetX - getOriginX()) * getScaleX();
+		float localY = (getImageY() + offsetY - getOriginY()) * getScaleY();
+		spanVertices[index] = getX() + getOriginX() + cos * localX - sin * localY;
+		spanVertices[index + 1] = getY() + getOriginY() + sin * localX + cos * localY;
+		spanVertices[index + 2] = packedColor;
+		spanVertices[index + 3] = (region.getRegionX() + pixelX) * invTexWidth;
+		spanVertices[index + 4] = (region.getRegionY() + pixelY) * invTexHeight;
 	}
 
 	private boolean isDuplicateDraw(Batch batch, TextureRegion region) {

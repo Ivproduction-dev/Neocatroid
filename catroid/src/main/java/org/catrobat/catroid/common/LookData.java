@@ -271,6 +271,7 @@ public class LookData implements Cloneable, Nameable, Serializable {
 
 	public static final class AlphaMask {
 		private static final int MAX_MASK_DIMENSION = 256;
+		private static final int MAX_DRAW_SPANS = 20;
 
 		private final int imageWidth;
 		private final int imageHeight;
@@ -282,6 +283,9 @@ public class LookData implements Cloneable, Nameable, Serializable {
 		private final int maxY;
 		private final int opaqueCellCount;
 		private final long[] bits;
+		private volatile int[] drawSpans;
+		private volatile boolean drawSpansBuilt;
+		private long drawSpanArea;
 
 		private AlphaMask(int imageWidth, int imageHeight, int maskWidth, int maskHeight,
 				int minX, int minY, int maxX, int maxY, int opaqueCellCount, long[] bits) {
@@ -362,6 +366,305 @@ public class LookData implements Cloneable, Nameable, Serializable {
 			int cellY = (int) (pixelY * maskHeight / imageHeight);
 			return isOpaqueCell(cellX, cellY);
 		}
+
+		public int[] getDrawSpans() {
+			if (!drawSpansBuilt) {
+				synchronized (this) {
+					if (!drawSpansBuilt) {
+						drawSpans = buildDrawSpans();
+						drawSpansBuilt = true;
+					}
+				}
+			}
+			return drawSpans;
+		}
+
+		public long getDrawSpanArea() {
+			return drawSpanArea;
+		}
+
+		private static final class SpanLeaf {
+			private int x0;
+			private int y0;
+			private int x1;
+			private int y1;
+			private int gain;
+			private int[] left;
+			private int[] right;
+
+			private SpanLeaf(int[] rect) {
+				x0 = rect[0];
+				y0 = rect[1];
+				x1 = rect[2];
+				y1 = rect[3];
+			}
+		}
+
+		private int[] buildDrawSpans() {
+			drawSpanArea = 0L;
+			if (opaqueCellCount == 0 || opaqueCellCount >= maskWidth * maskHeight) {
+				return null;
+			}
+			int[] root = trimCellRect(0, 0, maskWidth, maskHeight);
+			if (root == null) {
+				return null;
+			}
+			long rootArea = (long) (root[2] - root[0]) * (root[3] - root[1]);
+			ArrayList<SpanLeaf> leaves = new ArrayList<>();
+			SpanLeaf rootLeaf = new SpanLeaf(root);
+			computeBestSplit(rootLeaf);
+			leaves.add(rootLeaf);
+			while (leaves.size() < MAX_DRAW_SPANS) {
+				int bestIndex = -1;
+				int bestGain = 0;
+				for (int i = 0; i < leaves.size(); i++) {
+					if (leaves.get(i).gain > bestGain) {
+						bestGain = leaves.get(i).gain;
+						bestIndex = i;
+					}
+				}
+				if (bestIndex < 0 || (long) bestGain * 200L < rootArea) {
+					break;
+				}
+				SpanLeaf leaf = leaves.remove(bestIndex);
+				if (leaf.left != null) {
+					SpanLeaf child = new SpanLeaf(leaf.left);
+					computeBestSplit(child);
+					leaves.add(child);
+				}
+				if (leaf.right != null) {
+					SpanLeaf child = new SpanLeaf(leaf.right);
+					computeBestSplit(child);
+					leaves.add(child);
+				}
+			}
+			if (leaves.size() < 2) {
+				return null;
+			}
+			int[] spans = new int[leaves.size() * 4];
+			long area = 0L;
+			for (int i = 0; i < leaves.size(); i++) {
+				SpanLeaf leaf = leaves.get(i);
+				int pixelX0 = cellBoundaryX(leaf.x0);
+				int pixelY0 = cellBoundaryY(leaf.y0);
+				int pixelX1 = cellBoundaryX(leaf.x1);
+				int pixelY1 = cellBoundaryY(leaf.y1);
+				spans[i * 4] = pixelX0;
+				spans[i * 4 + 1] = pixelY0;
+				spans[i * 4 + 2] = pixelX1;
+				spans[i * 4 + 3] = pixelY1;
+				area += (long) (pixelX1 - pixelX0) * (pixelY1 - pixelY0);
+			}
+			long bboxArea = (long) (maxX - minX) * (maxY - minY);
+			if (area >= bboxArea) {
+				return null;
+			}
+			drawSpanArea = area;
+			return spans;
+		}
+
+		private int cellBoundaryX(int cellX) {
+			return (int) (((long) cellX * imageWidth + maskWidth - 1) / maskWidth);
+		}
+
+		private int cellBoundaryY(int cellY) {
+			return (int) (((long) cellY * imageHeight + maskHeight - 1) / maskHeight);
+		}
+
+		private int[] trimCellRect(int x0, int y0, int x1, int y1) {
+			int minCellX = x1;
+			int minCellY = y1;
+			int maxCellX = x0;
+			int maxCellY = y0;
+			for (int y = y0; y < y1; y++) {
+				int rowIndex = y * maskWidth;
+				for (int x = x0; x < x1; x++) {
+					int index = rowIndex + x;
+					if ((bits[index >> 6] & (1L << (index & 63))) != 0L) {
+						if (x < minCellX) {
+							minCellX = x;
+						}
+						if (y < minCellY) {
+							minCellY = y;
+						}
+						if (x + 1 > maxCellX) {
+							maxCellX = x + 1;
+						}
+						if (y + 1 > maxCellY) {
+							maxCellY = y + 1;
+						}
+					}
+				}
+			}
+			if (maxCellX <= minCellX || maxCellY <= minCellY) {
+				return null;
+			}
+			return new int[]{minCellX, minCellY, maxCellX, maxCellY};
+		}
+
+		private void computeBestSplit(SpanLeaf leaf) {
+			leaf.gain = 0;
+			leaf.left = null;
+			leaf.right = null;
+			int width = leaf.x1 - leaf.x0;
+			int height = leaf.y1 - leaf.y0;
+			if (width < 2 && height < 2) {
+				return;
+			}
+			int[] colMinY = new int[width];
+			int[] colMaxY = new int[width];
+			int[] rowMinX = new int[height];
+			int[] rowMaxX = new int[height];
+			for (int i = 0; i < width; i++) {
+				colMinY[i] = leaf.y1;
+				colMaxY[i] = leaf.y0;
+			}
+			for (int i = 0; i < height; i++) {
+				rowMinX[i] = leaf.x1;
+				rowMaxX[i] = leaf.x0;
+			}
+			for (int y = leaf.y0; y < leaf.y1; y++) {
+				int rowIndex = y * maskWidth;
+				for (int x = leaf.x0; x < leaf.x1; x++) {
+					int index = rowIndex + x;
+					if ((bits[index >> 6] & (1L << (index & 63))) == 0L) {
+						continue;
+					}
+					int col = x - leaf.x0;
+					int row = y - leaf.y0;
+					if (y < colMinY[col]) {
+						colMinY[col] = y;
+					}
+					if (y + 1 > colMaxY[col]) {
+						colMaxY[col] = y + 1;
+					}
+					if (x < rowMinX[row]) {
+						rowMinX[row] = x;
+					}
+					if (x + 1 > rowMaxX[row]) {
+						rowMaxX[row] = x + 1;
+					}
+				}
+			}
+			int leafArea = width * height;
+			int[] prefFirst = new int[width + 1];
+			int[] prefLast = new int[width + 1];
+			int[] prefMinY = new int[width + 1];
+			int[] prefMaxY = new int[width + 1];
+			prefFirst[0] = -1;
+			prefLast[0] = -1;
+			prefMinY[0] = leaf.y1;
+			prefMaxY[0] = leaf.y0;
+			for (int i = 0; i < width; i++) {
+				prefFirst[i + 1] = prefFirst[i];
+				prefLast[i + 1] = prefLast[i];
+				prefMinY[i + 1] = prefMinY[i];
+				prefMaxY[i + 1] = prefMaxY[i];
+				if (colMaxY[i] > colMinY[i]) {
+					if (prefFirst[i + 1] < 0) {
+						prefFirst[i + 1] = leaf.x0 + i;
+					}
+					prefLast[i + 1] = leaf.x0 + i + 1;
+					prefMinY[i + 1] = Math.min(prefMinY[i + 1], colMinY[i]);
+					prefMaxY[i + 1] = Math.max(prefMaxY[i + 1], colMaxY[i]);
+				}
+			}
+			int[] suffFirst = new int[width + 1];
+			int[] suffLast = new int[width + 1];
+			int[] suffMinY = new int[width + 1];
+			int[] suffMaxY = new int[width + 1];
+			suffFirst[width] = -1;
+			suffLast[width] = -1;
+			suffMinY[width] = leaf.y1;
+			suffMaxY[width] = leaf.y0;
+			for (int i = width - 1; i >= 0; i--) {
+				suffFirst[i] = suffFirst[i + 1];
+				suffLast[i] = suffLast[i + 1];
+				suffMinY[i] = suffMinY[i + 1];
+				suffMaxY[i] = suffMaxY[i + 1];
+				if (colMaxY[i] > colMinY[i]) {
+					suffFirst[i] = leaf.x0 + i;
+					if (suffLast[i] < 0) {
+						suffLast[i] = leaf.x0 + i + 1;
+					}
+					suffMinY[i] = Math.min(suffMinY[i], colMinY[i]);
+					suffMaxY[i] = Math.max(suffMaxY[i], colMaxY[i]);
+				}
+			}
+			for (int i = 1; i < width; i++) {
+				int leftArea = prefFirst[i] < 0 ? 0
+						: (prefLast[i] - prefFirst[i]) * (prefMaxY[i] - prefMinY[i]);
+				int rightArea = suffFirst[i] < 0 ? 0
+						: (suffLast[i] - suffFirst[i]) * (suffMaxY[i] - suffMinY[i]);
+				int gain = leafArea - leftArea - rightArea;
+				if (gain > leaf.gain) {
+					leaf.gain = gain;
+					leaf.left = prefFirst[i] < 0 ? null
+							: new int[]{prefFirst[i], prefMinY[i], prefLast[i], prefMaxY[i]};
+					leaf.right = suffFirst[i] < 0 ? null
+							: new int[]{suffFirst[i], suffMinY[i], suffLast[i], suffMaxY[i]};
+				}
+			}
+			int[] prefFirstRow = new int[height + 1];
+			int[] prefLastRow = new int[height + 1];
+			int[] prefMinX = new int[height + 1];
+			int[] prefMaxX = new int[height + 1];
+			prefFirstRow[0] = -1;
+			prefLastRow[0] = -1;
+			prefMinX[0] = leaf.x1;
+			prefMaxX[0] = leaf.x0;
+			for (int i = 0; i < height; i++) {
+				prefFirstRow[i + 1] = prefFirstRow[i];
+				prefLastRow[i + 1] = prefLastRow[i];
+				prefMinX[i + 1] = prefMinX[i];
+				prefMaxX[i + 1] = prefMaxX[i];
+				if (rowMaxX[i] > rowMinX[i]) {
+					if (prefFirstRow[i + 1] < 0) {
+						prefFirstRow[i + 1] = leaf.y0 + i;
+					}
+					prefLastRow[i + 1] = leaf.y0 + i + 1;
+					prefMinX[i + 1] = Math.min(prefMinX[i + 1], rowMinX[i]);
+					prefMaxX[i + 1] = Math.max(prefMaxX[i + 1], rowMaxX[i]);
+				}
+			}
+			int[] suffFirstRow = new int[height + 1];
+			int[] suffLastRow = new int[height + 1];
+			int[] suffMinX = new int[height + 1];
+			int[] suffMaxX = new int[height + 1];
+			suffFirstRow[height] = -1;
+			suffLastRow[height] = -1;
+			suffMinX[height] = leaf.x1;
+			suffMaxX[height] = leaf.x0;
+			for (int i = height - 1; i >= 0; i--) {
+				suffFirstRow[i] = suffFirstRow[i + 1];
+				suffLastRow[i] = suffLastRow[i + 1];
+				suffMinX[i] = suffMinX[i + 1];
+				suffMaxX[i] = suffMaxX[i + 1];
+				if (rowMaxX[i] > rowMinX[i]) {
+					suffFirstRow[i] = leaf.y0 + i;
+					if (suffLastRow[i] < 0) {
+						suffLastRow[i] = leaf.y0 + i + 1;
+					}
+					suffMinX[i] = Math.min(suffMinX[i], rowMinX[i]);
+					suffMaxX[i] = Math.max(suffMaxX[i], rowMaxX[i]);
+				}
+			}
+			for (int i = 1; i < height; i++) {
+				int topArea = prefFirstRow[i] < 0 ? 0
+						: (prefMaxX[i] - prefMinX[i]) * (prefLastRow[i] - prefFirstRow[i]);
+				int bottomArea = suffFirstRow[i] < 0 ? 0
+						: (suffMaxX[i] - suffMinX[i]) * (suffLastRow[i] - suffFirstRow[i]);
+				int gain = leafArea - topArea - bottomArea;
+				if (gain > leaf.gain) {
+					leaf.gain = gain;
+					leaf.left = prefFirstRow[i] < 0 ? null
+							: new int[]{prefMinX[i], prefFirstRow[i], prefMaxX[i], prefLastRow[i]};
+					leaf.right = suffFirstRow[i] < 0 ? null
+							: new int[]{suffMinX[i], suffFirstRow[i], suffMaxX[i], suffLastRow[i]};
+				}
+			}
+		}
+
 	}
 
 	public synchronized AlphaMask getAlphaMask() {
