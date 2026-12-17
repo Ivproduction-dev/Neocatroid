@@ -93,6 +93,7 @@ import org.catrobat.catroid.content.Scene;
 import org.catrobat.catroid.content.Script;
 import org.catrobat.catroid.content.SoundBackup;
 import org.catrobat.catroid.content.Sprite;
+import org.catrobat.catroid.content.TouchingSpriteTrigger;
 import org.catrobat.catroid.content.VmMonitorActor;
 import org.catrobat.catroid.content.XmlHeader;
 import org.catrobat.catroid.content.actions.ScriptSequenceAction;
@@ -3625,6 +3626,7 @@ public class StageListener implements ApplicationListener {
 	}
 
 	private void restoreFromBackup(StageBackup backup) {
+		TouchingSpriteTrigger.invalidateGrid();
 		sprites.clear();
 		sprites.addAll(backup.sprites);
 		rebuildCloneIndex();

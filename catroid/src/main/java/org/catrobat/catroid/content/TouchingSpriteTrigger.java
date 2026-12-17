@@ -27,11 +27,13 @@ import com.google.common.base.Objects;
 import org.catrobat.catroid.ProjectManager;
 import org.catrobat.catroid.common.LookData;
 import org.catrobat.catroid.content.eventids.TouchingSpriteEventId;
+import org.catrobat.catroid.physics.PhysicsLook;
 import org.catrobat.catroid.stage.StageActivity;
 import org.catrobat.catroid.stage.StageListener;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -51,12 +53,26 @@ public class TouchingSpriteTrigger {
 	private static Sprite[] gridSprites;
 	private static float[][] gridBounds;
 	private static boolean[] gridPinned;
+	private static boolean[] gridPhysics;
+	private static boolean gridHasDuplicates;
 	private static int[] gridSeen;
 	private static int gridSeenStamp;
+	private static int[] gridRefreshSeen;
+	private static int gridRefreshStamp;
 	private static float gridCellSize = 128f;
-	private static long gridDirtyVersion = -1L;
 	private static final Map<Long, ArrayList<Integer>> gridCells = new HashMap<>();
 	private static final ArrayList<Integer> gridOverflow = new ArrayList<>();
+	private static final ArrayList<Integer> gridPinnedIndices = new ArrayList<>();
+	private static final ArrayList<Integer> gridPhysicsIndices = new ArrayList<>();
+	private static final IdentityHashMap<Look, Integer> gridIndexByLook = new IdentityHashMap<>();
+	private static final IdentityHashMap<Sprite, Integer> gridIndexBySprite = new IdentityHashMap<>();
+	private static final float[] gridTempBounds = new float[4];
+
+	public static void invalidateGrid() {
+		synchronized (TouchingSpriteTrigger.class) {
+			gridList = null;
+		}
+	}
 
 	TouchingSpriteTrigger(String touchedSpriteName, boolean reactToBackground) {
 		this.touchedSpriteName = touchedSpriteName == null ? "" : touchedSpriteName;
@@ -121,16 +137,20 @@ public class TouchingSpriteTrigger {
 		}
 		synchronized (TouchingSpriteTrigger.class) {
 			if (sprites.size() >= GRID_MIN_CANDIDATES && ensureGrid(sprites)) {
-				refreshPinnedEntries(sprites);
 				return queryGrid(sprite, sprites, selfBounds, background);
 			}
-			for (Sprite candidate : sprites) {
-				if (accepts(sprite, candidate, background) && touchesInUi(sprite.look, selfBounds, candidate.look)) {
-					return true;
-				}
-			}
-			return false;
+			Look.consumeTouchingDirtyLooks();
+			return touchesAnyLinear(sprite, sprites, selfBounds, background);
 		}
+	}
+
+	private boolean touchesAnyLinear(Sprite sprite, List<Sprite> sprites, float[] selfBounds, Sprite background) {
+		for (Sprite candidate : sprites) {
+			if (accepts(sprite, candidate, background) && touchesInUi(sprite.look, selfBounds, candidate.look)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private boolean accepts(Sprite sprite, Sprite candidate, Sprite background) {
@@ -344,24 +364,83 @@ public class TouchingSpriteTrigger {
 	private static final UiMaskTransform otherMaskTransform = new UiMaskTransform();
 
 	private static boolean ensureGrid(List<Sprite> sprites) {
-		long version = Look.getCollisionDirtyVersion();
 		if (gridList != sprites || gridSprites == null || gridSprites.length != sprites.size()) {
+			Look.consumeTouchingDirtyLooks();
 			rebuildGrid(sprites);
-			gridDirtyVersion = version;
 			return true;
 		}
-		if (version != gridDirtyVersion) {
-			for (int i = 0; i < sprites.size(); i++) {
-				if (gridSprites[i] != sprites.get(i)) {
+		gridRefreshStamp++;
+		if (gridRefreshStamp == Integer.MAX_VALUE) {
+			java.util.Arrays.fill(gridRefreshSeen, 0);
+			gridRefreshStamp = 1;
+		}
+		if (gridHasDuplicates) {
+			Look.consumeTouchingDirtyLooks();
+			return refreshAllEntries(sprites);
+		}
+		List<Look> dirty = Look.consumeTouchingDirtyLooks();
+		if (dirty == null) {
+			return refreshAllEntries(sprites);
+		}
+		for (int i = 0; i < dirty.size(); i++) {
+			Look look = dirty.get(i);
+			Integer index = gridIndexByLook.get(look);
+			if (index == null) {
+				if (look.sprite != null && gridIndexBySprite.containsKey(look.sprite)) {
 					rebuildGrid(sprites);
-					gridDirtyVersion = version;
 					return true;
 				}
+				continue;
 			}
-			for (int i = 0; i < sprites.size(); i++) {
-				updateEntry(i, sprites.get(i));
+			Sprite sprite = sprites.get(index);
+			if (gridSprites[index] != sprite || sprite == null || sprite.look != look) {
+				rebuildGrid(sprites);
+				return true;
 			}
-			gridDirtyVersion = version;
+			updateEntry(index, sprite);
+			gridRefreshSeen[index] = gridRefreshStamp;
+		}
+		return refreshPinnedAndPhysicsEntries(sprites);
+	}
+
+	private static boolean refreshAllEntries(List<Sprite> sprites) {
+		for (int i = 0; i < sprites.size(); i++) {
+			if (gridSprites[i] != sprites.get(i)) {
+				rebuildGrid(sprites);
+				return true;
+			}
+		}
+		for (int i = 0; i < sprites.size(); i++) {
+			updateEntry(i, sprites.get(i));
+			gridRefreshSeen[i] = gridRefreshStamp;
+		}
+		return true;
+	}
+
+	private static boolean refreshPinnedAndPhysicsEntries(List<Sprite> sprites) {
+		for (int i = gridPinnedIndices.size() - 1; i >= 0; i--) {
+			int index = gridPinnedIndices.get(i);
+			if (gridRefreshSeen[index] == gridRefreshStamp) {
+				continue;
+			}
+			if (gridSprites[index] != sprites.get(index)) {
+				rebuildGrid(sprites);
+				return true;
+			}
+			updateEntry(index, sprites.get(index));
+			gridRefreshSeen[index] = gridRefreshStamp;
+		}
+		for (int i = gridPhysicsIndices.size() - 1; i >= 0; i--) {
+			int index = gridPhysicsIndices.get(i);
+			if (gridRefreshSeen[index] == gridRefreshStamp) {
+				continue;
+			}
+			if (gridSprites[index] != sprites.get(index)) {
+				rebuildGrid(sprites);
+				return true;
+			}
+			updateEntry(index, sprites.get(index));
+			gridRefreshSeen[index] = gridRefreshStamp;
 		}
 		return true;
 	}
@@ -371,15 +450,38 @@ public class TouchingSpriteTrigger {
 		gridSprites = new Sprite[sprites.size()];
 		gridBounds = new float[sprites.size()][4];
 		gridPinned = new boolean[sprites.size()];
+		gridPhysics = new boolean[sprites.size()];
+		gridHasDuplicates = false;
 		gridSeen = new int[sprites.size()];
 		gridSeenStamp = 0;
+		gridRefreshSeen = new int[sprites.size()];
+		gridRefreshStamp = 0;
+		gridPinnedIndices.clear();
+		gridPhysicsIndices.clear();
+		gridIndexByLook.clear();
+		gridIndexBySprite.clear();
 		double totalSize = 0;
 		int counted = 0;
 		for (int i = 0; i < sprites.size(); i++) {
 			Sprite sprite = sprites.get(i);
 			gridSprites[i] = sprite;
+			if (sprite != null) {
+				if (gridIndexBySprite.put(sprite, i) != null) {
+					gridHasDuplicates = true;
+				}
+				if (sprite.look != null && gridIndexByLook.put(sprite.look, i) != null) {
+					gridHasDuplicates = true;
+				}
+				gridPinned[i] = sprite.look != null && sprite.look.isPinnedToCamera();
+				gridPhysics[i] = sprite.look instanceof PhysicsLook;
+				if (gridPinned[i]) {
+					gridPinnedIndices.add(i);
+				}
+				if (gridPhysics[i]) {
+					gridPhysicsIndices.add(i);
+				}
+			}
 			if (sprite != null && sprite.look != null && computeUiBounds(sprite.look, gridBounds[i])) {
-				gridPinned[i] = sprite.look.isPinnedToCamera();
 				totalSize += Math.max(gridBounds[i][2] - gridBounds[i][0],
 						gridBounds[i][3] - gridBounds[i][1]);
 				counted++;
@@ -396,28 +498,51 @@ public class TouchingSpriteTrigger {
 		}
 	}
 
-	private static void refreshPinnedEntries(List<Sprite> sprites) {
-		for (int i = 0; i < sprites.size(); i++) {
-			if (gridSprites[i] != sprites.get(i)) {
-				rebuildGrid(sprites);
-				return;
+	private static void updateEntryFlags(int index, boolean pinned, boolean physics) {
+		if (gridPinned[index] != pinned) {
+			gridPinned[index] = pinned;
+			if (pinned) {
+				gridPinnedIndices.add(index);
+			} else {
+				gridPinnedIndices.remove(Integer.valueOf(index));
 			}
-			if (gridPinned[i]) {
-				updateEntry(i, sprites.get(i));
+		}
+		if (gridPhysics[index] != physics) {
+			gridPhysics[index] = physics;
+			if (physics) {
+				gridPhysicsIndices.add(index);
+			} else {
+				gridPhysicsIndices.remove(Integer.valueOf(index));
 			}
 		}
 	}
 
 	private static void updateEntry(int index, Sprite sprite) {
+		boolean valid = sprite != null && sprite.look != null
+				&& computeUiBounds(sprite.look, gridTempBounds);
+		boolean pinned = sprite != null && sprite.look != null && sprite.look.isPinnedToCamera();
+		boolean physics = sprite != null && sprite.look instanceof PhysicsLook;
+		float[] bounds = gridBounds[index];
+		boolean unchanged = gridSprites[index] == sprite
+				&& ((valid && bounds[0] == gridTempBounds[0] && bounds[1] == gridTempBounds[1]
+						&& bounds[2] == gridTempBounds[2] && bounds[3] == gridTempBounds[3])
+						|| (!valid && !Float.isFinite(bounds[0])));
+		if (unchanged) {
+			updateEntryFlags(index, pinned, physics);
+			return;
+		}
 		removeEntry(index);
 		gridSprites[index] = sprite;
-		if (sprite != null && sprite.look != null && computeUiBounds(sprite.look, gridBounds[index])) {
-			gridPinned[index] = sprite.look.isPinnedToCamera();
+		if (valid) {
+			bounds[0] = gridTempBounds[0];
+			bounds[1] = gridTempBounds[1];
+			bounds[2] = gridTempBounds[2];
+			bounds[3] = gridTempBounds[3];
 		} else {
-			gridBounds[index][0] = Float.NaN;
-			gridPinned[index] = false;
+			bounds[0] = Float.NaN;
 		}
 		insertEntry(index);
+		updateEntryFlags(index, pinned, physics);
 	}
 
 	private static long cellKey(int cellX, int cellY) {
@@ -480,12 +605,7 @@ public class TouchingSpriteTrigger {
 		int maxCellY = (int) Math.floor(selfBounds[3] / gridCellSize);
 		long cells = (long) (maxCellX - minCellX + 1) * (maxCellY - minCellY + 1);
 		if (cells <= 0 || cells > MAX_CELLS_PER_ENTRY) {
-			for (Sprite candidate : sprites) {
-				if (accepts(sprite, candidate, background) && touchesInUi(sprite.look, selfBounds, candidate.look)) {
-					return true;
-				}
-			}
-			return false;
+			return touchesAnyLinear(sprite, sprites, selfBounds, background);
 		}
 		gridSeenStamp++;
 		if (gridSeenStamp == Integer.MAX_VALUE) {
@@ -505,6 +625,10 @@ public class TouchingSpriteTrigger {
 					}
 					gridSeen[index] = gridSeenStamp;
 					Sprite candidate = sprites.get(index);
+					if (gridSprites[index] != candidate) {
+						gridList = null;
+						return touchesAnyLinear(sprite, sprites, selfBounds, background);
+					}
 					if (accepts(sprite, candidate, background)
 							&& overlaps(selfBounds, gridBounds[index])
 							&& touchesInUi(sprite.look, selfBounds, candidate.look)) {
@@ -520,6 +644,10 @@ public class TouchingSpriteTrigger {
 			}
 			gridSeen[index] = gridSeenStamp;
 			Sprite candidate = sprites.get(index);
+			if (gridSprites[index] != candidate) {
+				gridList = null;
+				return touchesAnyLinear(sprite, sprites, selfBounds, background);
+			}
 			if (accepts(sprite, candidate, background) && touchesInUi(sprite.look, selfBounds, candidate.look)) {
 				return true;
 			}

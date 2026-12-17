@@ -233,40 +233,91 @@ public class Look extends Image {
     private transient float cachedOpaqueRotation;
     private transient boolean cachedOpaqueFlipped;
 
-    private static final java.util.Set<Look> collisionDirtyLooks =
-            java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Look, Boolean>());
+    private static final Object collisionDirtyLock = new Object();
+    private static ArrayList<Look> collisionDirtyQueue = new ArrayList<>();
+    private static ArrayList<Look> touchingDirtyQueue = new ArrayList<>();
     private static boolean collisionDirtyOverflow;
+    private static boolean touchingDirtyOverflow;
     private static long collisionDirtyVersion;
+    private boolean collisionDirtyQueued;
+    private boolean touchingDirtyQueued;
 
     public void markCollisionDirty() {
-        synchronized (collisionDirtyLooks) {
+        synchronized (collisionDirtyLock) {
             collisionDirtyVersion++;
-            if (collisionDirtyLooks.size() > 8192) {
-                collisionDirtyLooks.clear();
-                collisionDirtyOverflow = true;
+            if (!collisionDirtyQueued) {
+                if (collisionDirtyQueue.size() > 8192) {
+                    clearCollisionDirtyQueue();
+                    collisionDirtyOverflow = true;
+                }
+                collisionDirtyQueue.add(this);
+                collisionDirtyQueued = true;
             }
-            collisionDirtyLooks.add(this);
+            if (!touchingDirtyQueued) {
+                if (touchingDirtyQueue.size() > 8192) {
+                    clearTouchingDirtyQueue();
+                    touchingDirtyOverflow = true;
+                }
+                touchingDirtyQueue.add(this);
+                touchingDirtyQueued = true;
+            }
         }
     }
 
+    private static void clearCollisionDirtyQueue() {
+        for (int i = 0; i < collisionDirtyQueue.size(); i++) {
+            collisionDirtyQueue.get(i).collisionDirtyQueued = false;
+        }
+        collisionDirtyQueue.clear();
+    }
+
+    private static void clearTouchingDirtyQueue() {
+        for (int i = 0; i < touchingDirtyQueue.size(); i++) {
+            touchingDirtyQueue.get(i).touchingDirtyQueued = false;
+        }
+        touchingDirtyQueue.clear();
+    }
+
     public static long getCollisionDirtyVersion() {
-        synchronized (collisionDirtyLooks) {
+        synchronized (collisionDirtyLock) {
             return collisionDirtyVersion;
         }
     }
 
-    public static java.util.List<Look> consumeCollisionDirtyLooks() {
-        synchronized (collisionDirtyLooks) {
+    public static List<Look> consumeCollisionDirtyLooks() {
+        synchronized (collisionDirtyLock) {
             if (collisionDirtyOverflow) {
                 collisionDirtyOverflow = false;
-                collisionDirtyLooks.clear();
+                clearCollisionDirtyQueue();
                 return null;
             }
-            if (collisionDirtyLooks.isEmpty()) {
+            if (collisionDirtyQueue.isEmpty()) {
                 return java.util.Collections.emptyList();
             }
-            java.util.List<Look> dirty = new java.util.ArrayList<>(collisionDirtyLooks);
-            collisionDirtyLooks.clear();
+            ArrayList<Look> dirty = collisionDirtyQueue;
+            collisionDirtyQueue = new ArrayList<>();
+            for (int i = 0; i < dirty.size(); i++) {
+                dirty.get(i).collisionDirtyQueued = false;
+            }
+            return dirty;
+        }
+    }
+
+    public static List<Look> consumeTouchingDirtyLooks() {
+        synchronized (collisionDirtyLock) {
+            if (touchingDirtyOverflow) {
+                touchingDirtyOverflow = false;
+                clearTouchingDirtyQueue();
+                return null;
+            }
+            if (touchingDirtyQueue.isEmpty()) {
+                return java.util.Collections.emptyList();
+            }
+            ArrayList<Look> dirty = touchingDirtyQueue;
+            touchingDirtyQueue = new ArrayList<>();
+            for (int i = 0; i < dirty.size(); i++) {
+                dirty.get(i).touchingDirtyQueued = false;
+            }
             return dirty;
         }
     }
@@ -353,9 +404,20 @@ public class Look extends Image {
 	}
 
 	public void setRenderingContext(OrthographicCamera gameCamera, Viewport gameViewport, Stage uiStage) {
-		this.gameCamera = gameCamera;
-		this.gameViewport = gameViewport;
-		this.uiStage = uiStage;
+		if (this.gameCamera != gameCamera || this.gameViewport != gameViewport || this.uiStage != uiStage) {
+			this.gameCamera = gameCamera;
+			this.gameViewport = gameViewport;
+			this.uiStage = uiStage;
+			markCollisionDirty();
+		}
+	}
+
+	@Override
+	protected void setStage(Stage stage) {
+		if (getStage() != stage) {
+			super.setStage(stage);
+			markCollisionDirty();
+		}
 	}
 
 	public boolean isPinnedToCamera() {
@@ -1599,6 +1661,46 @@ public class Look extends Image {
 	public void setScaleY(float scaleY) {
 		if (getScaleY() != scaleY) {
 			super.setScaleY(scaleY);
+			markCollisionDirty();
+		}
+	}
+
+	@Override
+	public void scaleBy(float scale) {
+		if (scale != 0f) {
+			super.scaleBy(scale);
+			markCollisionDirty();
+		}
+	}
+
+	@Override
+	public void scaleBy(float scaleX, float scaleY) {
+		if (scaleX != 0f || scaleY != 0f) {
+			super.scaleBy(scaleX, scaleY);
+			markCollisionDirty();
+		}
+	}
+
+	@Override
+	public void setOrigin(float originX, float originY) {
+		if (getOriginX() != originX || getOriginY() != originY) {
+			super.setOrigin(originX, originY);
+			markCollisionDirty();
+		}
+	}
+
+	@Override
+	public void setOriginX(float originX) {
+		if (getOriginX() != originX) {
+			super.setOriginX(originX);
+			markCollisionDirty();
+		}
+	}
+
+	@Override
+	public void setOriginY(float originY) {
+		if (getOriginY() != originY) {
+			super.setOriginY(originY);
 			markCollisionDirty();
 		}
 	}
