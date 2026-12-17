@@ -71,7 +71,7 @@ class UdpManager private constructor() {
                         for (script in sprite.scriptList) {
                             if (script is WhenUdpMessageScript) {
                                 val brick = script.scriptBrick as? org.catrobat.catroid.content.bricks.WhenUdpMessageBrick
-                                if (brick != null && brick.resolveServerName(sprite).trim() != have) {
+                                if (brick != null && LocalServer.normServerKey(brick.resolveServerName(sprite)) != have) {
                                     continue
                                 }
                                 val vars = brick?.getVariables()?.filterNotNull().orEmpty()

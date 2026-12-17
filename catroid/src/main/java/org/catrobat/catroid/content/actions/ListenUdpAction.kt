@@ -81,7 +81,7 @@ class ListenUdpAction() : Action() {
         }
         future?.cancel(false)
         future = null
-        listenName = serverName?.interpretString(scope).orEmpty()
+        listenName = LocalServer.normServerKey(serverName?.interpretString(scope))
         val current = UdpManager.node(listenName).currentCursor()
         generation = current.generation
         cursor = current.cursor

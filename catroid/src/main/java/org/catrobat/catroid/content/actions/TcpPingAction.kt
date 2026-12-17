@@ -50,18 +50,20 @@ class TcpPingAction() : Action() {
             return
         }
         val gen = generation
-        val name = serverName?.interpretString(scope)
-        val ipStr = ip?.interpretString(scope)
-        val portInt = port?.interpretString(scope)?.toIntOrNull()
-        val timeoutMs = timeout?.interpretString(scope)?.toIntOrNull()
+        val named = serverName != null
+        val name = LocalServer.normServerKey(serverName?.interpretString(scope))
+        val ipStr = ip?.interpretString(scope)?.trim()
+        val portInt = LocalServer.parseRoundedInt(port?.interpretString(scope))
+            ?.takeIf { it in 1..65535 }
+        val timeoutMs = LocalServer.parseRoundedInt(timeout?.interpretString(scope))
             ?.coerceIn(MIN_TIMEOUT_MS, MAX_TIMEOUT_MS) ?: TcpNode.PING_TIMEOUT_MS
         val target = variable
         val measure = measure
         thread {
             val value = try {
-                val result = if (!name.isNullOrEmpty()) {
+                val result = if (named) {
                     LocalServer.pingNamed(name, timeoutMs)
-                } else if (ipStr != null && portInt != null) {
+                } else if (!ipStr.isNullOrEmpty() && portInt != null) {
                     LocalServer.pingHost(ipStr, portInt, timeoutMs)
                 } else {
                     null

@@ -80,7 +80,7 @@ class ListenTcpServerAction() : Action() {
         }
         future?.cancel(false)
         future = null
-        listenName = serverName?.interpretString(scope).orEmpty()
+        listenName = LocalServer.normServerKey(serverName?.interpretString(scope))
         val current = LocalServer.currentCursorNamed(listenName)
         generation = current.generation
         cursor = current.cursor

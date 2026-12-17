@@ -1,6 +1,7 @@
 package org.catrobat.catroid.content.actions
 
 import com.badlogic.gdx.scenes.scene2d.Action
+import org.catrobat.catroid.content.LocalServer
 import org.catrobat.catroid.content.Scope
 import org.catrobat.catroid.content.UdpEndpoint
 import org.catrobat.catroid.content.UdpManager
@@ -50,16 +51,18 @@ class UdpPingAction() : Action() {
             return
         }
         val gen = generation
-        val name = serverName?.interpretString(scope)
+        val named = serverName != null
+        val name = LocalServer.normServerKey(serverName?.interpretString(scope))
         val ipStr = ip?.interpretString(scope)?.trim()
-        val portInt = port?.interpretString(scope)?.toIntOrNull()
-        val timeoutMs = timeout?.interpretString(scope)?.toIntOrNull()
+        val portInt = LocalServer.parseRoundedInt(port?.interpretString(scope))
+            ?.takeIf { it in 1..65535 }
+        val timeoutMs = LocalServer.parseRoundedInt(timeout?.interpretString(scope))
             ?.coerceIn(MIN_TIMEOUT_MS, MAX_TIMEOUT_MS) ?: UdpEndpoint.DEFAULT_PING_TIMEOUT_MS
         val target = variable
         val measure = measure
         thread {
             val value = try {
-                val result = if (!name.isNullOrEmpty()) {
+                val result = if (named) {
                     UdpManager.node(name).pingPeer(timeoutMs)
                 } else if (!ipStr.isNullOrEmpty() && portInt != null) {
                     UdpEndpoint.pingHost(ipStr, portInt, timeoutMs)

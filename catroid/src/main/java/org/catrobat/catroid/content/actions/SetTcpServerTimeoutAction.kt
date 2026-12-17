@@ -11,8 +11,14 @@ class SetTcpServerTimeoutAction() : TemporalAction() {
     var serverName: Formula? = null
 
     override fun update(percent: Float) {
-        val value = timeout?.interpretString(scope)?.toIntOrNull() ?: return
         val name = serverName?.interpretString(scope).orEmpty()
+        val text = timeout?.interpretString(scope)
+        val value = LocalServer.parseRoundedInt(text)
+        if (value == null || value !in 0..86400) {
+            LocalServer.node(name).recordError(
+                "tcp timeout failed: invalid timeout " + text.orEmpty().trim())
+            return
+        }
         LocalServer.node(name).serverTimeoutSeconds = value
     }
 }

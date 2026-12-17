@@ -86,7 +86,9 @@ class UdpEndpoint(val name: String) {
             transport = jvm
             Log.w(TAG, "UDP endpoint '$name': native failed, using jvm")
             if (rebindAfterSwap && boundPort != null && pollingWanted && !destroyed) {
-                if (!jvm.start(boundPort)) {
+                if (jvm.start(boundPort)) {
+                    listeningPort = jvm.getPort().toIntOrNull()?.takeIf { it > 0 } ?: boundPort
+                } else {
                     listeningPort = null
                     recordError("udp bind failed on port $boundPort")
                 }
@@ -96,12 +98,17 @@ class UdpEndpoint(val name: String) {
     }
 
     fun start(port: Int): Boolean {
+        if (port !in 0..65535) {
+            recordError("udp start failed: invalid port $port")
+            return false
+        }
         val ok = synchronized(transportLock) {
             val active = activeTransport(rebindAfterSwap = false)
             active.stop()
             val started = active.start(port)
             listeningPort = if (started) {
-                active.getPort().toIntOrNull() ?: port
+                active.getPort().toIntOrNull()?.takeIf { it > 0 }
+                    ?: port.takeIf { it > 0 }
             } else {
                 null
             }
@@ -160,13 +167,18 @@ class UdpEndpoint(val name: String) {
     }
 
     fun connect(ip: String, port: Int) {
-        peerIp = ip
+        val host = ip.trim()
+        if (host.isEmpty() || port !in 1..65535) {
+            recordError("udp connect failed: invalid peer $host:$port")
+            return
+        }
+        peerIp = host
         peerPort = port
-        activeTransport().connect(ip, port)
+        activeTransport().connect(host, port)
         lastError = ""
         if (!destroyed) {
             scope.launch {
-                resolveHost(ip)
+                resolveHost(host)
             }
         }
     }
@@ -285,14 +297,20 @@ class UdpEndpoint(val name: String) {
         }
     }
 
-    fun getPort(): String = transport.getPort()
+    fun getPort(): String {
+        val bound = transport.getPort().toIntOrNull()
+        if (bound != null && bound > 0) {
+            return bound.toString()
+        }
+        return listeningPort?.takeIf { it > 0 }?.toString() ?: "NaN"
+    }
     fun isRunning(): Boolean = transport.isRunning()
     fun usesNative(): Boolean = transport is UdpNativeTransport
 
     fun pingPeer(timeout: Int = timeoutMs): PingResult {
         val ip = getPeerIp()
         val port = getPeerPort()
-        if (ip.isEmpty() || port < 0) {
+        if (ip.isEmpty() || port !in 1..65535) {
             return PingResult(false, -1)
         }
         return pingHost(ip, port, timeout)
@@ -468,6 +486,9 @@ class UdpEndpoint(val name: String) {
         internal fun nextGeneration(): Long = generationCounter.incrementAndGet()
 
         fun pingHost(ip: String, port: Int, timeoutMs: Int = DEFAULT_PING_TIMEOUT_MS): PingResult {
+            if (ip.isBlank() || port !in 1..65535) {
+                return PingResult(false, -1)
+            }
             val token = LocalServer.newPingToken()
             val startNanos = System.nanoTime()
             val deadlineNanos = startNanos +

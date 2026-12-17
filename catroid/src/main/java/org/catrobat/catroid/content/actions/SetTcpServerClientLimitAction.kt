@@ -11,8 +11,14 @@ class SetTcpServerClientLimitAction() : TemporalAction() {
     var serverName: Formula? = null
 
     override fun update(percent: Float) {
-        val value = limit?.interpretString(scope)?.toIntOrNull() ?: return
         val name = serverName?.interpretString(scope).orEmpty()
-        LocalServer.node(name).clientLimit = value.coerceAtLeast(1)
+        val text = limit?.interpretString(scope)
+        val value = LocalServer.parseRoundedInt(text)
+        if (value == null || value !in 1..1000) {
+            LocalServer.node(name).recordError(
+                "tcp client limit failed: invalid limit " + text.orEmpty().trim())
+            return
+        }
+        LocalServer.node(name).clientLimit = value
     }
 }

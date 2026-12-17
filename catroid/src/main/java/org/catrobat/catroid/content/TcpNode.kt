@@ -49,6 +49,7 @@ class TcpNode(val name: String) {
 
     @Volatile private var serverSocket: ServerSocket? = null
     @Volatile private var serverPort: String? = null
+    @Volatile private var requestedServerPort: Int? = null
     private val clients = LinkedHashMap<Socket, ClientConnection>()
     private val pendingSends = ArrayDeque<PendingSend>()
     private var pendingJob: Job? = null
@@ -72,8 +73,15 @@ class TcpNode(val name: String) {
 
     @Synchronized
     fun startOrJoin(ip: String?, port: String) {
-        if (ip.isNullOrEmpty()) {
-            if (isRunning && serverSocket != null && serverPort == port) {
+        val cleanIp = ip?.trim()?.takeIf { it.isNotEmpty() }
+        val portInt = LocalServer.parseRoundedInt(port)
+        if (cleanIp == null) {
+            if (portInt == null || portInt !in 0..65535) {
+                recordError("tcp start failed: invalid port " + port.trim())
+                return
+            }
+            if (isRunning && requestedServerPort == portInt &&
+                (serverSocket != null || serverJob?.isActive == true)) {
                 return
             }
             stop()
@@ -82,13 +90,14 @@ class TcpNode(val name: String) {
                 generation = nextGeneration()
             }
             val session = ++sessionCounter
+            requestedServerPort = portInt
             isRunning = true
             serverJob = coroutineScope.launch {
                 try {
-                    startServer(port, session)
+                    startServer(portInt, session)
                 } catch (e: Exception) {
                     if (session == sessionCounter && e !is CancellationException) {
-                        recordError("tcp start failed on port $port: " + e.message.orEmpty())
+                        recordError("tcp start failed on port $portInt: " + e.message.orEmpty())
                     }
                     if (isRunning) {
                         Log.e(TAG, e.message.orEmpty(), e)
@@ -100,9 +109,14 @@ class TcpNode(val name: String) {
                 }
             }
         } else {
-            val target = "$ip:$port"
+            if (portInt == null || portInt !in 1..65535) {
+                recordError("tcp connect failed: invalid port " + port.trim())
+                return
+            }
+            val portText = portInt.toString()
+            val target = "$cleanIp:$portText"
             if (isRunning && (pendingTarget == target ||
-                    (clientSocket != null && connectedIP == ip && connectedPort == port))) {
+                    (clientSocket != null && connectedIP == cleanIp && connectedPort == portText))) {
                 return
             }
             clientGeneration++
@@ -122,11 +136,11 @@ class TcpNode(val name: String) {
             pendingTarget = target
             coroutineScope.launch {
                 try {
-                    connectToServer(ip, port, session, generation)
+                    connectToServer(cleanIp, portInt, session, generation)
                 } catch (e: Exception) {
                     if (session == sessionCounter && generation == clientGeneration &&
                         e !is CancellationException) {
-                        recordError("tcp connect failed to $ip:$port: " + e.message.orEmpty())
+                        recordError("tcp connect failed to $cleanIp:$portInt: " + e.message.orEmpty())
                     }
                     if (session == sessionCounter && generation == clientGeneration) {
                         resetClientConnectionState()
@@ -223,6 +237,7 @@ class TcpNode(val name: String) {
     fun stop() {
         sessionCounter++
         clientGeneration++
+        requestedServerPort = null
         if (!isRunning) {
             return
         }
@@ -506,11 +521,11 @@ class TcpNode(val name: String) {
         pendingJob = job
     }
 
-    private suspend fun startServer(port: String, session: Int) = withContext(Dispatchers.IO) {
+    private suspend fun startServer(port: Int, session: Int) = withContext(Dispatchers.IO) {
         if (session != sessionCounter) {
             return@withContext
         }
-        val server = ServerSocket(port.toInt())
+        val server = ServerSocket(port)
         if (session != sessionCounter || !isRunning) {
             try {
                 server.close()
@@ -520,10 +535,10 @@ class TcpNode(val name: String) {
             return@withContext
         }
         serverSocket = server
-        serverPort = port
+        serverPort = server.localPort.toString()
         lastError = ""
         lastActivityAt = System.currentTimeMillis()
-        connectedPort = port
+        connectedPort = serverPort
         connectedIP = getLocalIPAddress()
         while (isRunning && session == sessionCounter) {
             val idleSeconds = serverIdleTimeoutSeconds
@@ -615,10 +630,10 @@ class TcpNode(val name: String) {
         }
     }
 
-    private suspend fun connectToServer(ip: String, port: String, session: Int, generation: Int) = withContext(Dispatchers.IO) {
+    private suspend fun connectToServer(ip: String, port: Int, session: Int, generation: Int) = withContext(Dispatchers.IO) {
         val socket = Socket()
         try {
-            socket.connect(InetSocketAddress(ip, port.toInt()), 10000)
+            socket.connect(InetSocketAddress(ip, port), 10000)
         } catch (e: Exception) {
             try {
                 socket.close()
@@ -637,7 +652,7 @@ class TcpNode(val name: String) {
                     null
                 } else {
                     connectedIP = ip
-                    connectedPort = port
+                    connectedPort = port.toString()
                     clientSocket = socket
                     lastError = ""
                     accepted
@@ -966,6 +981,9 @@ class TcpNode(val name: String) {
             startNanos: Long,
             deadlineNanos: Long
         ): PingResult {
+            if (port !in 1..65535) {
+                return PingResult(false, -1)
+            }
             val token = LocalServer.newPingToken()
             var socket: Socket? = null
             try {

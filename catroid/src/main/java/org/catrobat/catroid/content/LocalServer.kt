@@ -4,6 +4,7 @@ import android.util.Log
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.security.SecureRandom
+import kotlin.math.roundToInt
 
 class LocalServer private constructor() {
     companion object {
@@ -38,10 +39,19 @@ class LocalServer private constructor() {
         @JvmStatic
         fun normServerKey(name: String?): String {
             val key = name?.trim().orEmpty()
-            if (key == "0" || key == "0.0") {
+            if (key.isEmpty() || key.toDoubleOrNull() == 0.0) {
                 return ""
             }
             return key
+        }
+
+        @JvmStatic
+        fun parseRoundedInt(text: String?): Int? {
+            val value = text?.trim()?.toDoubleOrNull() ?: return null
+            if (!value.isFinite() || value < -2147483648.0 || value > 2147483647.0) {
+                return null
+            }
+            return value.roundToInt()
         }
 
         @JvmStatic
@@ -213,7 +223,7 @@ class LocalServer private constructor() {
                         for (script in sprite.scriptList) {
                             if (script is WhenTcpMessageScript) {
                                 val brick = script.scriptBrick as? org.catrobat.catroid.content.bricks.WhenTcpMessageBrick
-                                if (brick != null && brick.resolveServerName(sprite).trim() != have) {
+                                if (brick != null && normServerKey(brick.resolveServerName(sprite)) != have) {
                                     continue
                                 }
                                 val vars = brick?.getVariables()?.filterNotNull().orEmpty()
@@ -250,7 +260,7 @@ class LocalServer private constructor() {
                         for (script in sprite.scriptList) {
                             if (script is WhenTcpDisconnectedScript) {
                                 val brick = script.scriptBrick as? org.catrobat.catroid.content.bricks.WhenTcpDisconnectedBrick
-                                if (brick != null && brick.resolveServerName(sprite).trim() != have) {
+                                if (brick != null && normServerKey(brick.resolveServerName(sprite)) != have) {
                                     continue
                                 }
                                 sprite.look.addAction(sprite.createSequenceAction(script))
