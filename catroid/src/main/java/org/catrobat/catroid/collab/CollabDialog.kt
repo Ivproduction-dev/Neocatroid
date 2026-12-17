@@ -346,7 +346,7 @@ class CollabDialog(
             actionRow.addView(Button(activity).apply {
                 text = activity.getString(R.string.collab_git_login_oauth)
                 setOnClickListener {
-                    val authUrl = "https://github.com/login/oauth/authorize?client_id=${clientId}&scope=repo&redirect_uri=NeoCatroid://github-callback"
+                    val authUrl = "https://github.com/login/oauth/authorize?client_id=${clientId}&scope=repo&redirect_uri=neocatroid://github-callback"
                     try {
                         activity.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(authUrl)))
                     } catch (e: Exception) {

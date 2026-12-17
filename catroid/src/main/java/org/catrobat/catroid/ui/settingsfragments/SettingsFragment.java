@@ -160,7 +160,7 @@ public class SettingsFragment extends PreferenceFragment {
 
 	public static final String SETTINGS_USE_CATBLOCKS = "settings_use_catblocks";
 
-	private static final String GITHUB_REDIRECT_URI = "NeoCatroid://github-callback";
+	private static final String GITHUB_REDIRECT_URI = "neocatroid://github-callback";
 
 	private static String getGitHubClientId() {
 		String buildConfigId = BuildConfig.GITHUB_CLIENT_ID;

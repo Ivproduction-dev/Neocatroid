@@ -1,5 +1,6 @@
 package org.catrobat.catroid.utils.git
 
+import android.content.Intent
 import android.os.Bundle
 import android.util.Log
 import androidx.appcompat.app.AppCompatActivity
@@ -20,24 +21,35 @@ class AuthCallbackActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleIntent(intent)
+    }
 
-        val uri = intent.data
-        if (uri != null && uri.toString().startsWith("NeoCatroid://github-callback")) {
-            val code = uri.getQueryParameter("code")
-            if (code != null) {
-                lifecycleScope.launch {
-                    val accessToken = exchangeCodeForToken(code)
-                    if (accessToken != null) {
-                        TokenManager.saveToken(this@AuthCallbackActivity, accessToken)
-                    } else {
-                        Log.e("AuthCallback", "Failed to get access token")
-                    }
-                    finish()
-                }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        val uri = intent?.data
+        val scheme = uri?.scheme
+        val host = uri?.host
+        if (!scheme.equals("neocatroid", true) || !host.equals("github-callback", true)) {
+            finish()
+            return
+        }
+        val code = uri?.getQueryParameter("code")
+        if (code.isNullOrEmpty()) {
+            finish()
+            return
+        }
+        lifecycleScope.launch {
+            val accessToken = exchangeCodeForToken(code)
+            if (accessToken != null) {
+                TokenManager.saveToken(this@AuthCallbackActivity, accessToken)
             } else {
-                finish()
+                Log.e("AuthCallback", "Failed to get access token")
             }
-        } else {
             finish()
         }
     }
