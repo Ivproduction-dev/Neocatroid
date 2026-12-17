@@ -13,6 +13,7 @@ import kotlinx.coroutines.runBlocking
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetSocketAddress
+import java.net.SocketTimeoutException
 
 data class UdpMessage(val seq: Long, val text: String, val fromIp: String, val fromPort: Int)
 
@@ -149,21 +150,32 @@ class UdpEndpoint(val name: String) {
         const val DEFAULT_PING_TIMEOUT_MS = 3000
 
         fun pingHost(ip: String, port: Int, timeoutMs: Int = DEFAULT_PING_TIMEOUT_MS): PingResult {
-            val token = System.currentTimeMillis().toString() + "-" + (Math.random() * Int.MAX_VALUE).toInt().toString()
-            val start = System.currentTimeMillis()
+            val token = LocalServer.newPingToken()
+            val startNanos = System.nanoTime()
+            val deadlineNanos = startNanos +
+                LocalServer.clampPingTimeoutMs(timeoutMs).toLong() * 1_000_000L
             var socket: DatagramSocket? = null
             try {
                 socket = DatagramSocket()
                 socket.broadcast = true
-                socket.soTimeout = timeoutMs
                 val out = (LocalServer.PING_PREFIX + token).toByteArray(Charsets.UTF_8)
                 socket.send(DatagramPacket(out, out.size, InetSocketAddress(ip, port)))
-                val buf = ByteArray(256)
-                val packet = DatagramPacket(buf, buf.size)
-                socket.receive(packet)
-                val reply = String(packet.data, 0, packet.length, Charsets.UTF_8)
-                if (reply == LocalServer.PONG_PREFIX + token) {
-                    return PingResult(true, System.currentTimeMillis() - start)
+                val expected = LocalServer.PONG_PREFIX + token
+                while (System.nanoTime() < deadlineNanos) {
+                    val remainingNanos = deadlineNanos - System.nanoTime()
+                    socket.soTimeout = ((remainingNanos + 999_999L) / 1_000_000L)
+                        .coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
+                    val buf = ByteArray(256)
+                    val packet = DatagramPacket(buf, buf.size)
+                    try {
+                        socket.receive(packet)
+                    } catch (e: SocketTimeoutException) {
+                        break
+                    }
+                    val reply = String(packet.data, 0, packet.length, Charsets.UTF_8)
+                    if (reply == expected) {
+                        return PingResult(true, (System.nanoTime() - startNanos) / 1_000_000L)
+                    }
                 }
             } catch (e: Exception) {
                 Log.w(TAG, e.message.orEmpty())

@@ -3,6 +3,7 @@ package org.catrobat.catroid.content
 import android.util.Log
 import java.net.InetSocketAddress
 import java.net.ServerSocket
+import java.security.SecureRandom
 
 class LocalServer private constructor() {
     companion object {
@@ -10,6 +11,19 @@ class LocalServer private constructor() {
         const val PING_PREFIX = "PING:"
         const val PONG_PREFIX = "PONG:"
         const val DEFAULT_NODE = ""
+        const val MIN_PING_TIMEOUT_MS = 100
+        const val MAX_PING_TIMEOUT_MS = 30000
+
+        private val pingRandom = SecureRandom()
+
+        fun clampPingTimeoutMs(timeoutMs: Int): Int {
+            return timeoutMs.coerceIn(MIN_PING_TIMEOUT_MS, MAX_PING_TIMEOUT_MS)
+        }
+
+        fun newPingToken(): String {
+            return System.currentTimeMillis().toString() + "-" +
+                pingRandom.nextInt(Int.MAX_VALUE).toString()
+        }
 
         private val nodes = mutableMapOf<String, TcpNode>()
 

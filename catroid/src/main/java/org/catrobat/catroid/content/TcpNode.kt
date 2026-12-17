@@ -156,7 +156,7 @@ class TcpNode(val name: String) {
         synchronized(sendLock) {
             val targets: List<ClientConnection>
             synchronized(clients) {
-                targets = clients.values.toList()
+                targets = clients.values.filter { !it.pingOnly }
             }
             if (targets.isNotEmpty() && pendingSends.isEmpty()) {
                 for (data in datas) {
@@ -181,24 +181,28 @@ class TcpNode(val name: String) {
     }
 
     fun pingPeer(timeoutMs: Int = PING_TIMEOUT_MS): PingResult {
-        val deadline = System.currentTimeMillis() + timeoutMs.coerceAtLeast(200)
+        val startNanos = System.nanoTime()
+        val deadlineNanos = startNanos +
+            LocalServer.clampPingTimeoutMs(timeoutMs).toLong() * 1_000_000L
         val localPort = serverPort?.toIntOrNull()
         if (serverSocket != null && localPort != null) {
-            val remaining = (deadline - System.currentTimeMillis()).toInt().coerceAtLeast(200)
-            return pingHost("127.0.0.1", localPort, remaining)
+            return pingHostUntil("127.0.0.1", localPort, startNanos, deadlineNanos)
         }
         var ip = connectedIP
         var port = connectedPort?.toIntOrNull()
-        while ((ip == null || port == null) && isRunning && System.currentTimeMillis() < deadline) {
-            Thread.sleep(20)
+        while ((ip == null || port == null) && isRunning && System.nanoTime() < deadlineNanos) {
+            val remainingMs = (deadlineNanos - System.nanoTime()) / 1_000_000L
+            if (remainingMs <= 0) {
+                break
+            }
+            Thread.sleep(minOf(20L, remainingMs))
             ip = connectedIP
             port = connectedPort?.toIntOrNull()
         }
-        if (ip == null || port == null) {
+        if (ip == null || port == null || System.nanoTime() >= deadlineNanos) {
             return PingResult(false, -1)
         }
-        val remaining = (deadline - System.currentTimeMillis()).toInt().coerceAtLeast(200)
-        return pingHost(ip, port, remaining)
+        return pingHostUntil(ip, port, startNanos, deadlineNanos)
     }
 
     @Synchronized
@@ -305,12 +309,18 @@ class TcpNode(val name: String) {
 
     private data class PendingSend(val data: ByteArray, val deadlineMs: Long)
 
-    private inner class ClientConnection(val socket: Socket, val out: OutputStream) {
+    private inner class ClientConnection(
+        val socket: Socket,
+        val out: OutputStream,
+        val serverSide: Boolean
+    ) {
         val queue = Channel<ByteArray>(SEND_QUEUE_CAPACITY, BufferOverflow.DROP_OLDEST) {
             droppedSendCount.incrementAndGet()
         }
         @Volatile var writerJob: Job? = null
         @Volatile var suppressDisconnectEvent = false
+        @Volatile var pingOnly = false
+        @Volatile var sawRegularMessage = false
 
         fun enqueue(data: ByteArray) {
             if (queue.trySend(data).isFailure) {
@@ -382,7 +392,7 @@ class TcpNode(val name: String) {
                         } else {
                             val targets: List<ClientConnection>
                             synchronized(clients) {
-                                targets = clients.values.toList()
+                                targets = clients.values.filter { !it.pingOnly }
                             }
                             if (targets.isNotEmpty()) {
                                 val datas = pendingSends.map { it.data }
@@ -529,7 +539,7 @@ class TcpNode(val name: String) {
                 } catch (e: Exception) {
                     Log.w(TAG, e.message.orEmpty())
                 }
-                val connection = ClientConnection(socket, socket.getOutputStream())
+                val connection = ClientConnection(socket, socket.getOutputStream(), respectLimit)
                 clients[socket] = connection
                 startWriter(connection)
                 connection
@@ -590,6 +600,9 @@ class TcpNode(val name: String) {
                     continue
                 }
                 if (message.startsWith(LocalServer.PING_PREFIX)) {
+                    if (connection.serverSide && !connection.sawRegularMessage) {
+                        connection.pingOnly = true
+                    }
                     val data = (LocalServer.PONG_PREFIX + message.removePrefix(LocalServer.PING_PREFIX) + "\n").toByteArray(Charsets.UTF_8)
                     val target: ClientConnection?
                     synchronized(clients) {
@@ -604,6 +617,8 @@ class TcpNode(val name: String) {
                 if (message.startsWith(LocalServer.PONG_PREFIX)) {
                     continue
                 }
+                connection.sawRegularMessage = true
+                connection.pingOnly = false
                 val isBroadcastEcho = message.startsWith(ALL_ECHO_PREFIX)
                 val isBroadcast = isBroadcastEcho || message.startsWith(ALL_PREFIX)
                 val cleanMessage = when {
@@ -634,6 +649,9 @@ class TcpNode(val name: String) {
                             targets = clients.entries.toList()
                         }
                         for (entry in targets) {
+                            if (entry.value.pingOnly) {
+                                continue
+                            }
                             if (!isBroadcastEcho && entry.key === socket) {
                                 continue
                             }
@@ -642,11 +660,12 @@ class TcpNode(val name: String) {
                     }
                 }
             }
-            if (sawEof && isRunning && !socket.isClosed) {
+            if (sawEof && isRunning && !socket.isClosed && !connection.pingOnly) {
                 LocalServer.fireTcpDisconnectedEvent("eof", name)
             }
         } catch (e: Exception) {
-            if (isRunning && (!socket.isClosed || !connection.suppressDisconnectEvent)) {
+            if (isRunning && !connection.pingOnly &&
+                (!socket.isClosed || !connection.suppressDisconnectEvent)) {
                 if (e is java.net.SocketTimeoutException) {
                     LocalServer.fireTcpDisconnectedEvent("timeout", name)
                 } else {
@@ -735,19 +754,29 @@ class TcpNode(val name: String) {
         const val ACCEPT_POLL_MS = 1000L
 
         fun pingHost(ip: String, port: Int, timeoutMs: Int = PING_TIMEOUT_MS): PingResult {
-            val token = System.currentTimeMillis().toString() + "-" + (Math.random() * Int.MAX_VALUE).toInt().toString()
-            val start = System.currentTimeMillis()
+            val startNanos = System.nanoTime()
+            val deadlineNanos = startNanos +
+                LocalServer.clampPingTimeoutMs(timeoutMs).toLong() * 1_000_000L
+            return pingHostUntil(ip, port, startNanos, deadlineNanos)
+        }
+
+        internal fun pingHostUntil(
+            ip: String,
+            port: Int,
+            startNanos: Long,
+            deadlineNanos: Long
+        ): PingResult {
+            val token = LocalServer.newPingToken()
             var socket: Socket? = null
             try {
                 socket = Socket()
-                socket.connect(InetSocketAddress(ip, port), timeoutMs)
-                socket.soTimeout = timeoutMs
+                socket.connect(InetSocketAddress(ip, port), remainingMs(deadlineNanos))
                 val out = socket.getOutputStream()
                 out.write((LocalServer.PING_PREFIX + token + "\n").toByteArray(Charsets.UTF_8))
                 out.flush()
-                val reply = readSingleLine(socket.getInputStream(), 256, timeoutMs)
+                val reply = readSingleLine(socket, 256, deadlineNanos)
                 if (reply == LocalServer.PONG_PREFIX + token) {
-                    return PingResult(true, System.currentTimeMillis() - start)
+                    return PingResult(true, (System.nanoTime() - startNanos) / 1_000_000L)
                 }
             } catch (e: Exception) {
                 Log.w(TAG, e.message.orEmpty())
@@ -761,13 +790,23 @@ class TcpNode(val name: String) {
             return PingResult(false, -1)
         }
 
-        private fun readSingleLine(input: InputStream, maxBytes: Int, timeoutMs: Int): String? {
-            val deadline = System.currentTimeMillis() + timeoutMs
+        private fun remainingMs(deadlineNanos: Long): Int {
+            val remainingNanos = deadlineNanos - System.nanoTime()
+            if (remainingNanos <= 0) {
+                return 1
+            }
+            return ((remainingNanos + 999_999L) / 1_000_000L)
+                .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        }
+
+        private fun readSingleLine(socket: Socket, maxBytes: Int, deadlineNanos: Long): String? {
+            val input = socket.getInputStream()
             val buf = ByteArrayOutputStream(64)
             while (true) {
-                if (System.currentTimeMillis() > deadline) {
+                if (System.nanoTime() >= deadlineNanos) {
                     return null
                 }
+                socket.soTimeout = remainingMs(deadlineNanos)
                 val b = try {
                     input.read()
                 } catch (e: IOException) {
