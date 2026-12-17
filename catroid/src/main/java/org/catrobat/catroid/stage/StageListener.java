@@ -394,6 +394,10 @@ public class StageListener implements ApplicationListener {
 
 	private final java.util.concurrent.atomic.AtomicInteger cloneCounter = new java.util.concurrent.atomic.AtomicInteger(1);
 	private final Map<Integer, Sprite> clonesByIndex = new HashMap<>();
+	private final Map<String, List<Sprite>> clonesByBaseName = new HashMap<>();
+	private final Map<Sprite, List<Sprite>> spriteAndClonesCache = new java.util.IdentityHashMap<>();
+	private volatile boolean clonesCacheDirty = true;
+	private volatile int clonesCacheSpritesSize = -1;
 	private final SpriteController spriteController = new SpriteController();
 
 	private String lastFragmentShaderCode = null;
@@ -532,6 +536,7 @@ public class StageListener implements ApplicationListener {
 			lightmapRenderer.dropProxies();
 		}
 		sprites = new CopyOnWriteArrayList<>(scene.getSpriteList());
+		invalidateClonesCache();
 		loadGlobalSprites();
 		LookAtlas.invalidate();
 		Sprite.recalculateLookListener(sprites);
@@ -1345,6 +1350,7 @@ public class StageListener implements ApplicationListener {
 		copy.cloneIndex = next;
 		sprites.add(copy);
 		clonesByIndex.put(next, copy);
+		invalidateClonesCache();
 		ensurePhysicsBodyClean(copy);
 		copy.initializeEventThreads(EventId.START_AS_CLONE);
 		copy.initConditionScriptTriggers();
@@ -1380,6 +1386,7 @@ public class StageListener implements ApplicationListener {
 		copy.cloneIndex = next;
 		sprites.add(copy);
 		clonesByIndex.put(next, copy);
+		invalidateClonesCache();
 		ensurePhysicsBodyClean(copy);
 		copy.initializeEventThreads(EventId.START_AS_CLONE);
 		copy.initConditionScriptTriggers();
@@ -1421,6 +1428,7 @@ public class StageListener implements ApplicationListener {
 		boolean removedSprite = sprites.remove(sprite);
 		if (removedSprite) {
 			clonesByIndex.remove(sprite.cloneIndex);
+			invalidateClonesCache();
 			pinnedSpriteWorldPositions.remove(sprite);
 			removeBubbleActorForSprite(sprite);
 			sprite.look.destroy();
@@ -1471,25 +1479,83 @@ public class StageListener implements ApplicationListener {
 		StageActivity.resetNumberOfClonedSprites();
 		cloneCounter.set(1);
 		clonesByIndex.clear();
+		invalidateClonesCache();
+	}
+
+	private void invalidateClonesCache() {
+		clonesCacheDirty = true;
+	}
+
+	private void rebuildClonesCacheIfNeeded() {
+		if (!clonesCacheDirty && clonesCacheSpritesSize == sprites.size()) {
+			return;
+		}
+		synchronized (clonesByBaseName) {
+			if (!clonesCacheDirty && clonesCacheSpritesSize == sprites.size()) {
+				return;
+			}
+			clonesByBaseName.clear();
+			spriteAndClonesCache.clear();
+			for (Sprite spriteOfStage : sprites) {
+				if (spriteOfStage.isClone) {
+					String baseName = cloneBaseName(spriteOfStage.getName());
+					List<Sprite> clones = clonesByBaseName.get(baseName);
+					if (clones == null) {
+						clones = new ArrayList<>();
+						clonesByBaseName.put(baseName, clones);
+					}
+					clones.add(spriteOfStage);
+				}
+			}
+			clonesCacheSpritesSize = sprites.size();
+			clonesCacheDirty = false;
+		}
+	}
+
+	private static String cloneBaseName(String name) {
+		int end = name.length();
+		int digitStart = end;
+		while (digitStart > 0) {
+			char c = name.charAt(digitStart - 1);
+			if (c < '0' || c > '9') {
+				break;
+			}
+			digitStart--;
+		}
+		if (digitStart == end || digitStart < 2
+				|| name.charAt(digitStart - 1) != 'c'
+				|| name.charAt(digitStart - 2) != '-') {
+			return name;
+		}
+		return name.substring(0, digitStart - 2);
 	}
 
 	public List<Sprite> getAllClonesOfSprite(Sprite sprite) {
-		List<Sprite> clonesOfSprite = new ArrayList<>();
-		for (Sprite spriteOfStage : sprites) {
-			if (spriteIsCloneOfSprite(sprite, spriteOfStage)) {
-				clonesOfSprite.add(spriteOfStage);
+		rebuildClonesCacheIfNeeded();
+		synchronized (clonesByBaseName) {
+			List<Sprite> clones = clonesByBaseName.get(sprite.getName());
+			if (clones == null) {
+				return new ArrayList<>();
 			}
+			return new ArrayList<>(clones);
 		}
-		return clonesOfSprite;
 	}
 
-	private Boolean spriteIsCloneOfSprite(Sprite sprite, Sprite cloneSprite) {
-		if (!cloneSprite.isClone) {
-			return false;
+	public List<Sprite> getSpriteAndClones(Sprite sprite) {
+		rebuildClonesCacheIfNeeded();
+		synchronized (clonesByBaseName) {
+			List<Sprite> combined = spriteAndClonesCache.get(sprite);
+			if (combined == null) {
+				combined = new ArrayList<>();
+				combined.add(sprite);
+				List<Sprite> clones = clonesByBaseName.get(sprite.getName());
+				if (clones != null) {
+					combined.addAll(clones);
+				}
+				spriteAndClonesCache.put(sprite, combined);
+			}
+			return combined;
 		}
-		String cloneNameExtensionRegexPattern = "\\-c\\d+$";
-		String[] splitCloneNameStrings = cloneSprite.getName().split(cloneNameExtensionRegexPattern);
-		return splitCloneNameStrings[0].contentEquals(sprite.getName());
 	}
 
 	private void disposeClonedSprites() {
@@ -3446,6 +3512,7 @@ public class StageListener implements ApplicationListener {
 	}
 
 	private void rebuildCloneIndex() {
+		invalidateClonesCache();
 		clonesByIndex.clear();
 		for (Sprite sprite : sprites) {
 			if (sprite.isClone) {

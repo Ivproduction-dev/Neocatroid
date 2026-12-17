@@ -206,6 +206,42 @@ public class Look extends Image {
 
     private final transient float[] hitboxVertices = new float[8];
     private final transient Polygon hitboxPolygon = new Polygon(hitboxVertices);
+    private transient Rectangle cachedHitbox;
+    private transient float cachedHitboxX;
+    private transient float cachedHitboxY;
+    private transient float cachedHitboxWidth;
+    private transient float cachedHitboxHeight;
+    private transient float cachedHitboxRotation;
+
+    private static final java.util.Set<Look> collisionDirtyLooks =
+            java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Look, Boolean>());
+    private static boolean collisionDirtyOverflow;
+
+    public void markCollisionDirty() {
+        synchronized (collisionDirtyLooks) {
+            if (collisionDirtyLooks.size() > 8192) {
+                collisionDirtyLooks.clear();
+                collisionDirtyOverflow = true;
+            }
+            collisionDirtyLooks.add(this);
+        }
+    }
+
+    public static java.util.List<Look> consumeCollisionDirtyLooks() {
+        synchronized (collisionDirtyLooks) {
+            if (collisionDirtyOverflow) {
+                collisionDirtyOverflow = false;
+                collisionDirtyLooks.clear();
+                return null;
+            }
+            if (collisionDirtyLooks.isEmpty()) {
+                return java.util.Collections.emptyList();
+            }
+            java.util.List<Look> dirty = new java.util.ArrayList<>(collisionDirtyLooks);
+            collisionDirtyLooks.clear();
+            return dirty;
+        }
+    }
 
 	public Look(final Sprite sprite) {
 		this.sprite = sprite;
@@ -453,11 +489,13 @@ public class Look extends Image {
 
 	public void setHeightV(Float value) {
 		height = value;
+		markCollisionDirty();
 		this.setScaleY(value);
 	}
 
 	public void setWidthV(Float value) {
 		width = value;
+		markCollisionDirty();
 		this.setScaleX(value);
 	}
 
@@ -837,6 +875,7 @@ public class Look extends Image {
 	@Override
 	protected void positionChanged() {
 		collisionDirty.set(true);
+		markCollisionDirty();
 		super.positionChanged();
 
 		if (sprite != null && sprite.penConfiguration != null && sprite.penConfiguration.isPenDown()
@@ -878,12 +917,14 @@ public class Look extends Image {
 	@Override
 	protected void rotationChanged() {
 		collisionDirty.set(true);
+		markCollisionDirty();
 		super.rotationChanged();
 	}
 
 	@Override
 	protected void sizeChanged() {
 		collisionDirty.set(true);
+		markCollisionDirty();
 		super.sizeChanged();
 	}
 
@@ -948,6 +989,7 @@ public class Look extends Image {
 			this.lookData = lookData;
 			this.lookData2 = lookData;
 			collisionDirty.set(true);
+			markCollisionDirty();
 			refreshTextures(false);
 		}
 	}
@@ -956,6 +998,7 @@ public class Look extends Image {
 		if (this.lookData2 != lookData) {
 			this.lookData2 = lookData;
 			collisionDirty.set(true);
+			markCollisionDirty();
 			refreshTextures(false);
 		}
 	}
@@ -1191,10 +1234,16 @@ public class Look extends Image {
 	}
 
     public Rectangle getHitbox() {
-        float x = getXInUserInterfaceDimensionUnit() - getWidthInUserInterfaceDimensionUnit() / 2;
-        float y = getYInUserInterfaceDimensionUnit() - getHeightInUserInterfaceDimensionUnit() / 2;
         float w = getWidthInUserInterfaceDimensionUnit();
         float h = getHeightInUserInterfaceDimensionUnit();
+        float x = getXInUserInterfaceDimensionUnit() - w / 2;
+        float y = getYInUserInterfaceDimensionUnit() - h / 2;
+        float rotation = getRotation();
+        if (cachedHitbox != null && cachedHitboxX == x && cachedHitboxY == y
+                && cachedHitboxWidth == w && cachedHitboxHeight == h
+                && cachedHitboxRotation == rotation) {
+            return cachedHitbox;
+        }
 
         hitboxVertices[0] = x; hitboxVertices[1] = y;
         hitboxVertices[2] = x; hitboxVertices[3] = y + h;
@@ -1203,9 +1252,15 @@ public class Look extends Image {
         hitboxPolygon.setVertices(hitboxVertices);
         hitboxPolygon.setPosition(0, 0);
         hitboxPolygon.setOrigin(x + w / 2f, y + h / 2f);
-        hitboxPolygon.setRotation(getRotation());
+        hitboxPolygon.setRotation(rotation);
 
-        return hitboxPolygon.getBoundingRectangle();
+        cachedHitbox = hitboxPolygon.getBoundingRectangle();
+        cachedHitboxX = x;
+        cachedHitboxY = y;
+        cachedHitboxWidth = w;
+        cachedHitboxHeight = h;
+        cachedHitboxRotation = rotation;
+        return cachedHitbox;
     }
 
 	public void setMotionDirectionInUserInterfaceDimensionUnit(float degrees) {
@@ -1253,6 +1308,7 @@ public class Look extends Image {
 		}
 		height = percent / 100f;
 		width = percent / 100f;
+		markCollisionDirty();
 		setScale(percent / 100f, percent / 100f);
 	}
 

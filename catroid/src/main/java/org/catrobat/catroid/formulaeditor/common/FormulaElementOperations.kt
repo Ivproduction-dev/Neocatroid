@@ -231,9 +231,7 @@ object FormulaElementOperations {
 
     @JvmStatic
     fun getAllClones(sprite: Sprite, stageListener: StageListener?): List<Sprite> {
-        return stageListener?.let {
-            listOf(sprite) + it.getAllClonesOfSprite(sprite)
-        } ?: listOf(sprite)
+        return stageListener?.getSpriteAndClones(sprite) ?: listOf(sprite)
     }
 
     @JvmStatic
@@ -345,7 +343,10 @@ object FormulaElementOperations {
             )
             else -> getAllClones(secondSprite, stageListener)
         }
-        return interpretLookCollision(firstLook, toLooks(sprites))
+        val useGrid = secondSprite !is GroupSprite && stageListener != null
+        return Conversions.booleanToDouble(
+            CollisionDetection.checkCollisionWithAny(firstLook, sprites, useGrid)
+        )
     }
 
     @Suppress("TooGenericExceptionCaught")
