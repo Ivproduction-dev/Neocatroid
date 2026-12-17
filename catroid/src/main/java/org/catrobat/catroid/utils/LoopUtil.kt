@@ -24,6 +24,7 @@
 package org.catrobat.catroid.utils
 
 import org.catrobat.catroid.ProjectManager
+import org.catrobat.catroid.embroidery.RunningStitch
 import org.catrobat.catroid.content.Script
 import org.catrobat.catroid.content.UserDefinedScript
 import org.catrobat.catroid.content.bricks.Brick
@@ -92,6 +93,9 @@ object LoopUtil {
 
     @JvmStatic
     fun isAnyStitchRunning(): Boolean {
+        if (!RunningStitch.hasRunningStitch()) {
+            return false
+        }
         ProjectManager.getInstance() ?: return false
         ProjectManager.getInstance().currentProject ?: return false
         ProjectManager.getInstance().currentProject.spriteListWithClones?.forEach {

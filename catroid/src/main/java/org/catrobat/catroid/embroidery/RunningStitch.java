@@ -27,6 +27,7 @@ import org.catrobat.catroid.content.Sprite;
 
 public class RunningStitch {
 	private Sprite sprite;
+	private static int runningCount = 0;
 	private boolean isRunning = false;
 	private RunningStitchType type;
 
@@ -34,7 +35,7 @@ public class RunningStitch {
 		if (sprite != null && type != null) {
 			this.sprite = sprite;
 			this.type = type;
-			isRunning = true;
+			setRunning(true);
 		}
 	}
 
@@ -53,22 +54,33 @@ public class RunningStitch {
 	}
 
 	public void pause() {
-		isRunning = false;
+		setRunning(false);
 	}
 
 	public void resume() {
 		if (type != null) {
-			isRunning = true;
+			setRunning(true);
 		}
 	}
 
 	public void deactivate() {
-		isRunning = false;
+		setRunning(false);
 		type = null;
 		sprite = null;
 	}
 
 	public boolean isRunning() {
 		return isRunning;
+	}
+
+	public static boolean hasRunningStitch() {
+		return runningCount > 0;
+	}
+
+	private void setRunning(boolean running) {
+		if (isRunning != running) {
+			isRunning = running;
+			runningCount += running ? 1 : -1;
+		}
 	}
 }
