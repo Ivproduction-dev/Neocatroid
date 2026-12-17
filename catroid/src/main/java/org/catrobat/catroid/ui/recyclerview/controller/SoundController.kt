@@ -44,13 +44,22 @@ class SoundController {
         return SoundInfo(name, file)
     }
 
+    private fun findExisting(soundToCopy: SoundInfo?, dstSprite: Sprite?): SoundInfo? {
+        val soundList = dstSprite?.soundList ?: return null
+        if (soundToCopy != null) {
+            soundList.firstOrNull { it === soundToCopy }?.let { return it }
+        }
+        val file = soundToCopy?.file ?: return soundList.firstOrNull()
+        val checksum = Utils.md5Checksum(file)
+        return soundList.firstOrNull {
+            it.file == null || it.file == file || Utils.md5Checksum(it.file) == checksum
+        }
+    }
+
     @Throws(IOException::class)
     fun findOrCopy(soundToCopy: SoundInfo?, dstScene: Scene?, dstSprite: Sprite?): SoundInfo {
-        dstSprite?.soundList?.forEach {
-            if (compareByChecksum(it.file, soundToCopy?.file)) {
-                return it
-            }
-        }
+        val existingCopy = findExisting(soundToCopy, dstSprite)
+        if (existingCopy != null) return existingCopy
         val copiedSound = copy(soundToCopy, dstScene, dstSprite)
         dstSprite?.soundList?.add(copiedSound)
         return copiedSound
@@ -75,11 +84,8 @@ class SoundController {
 
     @Throws(IOException::class)
     fun packForSprite(soundToPack: SoundInfo?, dstSprite: Sprite?): SoundInfo {
-        dstSprite?.soundList?.forEach {
-            if (compareByChecksum(it.file, soundToPack?.file)) {
-                return it
-            }
-        }
+        val existingCopy = findExisting(soundToPack, dstSprite)
+        if (existingCopy != null) return existingCopy
         val file = StorageOperations.copyFileToDir(
             soundToPack?.file,
             BackpackListManager.getInstance().backpackSoundDirectory
@@ -99,24 +105,12 @@ class SoundController {
 
     @Throws(IOException::class)
     fun unpackForSprite(soundToUnpack: SoundInfo?, dstScene: Scene?, dstSprite: Sprite?): SoundInfo {
-        dstSprite?.soundList?.forEach {
-            if (compareByChecksum(it.file, soundToUnpack?.file)) {
-                return it
-            }
-        }
+        val existingCopy = findExisting(soundToUnpack, dstSprite)
+        if (existingCopy != null) return existingCopy
         val soundInfo = unpack(soundToUnpack, dstScene, dstSprite)
         dstSprite?.soundList?.add(soundInfo)
         return soundInfo
     }
 
     private fun getSoundDir(scene: Scene?): File = File(scene?.directory, Constants.SOUND_DIRECTORY_NAME)
-
-    private fun compareByChecksum(file1: File?, file2: File?): Boolean {
-        if (file1 == null || file2 == null) {
-            return true
-        }
-        val checksum1 = Utils.md5Checksum(file1)
-        val checksum2 = Utils.md5Checksum(file2)
-        return checksum1 == checksum2
-    }
 }

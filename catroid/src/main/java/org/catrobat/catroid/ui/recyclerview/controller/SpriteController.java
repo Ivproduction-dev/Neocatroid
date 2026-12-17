@@ -109,7 +109,7 @@ public class SpriteController {
 	}
 
 	public Sprite copyForCloneBrick(Sprite spriteToCopy) {
-		Sprite sprite = new Sprite(spriteToCopy.getName() + "-c" + StageActivity
+		Sprite sprite = Sprite.createCloneSprite(spriteToCopy.getName() + "-c" + StageActivity
 				.getAndIncrementNumberOfClonedSprites());
 		Project currentProject = ProjectManager.getInstance().getCurrentProject();
 		Scene currentScene = ProjectManager.getInstance().getCurrentlyEditedScene();
@@ -174,7 +174,7 @@ public class SpriteController {
 	}
 
 	public Sprite copyForCloneBrick(Sprite spriteToCopy, String name) {
-		Sprite sprite = new Sprite(name);
+		Sprite sprite = Sprite.createCloneSprite(name);
 		Project currentProject = ProjectManager.getInstance().getCurrentProject();
 		Scene currentScene = ProjectManager.getInstance().getCurrentlyEditedScene();
 

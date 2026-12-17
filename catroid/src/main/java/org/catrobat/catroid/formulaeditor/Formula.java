@@ -60,6 +60,9 @@ public class Formula implements Serializable {
     private transient boolean cachedNumberFromInit = false;
     private transient boolean cachedStringFromInit = false;
 
+	private Formula() {
+	}
+
 	public Formula(FormulaElement formulaElement) {
 		if (formulaElement == null) {
 			formulaElement = new FormulaElement(ElementType.NUMBER, "0", null);
@@ -423,7 +426,9 @@ public class Formula implements Serializable {
 	@Override
 	public Formula clone() {
 		if (formulaTree != null) {
-			return new Formula(formulaTree.clone());
+			Formula clone = new Formula();
+			clone.formulaTree = formulaTree.clone();
+			return clone;
 		}
 
 		return new Formula(0);

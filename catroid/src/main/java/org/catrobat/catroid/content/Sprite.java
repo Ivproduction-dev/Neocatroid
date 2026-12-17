@@ -110,10 +110,10 @@ public class Sprite implements Nameable, Serializable {
 
 	private static volatile boolean hasLookListener;
 
-	public transient Look look = new Look(this);
-	public transient PenConfiguration penConfiguration = new PenConfiguration();
-	public transient RunningStitch runningStitch = new RunningStitch();
-	public transient Plot plot = new Plot();
+	public transient Look look;
+	public transient PenConfiguration penConfiguration;
+	public transient RunningStitch runningStitch;
+	public transient Plot plot;
 	private transient boolean convertToSprite = false;
 	private transient boolean convertToGroupItemSprite = false;
 	private transient String runtimeName;
@@ -197,12 +197,26 @@ public class Sprite implements Nameable, Serializable {
 	private transient float glidingVelocityY = 0f;
 
 	public Sprite() {
+		look = new Look(this);
+		resetDrawingState();
 	}
 
 	public Sprite(String name) {
+		this(name, true);
+	}
+
+	private Sprite(String name, boolean initDrawingState) {
 		this.name = name;
 		this.spriteId = UUID.randomUUID().toString();
 		this.runtimeName = name;
+		if (initDrawingState) {
+			look = new Look(this);
+			resetDrawingState();
+		}
+	}
+
+	public static Sprite createCloneSprite(String name) {
+		return new Sprite(name, false);
 	}
 
 	public String getSpriteId() {
@@ -1190,6 +1204,8 @@ public class Sprite implements Nameable, Serializable {
 	}
 
 	public Sprite(Sprite sprite, Scene destinationScene) throws IOException {
+		look = new Look(this);
+		resetDrawingState();
 		try {
 			copyLooksAndSounds(sprite, destinationScene, false);
 		} catch (IOException e) {

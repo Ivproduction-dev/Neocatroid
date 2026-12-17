@@ -52,10 +52,19 @@ class LookController {
         return LookData(name, file).also { carryHitboxes(lookToCopy, it) }
     }
 
+    private fun findExisting(lookToCopy: LookData?, dstSprite: Sprite?): LookData? {
+        val lookList = dstSprite?.lookList ?: return null
+        if (lookToCopy != null) {
+            lookList.firstOrNull { it === lookToCopy }?.let { return it }
+        }
+        val file = lookToCopy?.file ?: return lookList.firstOrNull()
+        val checksum = Utils.md5Checksum(file)
+        return lookList.firstOrNull { it.file == file || Utils.md5Checksum(it.file) == checksum }
+    }
+
     @Throws(IOException::class)
     fun findOrCopy(lookToCopy: LookData?, dstScene: Scene?, dstSprite: Sprite?): LookData {
-        val existingCopy =
-            dstSprite?.lookList?.firstOrNull { it.file.checksumEquals(lookToCopy?.file) }
+        val existingCopy = findExisting(lookToCopy, dstSprite)
         if (existingCopy != null) return existingCopy
 
         val copiedLook = copy(lookToCopy, dstScene, dstSprite)
@@ -85,8 +94,7 @@ class LookController {
 
     @Throws(IOException::class)
     fun packForSprite(lookToPack: LookData?, dstSprite: Sprite?): LookData {
-        val existingCopy =
-            dstSprite?.lookList?.firstOrNull { it.file.checksumEquals(lookToPack?.file) }
+        val existingCopy = findExisting(lookToPack, dstSprite)
         if (existingCopy != null) return existingCopy
 
         val file = StorageOperations.copyFileToDir(
@@ -110,8 +118,7 @@ class LookController {
 
     @Throws(IOException::class)
     fun unpackForSprite(lookToUnpack: LookData?, dstScene: Scene?, dstSprite: Sprite?): LookData {
-        val existingCopy =
-            dstSprite?.lookList?.firstOrNull { it.file.checksumEquals(lookToUnpack?.file) }
+        val existingCopy = findExisting(lookToUnpack, dstSprite)
         if (existingCopy != null) return existingCopy
 
         val lookData = unpack(lookToUnpack, dstScene, dstSprite)
@@ -121,13 +128,4 @@ class LookController {
 
     private fun getImageDir(scene: Scene?): File =
         File(scene?.directory, Constants.IMAGE_DIRECTORY_NAME)
-
-    private fun File.checksumEquals(file: File?): Boolean {
-        if (file == null) {
-            return true
-        }
-        val checksum1 = Utils.md5Checksum(this)
-        val checksum2 = Utils.md5Checksum(file)
-        return checksum1 == checksum2
-    }
 }
