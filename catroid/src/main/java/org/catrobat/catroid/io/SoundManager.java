@@ -36,7 +36,6 @@ import org.catrobat.catroid.content.Sprite;
 import org.catrobat.catroid.stage.StageActivity;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -52,9 +51,12 @@ public class SoundManager {
 	private static final SoundManager INSTANCE = new SoundManager();
 
 	private final List<MediaPlayerWithSoundDetails> mediaPlayers = new ArrayList<>(MAX_MEDIA_PLAYERS);
-	private float volume = 70.0f;
-	private float pan = 0.0f;
-	private float pitch = 1.0f;
+	private long lastAllMediaPlayersInUseLogMillis;
+	private long lastUnrecognizedFormatLogMillis;
+	private long lastNoPreparedSoundLogMillis;
+	private volatile float volume = 70.0f;
+	private volatile float pan = 0.0f;
+	private volatile float pitch = 1.0f;
 
 	private final Set<SoundFilePathWithSprite> recentlyStoppedSoundfilePaths = new HashSet<>();
 
@@ -162,7 +164,11 @@ public class SoundManager {
 			setVolume(volume);
 			return mediaPlayer;
 		}
-		Log.d(TAG, "All MediaPlayer instances in use");
+		long nowMillis = System.currentTimeMillis();
+		if (nowMillis - lastAllMediaPlayersInUseLogMillis >= 1000L) {
+			lastAllMediaPlayersInUseLogMillis = nowMillis;
+			Log.d(TAG, "All MediaPlayer instances in use");
+		}
 		return null;
 	}
 
@@ -179,7 +185,7 @@ public class SoundManager {
 		}
 	}
 
-	public synchronized float getVolume() {
+	public float getVolume() {
 		return this.volume;
 	}
 
@@ -196,7 +202,7 @@ public class SoundManager {
 		}
 	}
 
-	public synchronized float getPan() {
+	public float getPan() {
 		return this.pan;
 	}
 
@@ -213,7 +219,7 @@ public class SoundManager {
 		}
 	}
 
-	public synchronized float getPitch() {
+	public float getPitch() {
 		return this.pitch;
 	}
 
@@ -252,16 +258,40 @@ public class SoundManager {
 		}
 	}
 
-	private static final java.util.Set<String> VALID_AUDIO_EXTENSIONS = new HashSet<>(
-			Arrays.asList(".mp3", ".wav", ".ogg", ".m4a", ".flac", ".aac", ".wma", ".mid", ".midi", ".xmf", ".mxmf"));
+	private static final String[] VALID_AUDIO_EXTENSIONS = {
+			".mp3", ".wav", ".ogg", ".m4a", ".flac", ".aac", ".wma", ".mid", ".midi", ".xmf", ".mxmf"};
 
 	private void isValidAudioFormat(String path) {
 		if (path == null) return;
-		String lower = path.toLowerCase();
-		boolean valid = VALID_AUDIO_EXTENSIONS.stream().anyMatch(ext -> lower.endsWith(ext));
-		if (!valid) {
+		for (String extension : VALID_AUDIO_EXTENSIONS) {
+			if (endsWithIgnoreCase(path, extension)) {
+				return;
+			}
+		}
+		long nowMillis = System.currentTimeMillis();
+		if (nowMillis - lastUnrecognizedFormatLogMillis >= 1000L) {
+			lastUnrecognizedFormatLogMillis = nowMillis;
 			Log.w(TAG, "Unrecognized audio format: " + path);
 		}
+	}
+
+	private static boolean endsWithIgnoreCase(String path, String extension) {
+		int pathLength = path.length();
+		int extensionLength = extension.length();
+		if (pathLength < extensionLength) {
+			return false;
+		}
+		int offset = pathLength - extensionLength;
+		for (int i = 0; i < extensionLength; i++) {
+			char pathChar = path.charAt(offset + i);
+			if (pathChar >= 'A' && pathChar <= 'Z') {
+				pathChar = (char) (pathChar + ('a' - 'A'));
+			}
+			if (pathChar != extension.charAt(i)) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	private boolean isPaused = false;
@@ -290,6 +320,7 @@ public class SoundManager {
 
 		recentlyStoppedSoundfilePaths.clear();
 		mutedSoundsUntil.clear();
+		mutedSoundsMinExpiryMillis = Long.MAX_VALUE;
 	}
 
 	public synchronized void pause() {
@@ -339,27 +370,45 @@ public class SoundManager {
 				}
 			}
 		}
+		if (blockedUntil > 0L) {
+			recomputeMutedSoundsMinExpiry();
+		}
 	}
 
 	private final java.util.Map<SoundFilePathWithSprite, Long> mutedSoundsUntil = new java.util.HashMap<>();
+	private long mutedSoundsMinExpiryMillis = Long.MAX_VALUE;
+
+	private void recomputeMutedSoundsMinExpiry() {
+		long minExpiryMillis = Long.MAX_VALUE;
+		for (Long expiryMillis : mutedSoundsUntil.values()) {
+			if (expiryMillis < minExpiryMillis) {
+				minExpiryMillis = expiryMillis;
+			}
+		}
+		mutedSoundsMinExpiryMillis = minExpiryMillis;
+	}
 
 	public synchronized boolean isSoundReplayBlocked(String soundFilePath, Sprite sprite) {
 		if (mutedSoundsUntil.isEmpty()) {
 			return false;
 		}
 		long now = System.currentTimeMillis();
-		java.util.Iterator<java.util.Map.Entry<SoundFilePathWithSprite, Long>> iterator =
-				mutedSoundsUntil.entrySet().iterator();
-		while (iterator.hasNext()) {
-			if (iterator.next().getValue() <= now) {
-				iterator.remove();
+		if (now >= mutedSoundsMinExpiryMillis) {
+			java.util.Iterator<java.util.Map.Entry<SoundFilePathWithSprite, Long>> iterator =
+					mutedSoundsUntil.entrySet().iterator();
+			while (iterator.hasNext()) {
+				if (iterator.next().getValue() <= now) {
+					iterator.remove();
+				}
 			}
+			recomputeMutedSoundsMinExpiry();
 		}
 		return mutedSoundsUntil.containsKey(new SoundFilePathWithSprite(soundFilePath, sprite));
 	}
 
 	public synchronized void clearMutedSounds() {
 		mutedSoundsUntil.clear();
+		mutedSoundsMinExpiryMillis = Long.MAX_VALUE;
 	}
 
 	public List<SoundBackup> getPlayingSoundBackups() {
@@ -402,7 +451,11 @@ public class SoundManager {
 	public synchronized boolean playSoundFromCache(String cacheName) {
 		MediaPlayerWithSoundDetails mediaPlayer = preparedSounds.get(cacheName);
 		if (mediaPlayer == null) {
-			Log.e(TAG, "No prepared sound found for cache name: " + cacheName);
+			long nowMillis = System.currentTimeMillis();
+			if (nowMillis - lastNoPreparedSoundLogMillis >= 1000L) {
+				lastNoPreparedSoundLogMillis = nowMillis;
+				Log.e(TAG, "No prepared sound found for cache name: " + cacheName);
+			}
 			return false;
 		}
 

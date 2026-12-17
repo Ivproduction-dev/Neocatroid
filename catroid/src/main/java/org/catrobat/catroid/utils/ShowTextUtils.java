@@ -31,6 +31,8 @@ import org.catrobat.catroid.CatroidApplication;
 import org.catrobat.catroid.R;
 import org.catrobat.catroid.formulaeditor.Formula;
 
+import java.util.regex.Pattern;
+
 import static org.catrobat.catroid.utils.NumberFormats.toMetricUnitRepresentation;
 import static org.catrobat.catroid.utils.NumberFormats.trimTrailingCharacters;
 
@@ -41,6 +43,8 @@ public final class ShowTextUtils {
 	public static final int ALIGNMENT_STYLE_LEFT = 0;
 	public static final int ALIGNMENT_STYLE_CENTERED = 1;
 	public static final int ALIGNMENT_STYLE_RIGHT = 2;
+
+	private static final Pattern NUMBER_PATTERN = Pattern.compile("-?\\d+(\\.\\d+)?");
 
 	private ShowTextUtils() {
 	}
@@ -100,6 +104,16 @@ public final class ShowTextUtils {
 	}
 
 	private static String convertToEnglishDigits(String value) {
+		boolean allAscii = true;
+		for (int i = 0; i < value.length(); i++) {
+			if (value.charAt(i) >= 128) {
+				allAscii = false;
+				break;
+			}
+		}
+		if (allAscii) {
+			return value;
+		}
 		return value
 				.replace("١", "1").replace("٢", "2").replace("٣", "3").replace("٤", "4").replace("٥", "5")
 				.replace("٦", "6").replace("٧", "7").replace("٨", "8").replace("٩", "9").replace("٠", "0")
@@ -115,16 +129,28 @@ public final class ShowTextUtils {
 				.replace("૬", "6").replace("૭", "7").replace("૮", "8").replace("૯", "9").replace("૦", "0");
 	}
 
-	public static boolean isNumberAndInteger(String variableValue) {
-		double variableValueIsNumber = 0;
+	private static double parseNumberOrNaN(String variableValue) {
+		if (!NUMBER_PATTERN.matcher(variableValue).matches()) {
+			return Double.NaN;
+		}
+		return Double.parseDouble(convertToEnglishDigits(variableValue));
+	}
 
-		if (variableValue.matches("-?\\d+(\\.\\d+)?")) {
-			variableValueIsNumber = Double.parseDouble(convertToEnglishDigits(variableValue));
-		} else {
+	public static boolean isNumberAndInteger(String variableValue) {
+		double variableValueIsNumber = parseNumberOrNaN(variableValue);
+		if (Double.isNaN(variableValueIsNumber)) {
 			return false;
 		}
-
 		return ((int) variableValueIsNumber) - variableValueIsNumber == 0;
+	}
+
+	public static String getStringAsIntegerIfNumberAndInteger(String variableValue) {
+		double variableValueIsNumber = parseNumberOrNaN(variableValue);
+		if (Double.isNaN(variableValueIsNumber)
+				|| ((int) variableValueIsNumber) - variableValueIsNumber != 0) {
+			return null;
+		}
+		return Integer.toString((int) variableValueIsNumber);
 	}
 
 	public static String getStringAsInteger(String variableValue) {

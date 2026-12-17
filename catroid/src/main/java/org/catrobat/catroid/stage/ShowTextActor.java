@@ -34,6 +34,7 @@ import org.catrobat.catroid.CatroidApplication;
 import org.catrobat.catroid.ProjectManager;
 import org.catrobat.catroid.R;
 import org.catrobat.catroid.common.ScreenValues;
+import org.catrobat.catroid.content.Project;
 import org.catrobat.catroid.content.Scene;
 import org.catrobat.catroid.content.Sprite;
 import org.catrobat.catroid.formulaeditor.UserVariable;
@@ -51,8 +52,7 @@ import static org.catrobat.catroid.utils.ShowTextUtils.ALIGNMENT_STYLE_RIGHT;
 import static org.catrobat.catroid.utils.ShowTextUtils.DEFAULT_TEXT_SIZE;
 import static org.catrobat.catroid.utils.ShowTextUtils.calculateAlignmentValuesForText;
 import static org.catrobat.catroid.utils.ShowTextUtils.calculateColorRGBs;
-import static org.catrobat.catroid.utils.ShowTextUtils.getStringAsInteger;
-import static org.catrobat.catroid.utils.ShowTextUtils.isNumberAndInteger;
+import static org.catrobat.catroid.utils.ShowTextUtils.getStringAsIntegerIfNumberAndInteger;
 import static org.catrobat.catroid.utils.ShowTextUtils.isValidColorString;
 import static org.catrobat.catroid.utils.ShowTextUtils.sanitizeTextSize;
 
@@ -204,10 +204,12 @@ public class ShowTextActor extends Actor {
 
 	@Override
 	public void draw(Batch batch, float parentAlpha) {
-		drawVariables(ProjectManager.getInstance().getCurrentProject().getUserVariables(), batch);
-		drawVariables(ProjectManager.getInstance().getCurrentProject().getMultiplayerVariables(), batch);
+		ProjectManager projectManager = ProjectManager.getInstance();
+		Project currentProject = projectManager.getCurrentProject();
+		drawVariables(currentProject.getUserVariables(), batch);
+		drawVariables(currentProject.getMultiplayerVariables(), batch);
 		drawVariables(sprite.getUserVariables(), batch);
-		Scene currentScene = ProjectManager.getInstance().getCurrentlyPlayingScene();
+		Scene currentScene = projectManager.getCurrentlyPlayingScene();
 		if (currentScene != null) {
 			drawVariables(currentScene.getSceneVariables(), batch);
 		}
@@ -227,21 +229,23 @@ public class ShowTextActor extends Actor {
 					CatroidApplication.getAppContext().getString(R.string.no_variable_selected),
 					xPosition, yPosition, color);
 		} else {
+			String variableName = variableToShow.getName();
 			for (UserVariable variable : variableList) {
-				if (variable.getName().equals(variableToShow.getName())) {
+				if (variable.getName().equals(variableName)) {
 					String variableValueString;
 					Object value = variable.getValue();
 					if (value instanceof Boolean) {
 						variableValueString = androidStringProvider.getTrueOrFalse((Boolean) value);
 					} else {
-						variableValueString = variable.getValue().toString();
+						variableValueString = value.toString();
 					}
 					if (variableValueString.isEmpty()) {
 						continue;
 					}
 					if (variable.getVisible()) {
-						if (isNumberAndInteger(variableValueString)) {
-							drawText(batch, getStringAsInteger(variableValueString), xPosition, yPosition, color);
+						String integerValueString = getStringAsIntegerIfNumberAndInteger(variableValueString);
+						if (integerValueString != null) {
+							drawText(batch, integerValueString, xPosition, yPosition, color);
 						} else {
 							drawText(batch, variableValueString, xPosition, yPosition, color);
 						}
