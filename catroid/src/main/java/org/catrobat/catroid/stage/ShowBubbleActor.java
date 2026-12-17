@@ -73,6 +73,7 @@ public class ShowBubbleActor extends Actor {
 
 	@Override
 	public void draw(Batch batch, float parentAlpha) {
+		Look.clearEffectShader(batch);
 		switchLogic();
 		getImageForDraw().draw(batch, parentAlpha);
 	}

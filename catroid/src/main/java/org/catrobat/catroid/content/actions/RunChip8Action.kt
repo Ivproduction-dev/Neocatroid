@@ -2,8 +2,10 @@ package org.catrobat.catroid.content.actions
 
 import com.badlogic.gdx.graphics.Pixmap
 import com.badlogic.gdx.graphics.Texture
+import com.badlogic.gdx.graphics.g2d.Batch
 import com.badlogic.gdx.scenes.scene2d.Action
 import com.badlogic.gdx.scenes.scene2d.ui.Image
+import org.catrobat.catroid.content.Look
 import org.catrobat.catroid.content.Scope
 import org.catrobat.catroid.formulaeditor.Formula
 import org.catrobat.catroid.formulaeditor.UserVariable
@@ -83,7 +85,12 @@ class RunChip8Action : Action() {
         pixmap?.fill()
 
         texture = Texture(pixmap)
-        screenImage = Image(texture)
+        screenImage = object : Image(texture) {
+            override fun draw(batch: Batch, parentAlpha: Float) {
+                Look.clearEffectShader(batch)
+                super.draw(batch, parentAlpha)
+            }
+        }
 
         val stageListener = StageActivity.activeStageActivity.get()?.stageListener
         stageListener?.stage?.addActor(screenImage)

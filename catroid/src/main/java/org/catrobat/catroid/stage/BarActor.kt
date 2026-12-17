@@ -4,6 +4,7 @@ import com.badlogic.gdx.graphics.Pixmap
 import com.badlogic.gdx.graphics.Texture
 import com.badlogic.gdx.graphics.g2d.Batch
 import com.badlogic.gdx.scenes.scene2d.Actor
+import org.catrobat.catroid.content.Look
 
 class BarActor(private val state: BarState) : Actor() {
 
@@ -22,6 +23,7 @@ class BarActor(private val state: BarState) : Actor() {
 
         val tex = sharedTexture()
         val oldColor = batch.color
+        Look.clearEffectShader(batch)
 
         batch.setColor(
             (state.trackColor shr 16 and 0xFF) / 255f,

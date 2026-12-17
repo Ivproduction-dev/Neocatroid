@@ -34,6 +34,7 @@ import com.badlogic.gdx.graphics.g2d.TextureRegion
 import com.badlogic.gdx.graphics.glutils.FrameBuffer
 import com.badlogic.gdx.scenes.scene2d.Actor
 import org.catrobat.catroid.ProjectManager
+import org.catrobat.catroid.content.Look
 import kotlin.math.pow
 import kotlin.math.sqrt
 
@@ -93,6 +94,7 @@ class PlotActor : Actor() {
             it.flip(false, true)
             region = it
         }
+        Look.clearEffectShader(batch)
         batch.draw(r, (-buf.width / 2).toFloat(), (-buf.height / 2).toFloat())
     }
 

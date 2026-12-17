@@ -140,7 +140,11 @@ public class Look extends Image {
 	private int lookListIndexBeforeLookRequest = -1;
 	protected LookData lookData;
 
-	private BrightnessContrastHueShader shader;
+	private static BrightnessContrastHueShader sharedShader;
+	private static float sharedBrightness;
+	private static float sharedHue;
+	private static boolean sharedUniformsValid = false;
+	private boolean effectShaderReady = false;
 	private boolean useCustomShader = false;
 	public LookData lookData2 = null;
 	public Sprite sprite;
@@ -466,10 +470,7 @@ public class Look extends Image {
         sprite = null;
         lookData = null;
 
-        if (shader != null) {
-            shader.dispose();
-            shader = null;
-        }
+        effectShaderReady = false;
         clearParticleEffect();
         stopGif();
         stopSpritesheet();
@@ -536,11 +537,53 @@ public class Look extends Image {
 	}
 
     public synchronized void createBrightnessContrastHueShader() {
-        if (shader != null) {
-            shader.dispose();
+        effectShaderReady = true;
+        ensureSharedShader();
+        sharedUniformsValid = false;
+    }
+
+    private static BrightnessContrastHueShader ensureSharedShader() {
+        if (sharedShader == null) {
+            sharedShader = new BrightnessContrastHueShader();
+            sharedUniformsValid = false;
         }
-        shader = new BrightnessContrastHueShader();
-        shader.setBrightnessAndHue(brightness, hue);
+        return sharedShader;
+    }
+
+    public static void clearEffectShader(Batch batch) {
+        if (batch != null && sharedShader != null && batch.getShader() == sharedShader) {
+            batch.setShader(null);
+        }
+    }
+
+    public static void invalidateEffectShaderUniforms() {
+        sharedUniformsValid = false;
+    }
+
+    public static void disposeSharedEffectShader() {
+        if (sharedShader != null) {
+            sharedShader.dispose();
+            sharedShader = null;
+        }
+        sharedUniformsValid = false;
+    }
+
+    private boolean applyEffectShader(Batch batch) {
+        ShaderProgram currentShader = batch.getShader();
+        boolean foreignShader = currentShader != null && currentShader != sharedShader;
+        if (currentShader != sharedShader) {
+            batch.setShader(sharedShader);
+        }
+        if (!sharedUniformsValid || sharedBrightness != brightness || sharedHue != hue) {
+            if (batch.isDrawing()) {
+                batch.flush();
+            }
+            sharedShader.uploadBrightnessAndHue(brightness, hue);
+            sharedBrightness = brightness;
+            sharedHue = hue;
+            sharedUniformsValid = true;
+        }
+        return foreignShader;
     }
 
 	public ParticleEffect getParticleEffect() {
@@ -658,6 +701,7 @@ public class Look extends Image {
 		if (particleEffect != null) {
 			if (shouldLog) Log.d("ShaderDebug", "    [Draw] Drawing particle effect.");
 			lastDrawValid = false;
+			clearEffectShader(batch);
 			particleEffect.draw(batch);
 			batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
 		}
@@ -699,7 +743,10 @@ public class Look extends Image {
 			return;
 		}
 
-		boolean useShader = useCustomShader && shader != null && shader.isCompiled();
+		boolean useShader = useCustomShader && effectShaderReady && ensureSharedShader().isCompiled();
+		if (!useShader) {
+			clearEffectShader(batch);
+		}
 		TextureRegion renderRegion = currentDrawable instanceof TextureRegionDrawable
 				? ((TextureRegionDrawable) currentDrawable).getRegion()
 				: null;
@@ -713,15 +760,13 @@ public class Look extends Image {
 		} else {
 			lastDrawValid = false;
 		}
-		if (useShader) {
-			batch.setShader(shader);
-		}
+		boolean foreignShader = useShader && applyEffectShader(batch);
 		if (isLookVisible() && currentDrawable != null) {
-			if (useShader || !drawCropped(batch, renderRegion)) {
+			if (!drawCropped(batch, renderRegion)) {
 				super.draw(batch, this.alpha);
 			}
 		}
-		if (useShader) {
+		if (foreignShader) {
 			batch.setShader(null);
 		}
 
@@ -749,7 +794,8 @@ public class Look extends Image {
 	private boolean drawCropped(Batch batch, TextureRegion region) {
 		if (region == null || lookData == null || lookData instanceof TilemapLookData
 				|| gifPlaying || spritesheetPlaying || hasCornerOffsets
-				|| useCustomShader || batch.getShader() != null
+				|| (batch.getShader() != null && batch.getShader() != sharedShader)
+				|| (useCustomShader && batch.getShader() != sharedShader)
 				|| batch.getBlendSrcFunc() != GL20.GL_SRC_ALPHA
 				|| batch.getBlendDstFunc() != GL20.GL_ONE_MINUS_SRC_ALPHA
 				|| maskBufferName != null || maskMode != 0
@@ -1166,9 +1212,10 @@ public class Look extends Image {
 		float oldG = batch.getColor().g;
 		float oldB = batch.getColor().b;
 		float oldA = batch.getColor().a;
-		boolean tileUseShader = useCustomShader && shader != null && shader.isCompiled();
-		if (tileUseShader) {
-			batch.setShader(shader);
+		boolean tileUseShader = useCustomShader && effectShaderReady && ensureSharedShader().isCompiled();
+		boolean foreignShader = tileUseShader && applyEffectShader(batch);
+		if (!tileUseShader) {
+			clearEffectShader(batch);
 		}
 		if (isOutsideGameCamera(batch)) {
 			float mapW = tilemap.getMapPixelWidth() * Math.abs(scaleX);
@@ -1183,7 +1230,7 @@ public class Look extends Image {
 				float diag = (float) Math.hypot(halfW, halfH);
 				if (centerX + diag < gameCamera.position.x - camHalfW || centerX - diag > gameCamera.position.x + camHalfW
 						|| centerY + diag < gameCamera.position.y - camHalfH || centerY - diag > gameCamera.position.y + camHalfH) {
-					if (tileUseShader) batch.setShader(null);
+					if (foreignShader) batch.setShader(null);
 					batch.setColor(oldR, oldG, oldB, oldA);
 					return;
 				}
@@ -1301,7 +1348,7 @@ public class Look extends Image {
 		}
 
 		batch.setColor(oldR, oldG, oldB, oldA);
-		if (tileUseShader) {
+		if (foreignShader) {
 			batch.setShader(null);
 		}
 	}
@@ -1452,11 +1499,11 @@ public class Look extends Image {
 	}
 
 	private void refreshShader() {
-		if (!useCustomShader && shader == null) {
+		if (!useCustomShader && !effectShaderReady) {
 			return;
 		}
-		createShaderIfNotExisting();
-		shader.setBrightnessAndHue(brightness, hue);
+		effectShaderReady = true;
+		sharedUniformsValid = false;
 	}
 
 	public synchronized LookData getLookData() {
@@ -2061,12 +2108,6 @@ public class Look extends Image {
 		refreshTextures(true);
 	}
 
-	private void createShaderIfNotExisting() {
-		if (shader == null) {
-			createBrightnessContrastHueShader();
-		}
-	}
-
 	public void changeColorInUserInterfaceDimensionUnit(float val) {
 		setColorInUserInterfaceDimensionUnit(getColorInUserInterfaceDimensionUnit() + val);
 	}
@@ -2102,6 +2143,9 @@ public class Look extends Image {
 	public void applyShaderParameters(ShaderProgram customShader) {
 		if (customShader instanceof BrightnessContrastHueShader) {
 			((BrightnessContrastHueShader)customShader).setBrightnessAndHue(brightness, hue);
+			if (customShader == sharedShader) {
+				sharedUniformsValid = false;
+			}
 		}
 	}
 
@@ -2206,6 +2250,13 @@ public class Look extends Image {
 			setUniformf(BRIGHTNESS_STRING_IN_SHADER, brightness - 1f);
 			setUniformf(HUE_STRING_IN_SHADER, hue);
 			end();
+		}
+
+		private void uploadBrightnessAndHue(float brightness, float hue) {
+			bind();
+			setUniformf(BRIGHTNESS_STRING_IN_SHADER, brightness - 1f);
+			setUniformf(CONTRAST_STRING_IN_SHADER, 1.0f);
+			setUniformf(HUE_STRING_IN_SHADER, hue);
 		}
 	}
 	private Polygon[] cachedCollisionPolygons = null;

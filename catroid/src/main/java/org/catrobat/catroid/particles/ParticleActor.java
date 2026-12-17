@@ -3,6 +3,8 @@ package org.catrobat.catroid.particles;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 
+import org.catrobat.catroid.content.Look;
+
 public class ParticleActor extends Actor {
     private final ParticleInstance particleInstance;
 
@@ -24,6 +26,7 @@ public class ParticleActor extends Actor {
             return;
         }
 
+        Look.clearEffectShader(batch);
         particleInstance.draw(batch);
     }
 }

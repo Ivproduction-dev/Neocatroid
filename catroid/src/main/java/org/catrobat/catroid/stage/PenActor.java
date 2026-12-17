@@ -40,6 +40,7 @@ import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.utils.Array;
 
 import org.catrobat.catroid.ProjectManager;
+import org.catrobat.catroid.content.Look;
 import org.catrobat.catroid.content.PenConfiguration;
 import org.catrobat.catroid.content.Sprite;
 import org.catrobat.catroid.content.XmlHeader;
@@ -267,6 +268,7 @@ public class PenActor extends Actor {
             return;
         }
 
+        Look.clearEffectShader(batch);
         batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
         batch.draw(bufferRegion, -buffer.getWidth() / 2f, -buffer.getHeight() / 2f, buffer.getWidth(), buffer.getHeight());
     }

@@ -25,6 +25,7 @@ package org.catrobat.catroid.stage
 import com.badlogic.gdx.graphics.g2d.Batch
 import com.badlogic.gdx.graphics.g2d.BitmapFont
 import com.badlogic.gdx.scenes.scene2d.Actor
+import org.catrobat.catroid.content.Look
 
 class TextActor(private var text: String, private var posX: Int, private var posY: Int) : Actor() {
     private var font: BitmapFont? = null
@@ -34,7 +35,10 @@ class TextActor(private var text: String, private var posX: Int, private var pos
     }
 
     override fun draw(batch: Batch, parentAlpha: Float) {
-        font?.draw(batch, text, posX.toFloat(), posY.toFloat())
+        if (font != null) {
+            Look.clearEffectShader(batch)
+            font?.draw(batch, text, posX.toFloat(), posY.toFloat())
+        }
     }
 
     private fun init() {

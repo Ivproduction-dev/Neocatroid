@@ -604,8 +604,6 @@ public class StageListener implements ApplicationListener {
 	private boolean vmDefaultsInitialized = false;
 	private int lastBatchTotalRenderCalls = 0;
 
-	private Look.BrightnessContrastHueShader brightnessContrastHueShader;
-
     private final com.badlogic.gdx.utils.StringBuilder debugTextBuilder = new com.badlogic.gdx.utils.StringBuilder();
 
 	public StageListener() {
@@ -622,7 +620,7 @@ public class StageListener implements ApplicationListener {
         stage = null;
         uiStage = null;
 
-		brightnessContrastHueShader = new Look.BrightnessContrastHueShader();
+		Look.invalidateEffectShaderUniforms();
 		shapeRenderer = new ShapeRenderer();
 
 		project = ProjectManager.getInstance().getCurrentProject();
@@ -2428,6 +2426,7 @@ public class StageListener implements ApplicationListener {
 
 	@Override
 	public void resume() {
+		Look.invalidateEffectShaderUniforms();
 		if (!paused) {
 			setSchedulerStateForAllLooks(ThreadScheduler.RUNNING);
 			SoundManager.getInstance().resume();
@@ -2651,6 +2650,7 @@ public class StageListener implements ApplicationListener {
 				}
 			}
 
+            Look.clearEffectShader(batch);
             org.catrobat.catroid.content.RenderTextureManager.INSTANCE.renderAllTargets(batch);
 			batch.setProjectionMatrix(camera.combined);
 			shapeRenderer.setProjectionMatrix(camera.combined);
@@ -2873,6 +2873,7 @@ public class StageListener implements ApplicationListener {
                     }
 
                     uiStage.draw();
+                    Look.clearEffectShader(batch);
                 } catch (Exception e) {
 					Log.e("RENDER", "FATAL ERROR: " + e);
                 }
@@ -3244,9 +3245,7 @@ public class StageListener implements ApplicationListener {
 		if (vmScreenMesh != null) {
 			vmScreenMesh.dispose();
 		}
-		if (brightnessContrastHueShader != null) {
-			brightnessContrastHueShader.dispose();
-		}
+		Look.disposeSharedEffectShader();
 		if (vncSwizzleShader != null) {
 			vncSwizzleShader.dispose();
 		}
