@@ -25,6 +25,7 @@ package org.catrobat.catroid.content;
 import com.google.common.base.Objects;
 
 import org.catrobat.catroid.ProjectManager;
+import org.catrobat.catroid.common.LookData;
 import org.catrobat.catroid.content.eventids.TouchingSpriteEventId;
 import org.catrobat.catroid.stage.StageActivity;
 import org.catrobat.catroid.stage.StageListener;
