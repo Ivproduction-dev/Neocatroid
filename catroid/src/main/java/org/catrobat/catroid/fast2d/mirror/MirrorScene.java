@@ -95,6 +95,9 @@ public final class MirrorScene {
     }
 
     public void clear(FastTwoDManager manager) {
+        if (nodes.isEmpty()) {
+            return;
+        }
         if (manager != null) {
             for (MirrorNode node : nodes.values()) {
                 node.drop(manager);

@@ -477,9 +477,12 @@ public class PhysicsWorld implements IPhysicsWorld {
 		float closestFraction = 1f;
 		boolean hasHit;
 		final Vector2 hitPoint = new Vector2();
-		final java.util.Set<String> ignoredSpriteNames;
+		java.util.Set<String> ignoredSpriteNames;
 
-		LightRayCallback(java.util.Set<String> ignoredSpriteNames) {
+		void reset(java.util.Set<String> ignoredSpriteNames) {
+			this.closestFraction = 1f;
+			this.hasHit = false;
+			this.hitPoint.set(0f, 0f);
 			this.ignoredSpriteNames = ignoredSpriteNames;
 		}
 
@@ -498,21 +501,31 @@ public class PhysicsWorld implements IPhysicsWorld {
 		}
 	}
 
+	private final LightRayCallback lightRayCallback = new LightRayCallback();
+	private final Vector2 lightRayStart = new Vector2();
+	private final Vector2 lightRayEnd = new Vector2();
+	private final Vector2 lightRayHitNormal = new Vector2();
+
 	public float castLightRay(float startX, float startY, float endX, float endY,
 			java.util.Set<String> ignoredSpriteNames, float[] outHitPoint) {
-		LightRayCallback callback = new LightRayCallback(ignoredSpriteNames);
+		LightRayCallback callback = lightRayCallback;
+		callback.reset(ignoredSpriteNames);
 		try {
-			world.rayCast(callback,
-					PhysicsWorldConverter.convertCatroidToBox2dVector(new Vector2(startX, startY)),
-					PhysicsWorldConverter.convertCatroidToBox2dVector(new Vector2(endX, endY)));
+			lightRayStart.set(startX, startY);
+			PhysicsWorldConverter.convertCatroidToBox2dVector(lightRayStart, lightRayStart);
+			lightRayEnd.set(endX, endY);
+			PhysicsWorldConverter.convertCatroidToBox2dVector(lightRayEnd, lightRayEnd);
+			world.rayCast(callback, lightRayStart, lightRayEnd);
 		} catch (Exception e) {
 			return 1f;
+		} finally {
+			callback.ignoredSpriteNames = null;
 		}
 		if (outHitPoint != null && outHitPoint.length >= 2) {
 			if (callback.hasHit) {
-				Vector2 normal = PhysicsWorldConverter.convertBox2dToNormalVector(callback.hitPoint);
-				outHitPoint[0] = normal.x;
-				outHitPoint[1] = normal.y;
+				PhysicsWorldConverter.convertBox2dToNormalVector(callback.hitPoint, lightRayHitNormal);
+				outHitPoint[0] = lightRayHitNormal.x;
+				outHitPoint[1] = lightRayHitNormal.y;
 			} else {
 				outHitPoint[0] = endX;
 				outHitPoint[1] = endY;

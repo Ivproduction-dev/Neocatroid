@@ -474,8 +474,7 @@ public class Look extends Image {
             shader.dispose();
         }
         shader = new BrightnessContrastHueShader();
-        shader.setBrightness(brightness);
-        shader.setHue(hue);
+        shader.setBrightnessAndHue(brightness, hue);
     }
 
 	public ParticleEffect getParticleEffect() {
@@ -829,12 +828,83 @@ public class Look extends Image {
 		}
 		batch.setColor(oldR, oldG, oldB, alpha);
 
+		int colStart = 0;
+		int colEnd = columns - 1;
+		int rowStart = 0;
+		int rowEnd = rows - 1;
+		boolean cullByCircle = false;
+		float camMinX = 0f;
+		float camMaxX = 0f;
+		float camMinY = 0f;
+		float camMaxY = 0f;
+		double circleCos = 0d;
+		double circleSin = 0d;
+		double circleRadius = 0d;
+		if (gameCamera != null && !isPinnedToCamera()
+				&& !org.catrobat.catroid.content.RenderTextureManager.INSTANCE.isRenderingToBuffer()) {
+			float camHalfW = gameCamera.viewportWidth * gameCamera.zoom * 0.5f;
+			float camHalfH = gameCamera.viewportHeight * gameCamera.zoom * 0.5f;
+			float camLeft = gameCamera.position.x - camHalfW;
+			float camRight = gameCamera.position.x + camHalfW;
+			float camBottom = gameCamera.position.y - camHalfH;
+			float camTop = gameCamera.position.y + camHalfH;
+			camMinX = Math.min(camLeft, camRight);
+			camMaxX = Math.max(camLeft, camRight);
+			camMinY = Math.min(camBottom, camTop);
+			camMaxY = Math.max(camBottom, camTop);
+			if (rotationDegrees == 0f) {
+				if (tileW > 0f && tileH > 0f && scaleX != 0f && scaleY != 0f
+						&& !Float.isNaN(baseX) && !Float.isInfinite(baseX)
+						&& !Float.isNaN(baseY) && !Float.isInfinite(baseY)
+						&& !Float.isNaN(pivotX) && !Float.isInfinite(pivotX)
+						&& !Float.isNaN(pivotY) && !Float.isInfinite(pivotY)
+						&& !Float.isNaN(scaleX) && !Float.isInfinite(scaleX)
+						&& !Float.isNaN(scaleY) && !Float.isInfinite(scaleY)
+						&& !Float.isNaN(tileW) && !Float.isInfinite(tileW)
+						&& !Float.isNaN(tileH) && !Float.isInfinite(tileH)
+						&& !Float.isNaN(camMinX) && !Float.isInfinite(camMinX)
+						&& !Float.isNaN(camMaxX) && !Float.isInfinite(camMaxX)
+						&& !Float.isNaN(camMinY) && !Float.isInfinite(camMinY)
+						&& !Float.isNaN(camMaxY) && !Float.isInfinite(camMaxY)) {
+					double localX1 = pivotX + (camMinX - pivotX) / (double) scaleX;
+					double localX2 = pivotX + (camMaxX - pivotX) / (double) scaleX;
+					double localY1 = pivotY + (camMinY - pivotY) / (double) scaleY;
+					double localY2 = pivotY + (camMaxY - pivotY) / (double) scaleY;
+					double localMinX = Math.min(localX1, localX2);
+					double localMaxX = Math.max(localX1, localX2);
+					double localMinY = Math.min(localY1, localY2);
+					double localMaxY = Math.max(localY1, localY2);
+					double firstCol = Math.floor((localMinX - baseX) / tileW) - 1d;
+					double lastCol = Math.ceil((localMaxX - baseX) / tileW) + 1d;
+					double firstRow = Math.floor((localMinY - baseY) / tileH) - 1d;
+					double lastRow = Math.ceil((localMaxY - baseY) / tileH) + 1d;
+					if (lastCol < 0d || firstCol > columns - 1 || lastRow < 0d || firstRow > rows - 1) {
+						colStart = 0;
+						colEnd = -1;
+						rowStart = 0;
+						rowEnd = -1;
+					} else {
+						colStart = (int) Math.max(0d, Math.min(columns - 1, firstCol));
+						colEnd = (int) Math.max(0d, Math.min(columns - 1, lastCol));
+						rowStart = (int) Math.max(0d, Math.min(rows - 1, firstRow));
+						rowEnd = (int) Math.max(0d, Math.min(rows - 1, lastRow));
+					}
+				}
+			} else {
+				cullByCircle = true;
+				double radians = Math.toRadians(rotationDegrees);
+				circleCos = Math.cos(radians);
+				circleSin = Math.sin(radians);
+				circleRadius = Math.hypot((double) tileW * scaleX, (double) tileH * scaleY) * 0.5d + 1d;
+			}
+		}
+
 		for (short[] layer : tilemap.getLayers()) {
 			if (layer == null) {
 				continue;
 			}
-			for (int row = 0; row < rows; row++) {
-				for (int col = 0; col < columns; col++) {
+			for (int row = rowStart; row <= rowEnd; row++) {
+				for (int col = colStart; col <= colEnd; col++) {
 					int cell = row * columns + col;
 					if (cell >= layer.length) {
 						continue;
@@ -849,6 +919,18 @@ public class Look extends Image {
 					}
 					float tileX = baseX + col * tileW;
 					float tileY = baseY + row * tileH;
+					if (cullByCircle) {
+						double localCenterX = tileX + tileW * 0.5d - pivotX;
+						double localCenterY = tileY + tileH * 0.5d - pivotY;
+						double scaledX = localCenterX * scaleX;
+						double scaledY = localCenterY * scaleY;
+						double centerX = pivotX + scaledX * circleCos - scaledY * circleSin;
+						double centerY = pivotY + scaledX * circleSin + scaledY * circleCos;
+						if (centerX + circleRadius < camMinX || centerX - circleRadius > camMaxX
+								|| centerY + circleRadius < camMinY || centerY - circleRadius > camMaxY) {
+							continue;
+						}
+					}
 					batch.draw(region, tileX, tileY, pivotX - tileX, pivotY - tileY,
 							tileW, tileH, scaleX, scaleY, rotationDegrees);
 				}
@@ -1005,9 +1087,11 @@ public class Look extends Image {
 	}
 
 	private void refreshShader() {
+		if (!useCustomShader && shader == null) {
+			return;
+		}
 		createShaderIfNotExisting();
-		shader.setBrightness(brightness);
-		shader.setHue(hue);
+		shader.setBrightnessAndHue(brightness, hue);
 	}
 
 	public synchronized LookData getLookData() {
@@ -1612,8 +1696,7 @@ public class Look extends Image {
 
 	public void applyShaderParameters(ShaderProgram customShader) {
 		if (customShader instanceof BrightnessContrastHueShader) {
-			((BrightnessContrastHueShader)customShader).setBrightness(brightness);
-			((BrightnessContrastHueShader)customShader).setHue(hue);
+			((BrightnessContrastHueShader)customShader).setBrightnessAndHue(brightness, hue);
 		}
 	}
 
@@ -1709,6 +1792,13 @@ public class Look extends Image {
 
 		public void setHue(float hue) {
 			begin();
+			setUniformf(HUE_STRING_IN_SHADER, hue);
+			end();
+		}
+
+		public void setBrightnessAndHue(float brightness, float hue) {
+			begin();
+			setUniformf(BRIGHTNESS_STRING_IN_SHADER, brightness - 1f);
 			setUniformf(HUE_STRING_IN_SHADER, hue);
 			end();
 		}
@@ -2061,6 +2151,7 @@ public class Look extends Image {
 	private final transient Vector2 cornerTmp3 = new Vector2();
 	private final transient Vector2 cornerTmp4 = new Vector2();
 	private final transient Matrix4 cornerProjection = new Matrix4();
+	private final transient float[] cornerVertices = new float[16];
 
 	private void drawCornerMesh(Batch batch) {
 		Drawable drawable = getDrawable();
@@ -2096,13 +2187,23 @@ public class Look extends Image {
 		}
 
 		Mesh mesh = getCornerMesh();
-		float[] verts = {
-				tl.x, tl.y, u, v,
-				tr.x, tr.y, u2, v,
-				br.x, br.y, u2, v2,
-				bl.x, bl.y, u, v2
-		};
-		mesh.setVertices(verts);
+		cornerVertices[0] = tl.x;
+		cornerVertices[1] = tl.y;
+		cornerVertices[2] = u;
+		cornerVertices[3] = v;
+		cornerVertices[4] = tr.x;
+		cornerVertices[5] = tr.y;
+		cornerVertices[6] = u2;
+		cornerVertices[7] = v;
+		cornerVertices[8] = br.x;
+		cornerVertices[9] = br.y;
+		cornerVertices[10] = u2;
+		cornerVertices[11] = v2;
+		cornerVertices[12] = bl.x;
+		cornerVertices[13] = bl.y;
+		cornerVertices[14] = u;
+		cornerVertices[15] = v2;
+		mesh.setVertices(cornerVertices);
 
 		region.getTexture().bind();
 		shader.bind();

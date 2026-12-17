@@ -25,6 +25,7 @@ public class LightManager2D {
     public static final int DESKTOP_MAX_SHADOW_LIGHTS = 4;
 
     static final int GRID_THRESHOLD = 64;
+    private static final int MAX_POOLED_GRID_CELLS = 512;
     static final float GRID_CELL_SIZE = 256f;
     static final int RECOMPUTE_FALLBACK_FRAMES = 15;
     static final float MIN_RADIUS = 1f;
@@ -35,9 +36,15 @@ public class LightManager2D {
 
     private final Map<String, Light2D> lights = new LinkedHashMap<>();
     private final Map<Long, List<Light2D>> grid = new HashMap<>();
+    private final List<List<Light2D>> gridCellPool = new ArrayList<>();
     private final List<Light2D> activeCache = new ArrayList<>();
     private final List<Light2D> shadowCache = new ArrayList<>();
     private final Set<String> noShadowSprites = new HashSet<>();
+    private final List<Light2D> activeLightsView = Collections.unmodifiableList(activeCache);
+    private final List<Light2D> shadowLightsView = Collections.unmodifiableList(shadowCache);
+    private final Set<String> noShadowSpritesView = Collections.unmodifiableSet(noShadowSprites);
+    private boolean hasLightsCache;
+    private boolean hasLightsDirty = true;
 
     private boolean structuralDirty = true;
     private boolean orderDirty = true;
@@ -193,7 +200,7 @@ public class LightManager2D {
     }
 
     public Set<String> getNoShadowSprites() {
-        return Collections.unmodifiableSet(noShadowSprites);
+        return noShadowSpritesView;
     }
 
     public void setAmbient(float ambient) {
@@ -231,17 +238,23 @@ public class LightManager2D {
     }
 
     public boolean hasLights() {
+        if (!hasLightsDirty) {
+            return hasLightsCache;
+        }
+        hasLightsCache = false;
         for (Light2D light : lights.values()) {
             if (light.isEnabled() && light.getIntensity() > 0f && light.getRadius() >= MIN_RADIUS) {
-                return true;
+                hasLightsCache = true;
+                break;
             }
         }
-        return false;
+        hasLightsDirty = false;
+        return hasLightsCache;
     }
 
     public void clear() {
         lights.clear();
-        grid.clear();
+        releaseGridCells();
         activeCache.clear();
         shadowCache.clear();
         noShadowSprites.clear();
@@ -274,11 +287,11 @@ public class LightManager2D {
     }
 
     public List<Light2D> getActiveLights() {
-        return Collections.unmodifiableList(activeCache);
+        return activeLightsView;
     }
 
     public List<Light2D> getShadowLights() {
-        return Collections.unmodifiableList(shadowCache);
+        return shadowLightsView;
     }
 
     public List<Light2D> update(float camX, float camY, float halfW, float halfH,
@@ -295,7 +308,12 @@ public class LightManager2D {
             return activeCache;
         }
         if (structuralDirty) {
-            rebuildGrid();
+            if (lights.size() > GRID_THRESHOLD) {
+                rebuildGrid();
+            } else {
+                releaseGridCells();
+                maxStaticRadius = 0f;
+            }
             structuralDirty = false;
             lastStaticCount = countStaticLightsSilent();
         }
@@ -313,6 +331,17 @@ public class LightManager2D {
     private void markDirty() {
         structuralDirty = true;
         orderDirty = true;
+        hasLightsDirty = true;
+    }
+
+    private void releaseGridCells() {
+        for (List<Light2D> cell : grid.values()) {
+            cell.clear();
+            if (gridCellPool.size() < MAX_POOLED_GRID_CELLS) {
+                gridCellPool.add(cell);
+            }
+        }
+        grid.clear();
     }
 
     private void resolveFollowPositions(SpritePositionProvider provider) {
@@ -366,7 +395,7 @@ public class LightManager2D {
     }
 
     private void rebuildGrid() {
-        grid.clear();
+        releaseGridCells();
         maxStaticRadius = 0f;
         for (Light2D light : lights.values()) {
             if (!light.isStatic() || !light.isEnabled()) {
@@ -385,7 +414,11 @@ public class LightManager2D {
                     long key = cellKey(cx, cy);
                     List<Light2D> cell = grid.get(key);
                     if (cell == null) {
-                        cell = new ArrayList<>();
+                        if (gridCellPool.isEmpty()) {
+                            cell = new ArrayList<>();
+                        } else {
+                            cell = gridCellPool.remove(gridCellPool.size() - 1);
+                        }
                         grid.put(key, cell);
                     }
                     cell.add(light);

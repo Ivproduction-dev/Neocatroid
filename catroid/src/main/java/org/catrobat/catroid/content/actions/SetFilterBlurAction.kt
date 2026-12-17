@@ -34,6 +34,7 @@ import org.catrobat.catroid.formulaeditor.Formula
 class SetFilterBlurAction : TemporalAction() {
     var scope: Scope? = null
     var radius: Formula? = null
+    private var horizontalBuffer = FloatArray(0)
 
     override fun update(delta: Float) {
         val s = scope ?: return
@@ -46,7 +47,16 @@ class SetFilterBlurAction : TemporalAction() {
 
         val dst = Pixmap(w, h, src.format)
         val temp = Color()
-        val horizontal = FloatArray(w * h * 3)
+        val horizontalSize = w * h * 3
+        val horizontal: FloatArray
+        if (horizontalSize <= 1048576) {
+            if (horizontalBuffer.size < horizontalSize) {
+                horizontalBuffer = FloatArray(horizontalSize)
+            }
+            horizontal = horizontalBuffer
+        } else {
+            horizontal = FloatArray(horizontalSize)
+        }
         val windowSize = kernel * 2 + 1
 
         for (y in 0 until h) {

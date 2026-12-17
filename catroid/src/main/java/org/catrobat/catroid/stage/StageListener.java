@@ -253,6 +253,7 @@ public class StageListener implements ApplicationListener {
     public java.util.List<Sprite> getSpritesForLightProxies() {
         return sprites;
     }
+    private final float[] lightSpritePosition = new float[2];
     private final LightManager2D.SpritePositionProvider lightSpritePositions =
             new LightManager2D.SpritePositionProvider() {
                 @Override
@@ -263,9 +264,11 @@ public class StageListener implements ApplicationListener {
                     for (Sprite sprite : sprites) {
                         if (sprite != null && spriteName.equals(sprite.getName())
                                 && sprite.look != null) {
-                            return new float[] {
-                                    sprite.look.getXInUserInterfaceDimensionUnit(),
-                                    sprite.look.getYInUserInterfaceDimensionUnit()};
+                            lightSpritePosition[0] =
+                                    sprite.look.getXInUserInterfaceDimensionUnit();
+                            lightSpritePosition[1] =
+                                    sprite.look.getYInUserInterfaceDimensionUnit();
+                            return lightSpritePosition;
                         }
                     }
                     return null;

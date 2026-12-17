@@ -38,9 +38,15 @@ public class ShadowProxyBodies {
         Body body;
         float halfWidth;
         float halfHeight;
+        float appliedCenterX = Float.NaN;
+        float appliedCenterY = Float.NaN;
+        float appliedAngleDegrees = Float.NaN;
     }
 
     private final Map<Sprite, Proxy> proxies = new HashMap<>();
+    private final Set<Sprite> seen = new HashSet<>();
+    private final List<Sprite> stale = new ArrayList<>();
+    private final Vector2 tempTransform = new Vector2();
     private World lastWorld;
 
     public void sync(World world, List<SpriteInfo> infos) {
@@ -51,7 +57,7 @@ public class ShadowProxyBodies {
             proxies.clear();
             lastWorld = world;
         }
-        Set<Sprite> seen = new HashSet<>();
+        seen.clear();
         float ratio = PhysicsWorld.RATIO;
         for (SpriteInfo info : infos) {
             if (info == null || info.sprite() == null || !info.isVisible()
@@ -61,34 +67,49 @@ public class ShadowProxyBodies {
             }
             Sprite sprite = info.sprite();
             seen.add(sprite);
+            float centerX = info.centerX();
+            float centerY = info.centerY();
+            float halfWidth = info.halfWidth();
+            float halfHeight = info.halfHeight();
+            float angleDegrees = info.angleDegrees();
             Proxy proxy = proxies.get(sprite);
             if (proxy == null || proxy.body == null) {
-                Body body = createProxyBody(world, sprite, info, ratio);
+                Body body = createProxyBody(world, sprite, centerX, centerY, halfWidth, halfHeight,
+                        angleDegrees, ratio);
                 if (body == null) {
                     continue;
                 }
                 proxy = new Proxy();
                 proxy.body = body;
-                proxy.halfWidth = info.halfWidth();
-                proxy.halfHeight = info.halfHeight();
+                proxy.halfWidth = halfWidth;
+                proxy.halfHeight = halfHeight;
+                proxy.appliedCenterX = centerX;
+                proxy.appliedCenterY = centerY;
+                proxy.appliedAngleDegrees = angleDegrees;
                 proxies.put(sprite, proxy);
             } else {
-                if (Math.abs(proxy.halfWidth - info.halfWidth()) > 1f
-                        || Math.abs(proxy.halfHeight - info.halfHeight()) > 1f) {
-                    reshapeProxyBody(proxy, info, ratio);
-                    proxy.halfWidth = info.halfWidth();
-                    proxy.halfHeight = info.halfHeight();
+                if (Math.abs(proxy.halfWidth - halfWidth) > 1f
+                        || Math.abs(proxy.halfHeight - halfHeight) > 1f) {
+                    reshapeProxyBody(proxy, halfWidth, halfHeight, ratio);
+                    proxy.halfWidth = halfWidth;
+                    proxy.halfHeight = halfHeight;
                 }
-                try {
-                    proxy.body.setTransform(
-                            new Vector2(info.centerX() / ratio, info.centerY() / ratio),
-                            (float) Math.toRadians(info.angleDegrees()));
-                } catch (Exception e) {
-                    continue;
+                if (proxy.appliedCenterX != centerX || proxy.appliedCenterY != centerY
+                        || proxy.appliedAngleDegrees != angleDegrees) {
+                    try {
+                        tempTransform.set(centerX / ratio, centerY / ratio);
+                        proxy.body.setTransform(tempTransform,
+                                (float) Math.toRadians(angleDegrees));
+                    } catch (Exception e) {
+                        continue;
+                    }
+                    proxy.appliedCenterX = centerX;
+                    proxy.appliedCenterY = centerY;
+                    proxy.appliedAngleDegrees = angleDegrees;
                 }
             }
         }
-        List<Sprite> stale = new ArrayList<>();
+        stale.clear();
         for (Map.Entry<Sprite, Proxy> entry : proxies.entrySet()) {
             if (!seen.contains(entry.getKey())) {
                 stale.add(entry.getKey());
@@ -104,6 +125,8 @@ public class ShadowProxyBodies {
                 }
             }
         }
+        stale.clear();
+        seen.clear();
     }
 
     public void dropAll() {
@@ -120,14 +143,15 @@ public class ShadowProxyBodies {
         return proxies.size();
     }
 
-    private Body createProxyBody(World world, Sprite sprite, SpriteInfo info, float ratio) {
+    private Body createProxyBody(World world, Sprite sprite, float centerX, float centerY,
+            float halfWidth, float halfHeight, float angleDegrees, float ratio) {
         try {
             BodyDef def = new BodyDef();
             def.type = BodyDef.BodyType.StaticBody;
-            def.position.set(info.centerX() / ratio, info.centerY() / ratio);
-            def.angle = (float) Math.toRadians(info.angleDegrees());
+            def.position.set(centerX / ratio, centerY / ratio);
+            def.angle = (float) Math.toRadians(angleDegrees);
             Body body = world.createBody(def);
-            attachProxyFixture(body, info, ratio);
+            attachProxyFixture(body, halfWidth, halfHeight, ratio);
             body.setUserData(sprite);
             return body;
         } catch (Exception e) {
@@ -135,7 +159,7 @@ public class ShadowProxyBodies {
         }
     }
 
-    private void reshapeProxyBody(Proxy proxy, SpriteInfo info, float ratio) {
+    private void reshapeProxyBody(Proxy proxy, float halfWidth, float halfHeight, float ratio) {
         try {
             ArrayList<Fixture> fixtures = new ArrayList<>();
             for (Fixture fixture : proxy.body.getFixtureList()) {
@@ -144,16 +168,16 @@ public class ShadowProxyBodies {
             for (Fixture fixture : fixtures) {
                 proxy.body.destroyFixture(fixture);
             }
-            attachProxyFixture(proxy.body, info, ratio);
+            attachProxyFixture(proxy.body, halfWidth, halfHeight, ratio);
         } catch (Exception e) {
             // keep the old shape on failure
         }
     }
 
-    private void attachProxyFixture(Body body, SpriteInfo info, float ratio) {
+    private void attachProxyFixture(Body body, float halfWidth, float halfHeight, float ratio) {
         PolygonShape shape = new PolygonShape();
         try {
-            shape.setAsBox(info.halfWidth() / ratio, info.halfHeight() / ratio);
+            shape.setAsBox(halfWidth / ratio, halfHeight / ratio);
             Fixture fixture = body.createFixture(shape, 0f);
             Filter filter = fixture.getFilterData();
             filter.categoryBits = 0x0002;
