@@ -55,7 +55,7 @@ class CountLoopAction : LoopAction() {
         if (executedCount >= countValue) {
             return true
         }
-        if (action != null && action.act(delta) && !isLoopDelayNeeded()) {
+        if (isIterationFinished(delta)) {
             executedCount++
             loopVariable?.value = executedCount
             if (executedCount >= countValue) {

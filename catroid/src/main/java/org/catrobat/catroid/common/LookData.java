@@ -82,8 +82,8 @@ public class LookData implements Cloneable, Nameable, Serializable {
 	private transient TextureRegion atlasTextureRegion = null;
 	private transient boolean atlasExcluded = false;
 	private transient Boolean mostlyBinaryAlpha;
-	private transient AlphaMask alphaMask;
-	private transient boolean alphaMaskBuilt;
+	private transient volatile AlphaMask alphaMask;
+	private transient volatile boolean alphaMaskBuilt;
 
 	private transient Pixmap shaderSourcePixmap = null;
 	private transient Pixmap shaderResultPixmap = null;
@@ -173,9 +173,9 @@ public class LookData implements Cloneable, Nameable, Serializable {
 		LookAtlas.invalidate();
 	}
 
-	private void invalidateAlphaMask() {
-		alphaMask = null;
+	private synchronized void invalidateAlphaMask() {
 		alphaMaskBuilt = false;
+		alphaMask = null;
 		mostlyBinaryAlpha = null;
 	}
 
@@ -667,13 +667,19 @@ public class LookData implements Cloneable, Nameable, Serializable {
 
 	}
 
-	public synchronized AlphaMask getAlphaMask() {
+	public AlphaMask getAlphaMask() {
 		if (alphaMaskBuilt) {
 			return alphaMask;
 		}
-		alphaMaskBuilt = true;
-		alphaMask = buildAlphaMask();
-		return alphaMask;
+		synchronized (this) {
+			if (alphaMaskBuilt) {
+				return alphaMask;
+			}
+			AlphaMask builtMask = buildAlphaMask();
+			alphaMask = builtMask;
+			alphaMaskBuilt = true;
+			return builtMask;
+		}
 	}
 
 	private AlphaMask buildAlphaMask() {

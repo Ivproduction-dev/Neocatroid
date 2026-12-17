@@ -225,7 +225,9 @@ public class Formula implements Serializable {
 	}
 
     public Double interpretDouble(Scope scope) throws InterpretationException {
-        PerformanceTracker.formulaEvaluations.incrementAndGet();
+        if (PerformanceTracker.enabled) {
+            PerformanceTracker.formulaEvaluations.incrementAndGet();
+        }
 
         if (sceneFirstStart) {
             sceneFirstStart = false;
@@ -274,7 +276,9 @@ public class Formula implements Serializable {
 	}
 
     public String interpretString(Scope scope) throws InterpretationException {
-        PerformanceTracker.formulaEvaluations.incrementAndGet();
+        if (PerformanceTracker.enabled) {
+            PerformanceTracker.formulaEvaluations.incrementAndGet();
+        }
 
         if (scope != null || cachedStringFromInit) {
             String constantValue = constantStringValue();

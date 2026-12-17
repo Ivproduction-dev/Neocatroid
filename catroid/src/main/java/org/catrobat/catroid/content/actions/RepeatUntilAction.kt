@@ -69,7 +69,7 @@ class RepeatUntilAction : LoopAction() {
             isCurrentLoopInitialized = true
         }
         currentTime += delta
-        if (action.act(delta) && !isLoopDelayNeeded()) {
+        if (isIterationFinished(delta)) {
             executedCount++
             if (isConditionTrue()) {
                 return true

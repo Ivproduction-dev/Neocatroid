@@ -500,7 +500,9 @@ public class FormulaElement implements Serializable {
         if (scope == null) {
             return FALSE;
         }
-        org.catrobat.catroid.utils.PerformanceTracker.formulaEvaluations.incrementAndGet();
+        if (org.catrobat.catroid.utils.PerformanceTracker.enabled) {
+            org.catrobat.catroid.utils.PerformanceTracker.formulaEvaluations.incrementAndGet();
+        }
 
         switch (type) {
             case BRACKET:

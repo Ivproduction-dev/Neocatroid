@@ -8,19 +8,36 @@ abstract class LoopAction : RepeatAction(), LoopControl {
     protected open var currentTime = 0f
     @Volatile override var breakLoop = false
     @Volatile override var continueLoop = false
-    private var skipBody = false
+    private var bodyFinished = false
 
     final override fun delegate(delta: Float): Boolean {
         if (breakLoop) {
             breakLoop = false
             continueLoop = false
+            bodyFinished = false
             return true
         }
         if (continueLoop) {
             continueLoop = false
+            bodyFinished = false
             return onContinue()
         }
         return loopDelegate(delta)
+    }
+
+    protected fun isIterationFinished(delta: Float): Boolean {
+        if (!bodyFinished) {
+            val body = action ?: return false
+            if (!body.act(delta)) {
+                return false
+            }
+            bodyFinished = true
+        }
+        if (isLoopDelayNeeded()) {
+            return false
+        }
+        bodyFinished = false
+        return true
     }
 
     protected abstract fun loopDelegate(delta: Float): Boolean
@@ -36,7 +53,13 @@ abstract class LoopAction : RepeatAction(), LoopControl {
     override fun restart() {
         breakLoop = false
         continueLoop = false
+        bodyFinished = false
         super.restart()
+    }
+
+    override fun reset() {
+        bodyFinished = false
+        super.reset()
     }
 
     companion object {

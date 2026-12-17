@@ -56,7 +56,7 @@ class RepeatParameterizedAction : LoopAction() {
         }
 
         currentTime += delta
-        if (action.act(delta) && !isLoopDelayNeeded()) {
+        if (isIterationFinished(delta)) {
             if (parameterizedData?.currentPosition ?: 1 >= parameterizedData?.listSize ?: 0) {
                 return true
             }

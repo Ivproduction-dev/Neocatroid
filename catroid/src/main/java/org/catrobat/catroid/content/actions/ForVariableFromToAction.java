@@ -64,7 +64,7 @@ public class ForVariableFromToAction extends LoopAction {
 			return true;
 		}
 
-		if (action != null && action.act(delta) && !isLoopDelayNeeded()) {
+		if (isIterationFinished(delta)) {
 			iterationCount++;
 			if (!(controlVariable.getValue() instanceof Double)
 					|| (step > 0 && (double) controlVariable.getValue() >= toValue)

@@ -53,7 +53,7 @@ public class ForItemInUserListAction extends LoopAction {
 		setCurrentItemVariable(list.get(index));
 		setCurrentTime(getCurrentTime() + delta);
 
-		if (action != null && action.act(delta) && !isLoopDelayNeeded()) {
+		if (isIterationFinished(delta)) {
 			index++;
 
 			isCurrentLoopInitialized = false;

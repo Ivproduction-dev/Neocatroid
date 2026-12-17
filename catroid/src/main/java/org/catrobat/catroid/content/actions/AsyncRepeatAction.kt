@@ -53,7 +53,7 @@ class AsyncRepeatAction : LoopAction() {
         if (executedCount >= repeatCountValue && !isForeverRepeat) {
             return true
         }
-        if (action != null && action.act(delta) && !isLoopDelayNeeded()) {
+        if (isIterationFinished(delta)) {
             executedCount++
             if (executedCount >= repeatCountValue && !isForeverRepeat) {
                 return true
