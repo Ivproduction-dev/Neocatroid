@@ -1,76 +1,134 @@
 package org.catrobat.catroid.utils;
 
 import android.util.Log;
+import org.catrobat.catroid.BuildConfig;
 import org.catrobat.catroid.content.Script;
 import java.util.concurrent.atomic.AtomicLong;
 
 public class PerformanceTracker {
-    private static final AtomicLong totalPhysicsTime = new AtomicLong(0);
-    private static final AtomicLong totalLogicTime = new AtomicLong(0);
-    private static final AtomicLong totalRenderTime = new AtomicLong(0);
-    private static final AtomicLong frames = new AtomicLong(0);
+    public static volatile boolean enabled = BuildConfig.DEBUG;
+
+    private static long totalPhysicsTime;
+    private static long totalLogicTime;
+    private static long totalPostLogicTime;
+    private static long totalOtherTime;
+    private static long frames;
 
     public static final AtomicLong formulaEvaluations = new AtomicLong(0);
-    public static final AtomicLong blocksExecuted = new AtomicLong(0);
+    public static long blocksExecuted;
 
-    public static final AtomicLong activeThreads = new AtomicLong(0);
-    public static final AtomicLong totalBlockTimeNs = new AtomicLong(0);
+    public static long activeThreads;
+    public static long totalBlockTimeNs;
 
-    public static volatile int renderCalls = 0;
+    public static int batchFlushes;
 
+    private static long frameSequence;
     private static long lastLogTime = System.currentTimeMillis();
     private static long lastHeavyLogTime;
 
-    public static void recordFrame(long physicsNs, long logicNs, long renderNs) {
-        totalPhysicsTime.addAndGet(physicsNs);
-        totalLogicTime.addAndGet(logicNs);
-        totalRenderTime.addAndGet(renderNs);
-        frames.incrementAndGet();
+    public static void setEnabled(boolean value) {
+        enabled = value;
+        reset();
+        lastLogTime = System.currentTimeMillis();
+    }
+
+    public static long currentFrameSequence() {
+        return frameSequence;
+    }
+
+    public static void recordFrame(long physicsNs, long logicNs, long postLogicNs, long otherNs) {
+        frameSequence++;
+        if (!enabled) {
+            return;
+        }
+        totalPhysicsTime += physicsNs;
+        totalLogicTime += logicNs;
+        totalPostLogicTime += postLogicNs;
+        totalOtherTime += otherNs;
+        frames++;
 
         long currentTime = System.currentTimeMillis();
-        if (currentTime - lastLogTime >= 1000) {
-            printStats();
+        long elapsedMs = currentTime - lastLogTime;
+        if (elapsedMs >= 1000) {
+            printStats(elapsedMs);
             reset();
             lastLogTime = currentTime;
         }
     }
 
     public static void logHeavyScript(Script script, long durationNs) {
+        if (!enabled) {
+            return;
+        }
         long now = System.currentTimeMillis();
         if (now - lastHeavyLogTime < 1000) {
             return;
         }
         lastHeavyLogTime = now;
-        double ms = durationNs / 1_000_000.0;
         String scriptName = (script != null) ? script.getClass().getSimpleName() : "Unknown Script";
-        Log.w("CAT_PROFILER_HEAVY", "HEAVY SCRIPT DETECTED: " + scriptName + " took " + String.format("%.2f", ms) + " ms in a single frame!");
+        StringBuilder builder = new StringBuilder(96);
+        builder.append("HEAVY SCRIPT DETECTED: ").append(scriptName).append(" took ");
+        appendFixed(builder, durationNs / 1_000_000.0, 100L);
+        builder.append(" ms in a single frame!");
+        Log.w("CAT_PROFILER_HEAVY", builder.toString());
     }
 
-    private static void printStats() {
-        long f = frames.get();
+    private static void printStats(long elapsedMs) {
+        long f = frames;
         if (f == 0) return;
 
-        double avgPhysics = (totalPhysicsTime.get() / (double) f) / 1_000_000.0;
-        double avgLogic = (totalLogicTime.get() / (double) f) / 1_000_000.0;
-        double avgRender = (totalRenderTime.get() / (double) f) / 1_000_000.0;
-        double avgBlock = (totalBlockTimeNs.get() / (double) f) / 1_000_000.0;
-        long avgThreads = activeThreads.get() / f;
+        double avgPhysics = (totalPhysicsTime / (double) f) / 1_000_000.0;
+        double avgLogic = (totalLogicTime / (double) f) / 1_000_000.0;
+        double avgPostLogic = (totalPostLogicTime / (double) f) / 1_000_000.0;
+        double avgOther = (totalOtherTime / (double) f) / 1_000_000.0;
+        double avgBlock = (totalBlockTimeNs / (double) f) / 1_000_000.0;
+        long avgThreads = activeThreads / f;
+        double perSecond = 1000.0 / elapsedMs;
 
-        Log.i("CAT_PROFILER", String.format(
-                "FPS: %d | Threads: %d | Logic: %.2fms (Blocks alone: %.2fms) | Render: %.2fms | Physics: %.2fms | Formulas: %d | Blocks: %d | DrawCalls: %d",
-                f, avgThreads, avgLogic, avgBlock, avgRender, avgPhysics, formulaEvaluations.get(), blocksExecuted.get(), renderCalls
-        ));
+        StringBuilder builder = new StringBuilder(192);
+        builder.append("FPS: ");
+        appendFixed(builder, f * perSecond, 10L);
+        builder.append(" | ThreadsAvg: ").append(avgThreads);
+        builder.append(" | Logic: ");
+        appendFixed(builder, avgLogic, 100L);
+        builder.append("ms (TopSeqEst: ");
+        appendFixed(builder, avgBlock, 100L);
+        builder.append("ms) | PostLogic: ");
+        appendFixed(builder, avgPostLogic, 100L);
+        builder.append("ms | Other: ");
+        appendFixed(builder, avgOther, 100L);
+        builder.append("ms | Physics: ");
+        appendFixed(builder, avgPhysics, 100L);
+        builder.append("ms | Formulas/s: ").append(Math.round(formulaEvaluations.get() * perSecond));
+        builder.append(" | SeqActsEst/s: ").append(Math.round(blocksExecuted * perSecond));
+        builder.append(" | BatchFlushes/s: ").append(Math.round(batchFlushes * perSecond));
+        Log.i("CAT_PROFILER", builder.toString());
+    }
+
+    private static void appendFixed(StringBuilder builder, double value, long scale) {
+        long scaled = Math.round(value * scale);
+        if (scaled < 0) {
+            builder.append('-');
+            scaled = -scaled;
+        }
+        builder.append(scaled / scale).append('.');
+        long fraction = scaled % scale;
+        if (scale == 100L && fraction < 10L) {
+            builder.append('0');
+        }
+        builder.append(fraction);
     }
 
     private static void reset() {
-        totalPhysicsTime.set(0);
-        totalLogicTime.set(0);
-        totalRenderTime.set(0);
-        frames.set(0);
+        totalPhysicsTime = 0;
+        totalLogicTime = 0;
+        totalPostLogicTime = 0;
+        totalOtherTime = 0;
+        frames = 0;
         formulaEvaluations.set(0);
-        blocksExecuted.set(0);
-        activeThreads.set(0);
-        totalBlockTimeNs.set(0);
-        renderCalls = 0;
+        blocksExecuted = 0;
+        activeThreads = 0;
+        totalBlockTimeNs = 0;
+        batchFlushes = 0;
     }
 }

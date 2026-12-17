@@ -33,7 +33,6 @@ import org.catrobat.catroid.content.actions.ScriptSequenceActionWithWaiter;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
-import java.util.Iterator;
 
 import androidx.annotation.IntDef;
 
@@ -51,6 +50,7 @@ public class ThreadScheduler {
 	private Actor actor;
 	@SchedulerState
 	private int state = RUNNING;
+	private long lastProfiledFrame = -1L;
 
 	public ThreadScheduler(Actor actor) {
 		this.actor = actor;
@@ -62,9 +62,14 @@ public class ThreadScheduler {
             return;
         }
 
-        org.catrobat.catroid.utils.PerformanceTracker.activeThreads.addAndGet(actions.size);
-
         startThreadsInStartQueue();
+        if (org.catrobat.catroid.utils.PerformanceTracker.enabled) {
+            long frame = org.catrobat.catroid.utils.PerformanceTracker.currentFrameSequence();
+            if (frame != lastProfiledFrame) {
+                lastProfiledFrame = frame;
+                org.catrobat.catroid.utils.PerformanceTracker.activeThreads += actions.size;
+            }
+        }
         runThreadsForOneTick(actions, delta);
         stopThreadsInStopQueue(actions);
     }
@@ -107,20 +112,22 @@ public class ThreadScheduler {
 	}
 
 	private void removeThreadsWithEqualScriptFromStartQueue(ScriptSequenceAction sequenceAction) {
-		Iterator<ScriptSequenceAction> iterator = startQueue.iterator();
-		while (iterator.hasNext()) {
-			ScriptSequenceAction action = iterator.next();
+		for (int i = 0; i < startQueue.size; i++) {
+			ScriptSequenceAction action = startQueue.get(i);
 			if (action.getScript() == sequenceAction.getScript()) {
 				if (action instanceof ScriptSequenceActionWithWaiter) {
 					((ScriptSequenceActionWithWaiter) action).notifyWaiter();
 				}
-				iterator.remove();
+				startQueue.removeIndex(i);
+				i--;
 			}
 		}
 	}
 
 	public void stopThreadsWithScript(Script script) {
-		for (Action action : actor.getActions()) {
+		Array<Action> actions = actor.getActions();
+		for (int i = 0; i < actions.size; i++) {
+			Action action = actions.get(i);
 			if (action instanceof ScriptSequenceAction && ((ScriptSequenceAction) action).getScript() == script) {
 				stopQueue.add(action);
 			}

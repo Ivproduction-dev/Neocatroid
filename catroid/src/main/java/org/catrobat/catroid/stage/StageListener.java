@@ -279,10 +279,16 @@ public class StageListener implements ApplicationListener {
     private final List<ScriptSequenceAction> beforeUpdateActions = new ArrayList<>();
     private boolean hasBeforeUpdateScripts = false;
     private volatile boolean beforeUpdateCacheDirty = false;
+    private int beforeUpdateSpriteActionCount = 0;
+    private final List<Sprite> pendingBeforeAdded = new ArrayList<>();
+    private final List<Sprite> pendingBeforeRemoved = new ArrayList<>();
 
     private final List<ScriptSequenceAction> afterUpdateActions = new ArrayList<>();
     private boolean hasAfterUpdateScripts = false;
     private volatile boolean afterUpdateCacheDirty = false;
+    private int afterUpdateSpriteActionCount = 0;
+    private final List<Sprite> pendingAfterAdded = new ArrayList<>();
+    private final List<Sprite> pendingAfterRemoved = new ArrayList<>();
 
     private void markBeforeUpdateCacheDirty() {
         beforeUpdateCacheDirty = true;
@@ -296,15 +302,122 @@ public class StageListener implements ApplicationListener {
         if (beforeUpdateCacheDirty) {
             cacheBeforeUpdateScripts();
             beforeUpdateCacheDirty = false;
+        } else if (!pendingBeforeAdded.isEmpty() || !pendingBeforeRemoved.isEmpty()) {
+            applyPendingBeforeUpdateChanges();
         }
         if (afterUpdateCacheDirty) {
             cacheAfterUpdateScripts();
             afterUpdateCacheDirty = false;
+        } else if (!pendingAfterAdded.isEmpty() || !pendingAfterRemoved.isEmpty()) {
+            applyPendingAfterUpdateChanges();
+        }
+    }
+
+    private void applyPendingBeforeUpdateChanges() {
+        for (int i = 0; i < pendingBeforeAdded.size(); i++) {
+            Sprite sprite = pendingBeforeAdded.get(i);
+            for (Script script : sprite.getScriptList()) {
+                if (script instanceof org.catrobat.catroid.content.BeforeUpdateScript && !script.isCommentedOut()) {
+                    ScriptSequenceAction action = sprite.createSequenceAction(script);
+                    action.setActor(sprite.look);
+                    beforeUpdateActions.add(beforeUpdateSpriteActionCount, action);
+                    beforeUpdateSpriteActionCount++;
+                }
+            }
+        }
+        pendingBeforeAdded.clear();
+        if (!pendingBeforeRemoved.isEmpty()) {
+            java.util.IdentityHashMap<Actor, Boolean> removedLooks = new java.util.IdentityHashMap<>();
+            for (int i = 0; i < pendingBeforeRemoved.size(); i++) {
+                removedLooks.put(pendingBeforeRemoved.get(i).look, Boolean.TRUE);
+            }
+            int globalCount = beforeUpdateActions.size() - beforeUpdateSpriteActionCount;
+            int write = 0;
+            for (int read = 0; read < beforeUpdateSpriteActionCount; read++) {
+                ScriptSequenceAction action = beforeUpdateActions.get(read);
+                if (!removedLooks.containsKey(action.getActor())) {
+                    beforeUpdateActions.set(write, action);
+                    write++;
+                }
+            }
+            for (int read = beforeUpdateSpriteActionCount; read < beforeUpdateActions.size(); read++) {
+                beforeUpdateActions.set(write, beforeUpdateActions.get(read));
+                write++;
+            }
+            beforeUpdateActions.subList(write, beforeUpdateActions.size()).clear();
+            beforeUpdateSpriteActionCount = write - globalCount;
+            pendingBeforeRemoved.clear();
+        }
+        hasBeforeUpdateScripts = !beforeUpdateActions.isEmpty();
+    }
+
+    private void applyPendingAfterUpdateChanges() {
+        for (int i = 0; i < pendingAfterAdded.size(); i++) {
+            Sprite sprite = pendingAfterAdded.get(i);
+            for (Script script : sprite.getScriptList()) {
+                if (script instanceof org.catrobat.catroid.content.AfterUpdateScript && !script.isCommentedOut()) {
+                    ScriptSequenceAction action = sprite.createSequenceAction(script);
+                    action.setActor(sprite.look);
+                    afterUpdateActions.add(afterUpdateSpriteActionCount, action);
+                    afterUpdateSpriteActionCount++;
+                }
+            }
+        }
+        pendingAfterAdded.clear();
+        if (!pendingAfterRemoved.isEmpty()) {
+            java.util.IdentityHashMap<Actor, Boolean> removedLooks = new java.util.IdentityHashMap<>();
+            for (int i = 0; i < pendingAfterRemoved.size(); i++) {
+                removedLooks.put(pendingAfterRemoved.get(i).look, Boolean.TRUE);
+            }
+            int globalCount = afterUpdateActions.size() - afterUpdateSpriteActionCount;
+            int write = 0;
+            for (int read = 0; read < afterUpdateSpriteActionCount; read++) {
+                ScriptSequenceAction action = afterUpdateActions.get(read);
+                if (!removedLooks.containsKey(action.getActor())) {
+                    afterUpdateActions.set(write, action);
+                    write++;
+                }
+            }
+            for (int read = afterUpdateSpriteActionCount; read < afterUpdateActions.size(); read++) {
+                afterUpdateActions.set(write, afterUpdateActions.get(read));
+                write++;
+            }
+            afterUpdateActions.subList(write, afterUpdateActions.size()).clear();
+            afterUpdateSpriteActionCount = write - globalCount;
+            pendingAfterRemoved.clear();
+        }
+        hasAfterUpdateScripts = !afterUpdateActions.isEmpty();
+    }
+
+    private void queueBeforeUpdateAdded(Sprite sprite) {
+        if (sprite.containsBeforeUpdateScript()) {
+            pendingBeforeAdded.add(sprite);
+        }
+    }
+
+    private void queueAfterUpdateAdded(Sprite sprite) {
+        if (sprite.containsAfterUpdateScript()) {
+            pendingAfterAdded.add(sprite);
+        }
+    }
+
+    private void queueBeforeUpdateRemoved(Sprite sprite) {
+        if (!pendingBeforeAdded.remove(sprite) && sprite.containsBeforeUpdateScript()) {
+            pendingBeforeRemoved.add(sprite);
+        }
+    }
+
+    private void queueAfterUpdateRemoved(Sprite sprite) {
+        if (!pendingAfterAdded.remove(sprite) && sprite.containsAfterUpdateScript()) {
+            pendingAfterRemoved.add(sprite);
         }
     }
 
     private void cacheBeforeUpdateScripts() {
         beforeUpdateActions.clear();
+        pendingBeforeAdded.clear();
+        pendingBeforeRemoved.clear();
+        beforeUpdateSpriteActionCount = 0;
         hasBeforeUpdateScripts = false;
         if (sprites == null) return;
 
@@ -317,6 +430,7 @@ public class StageListener implements ApplicationListener {
                 }
             }
         }
+        beforeUpdateSpriteActionCount = beforeUpdateActions.size();
         for (Sprite sprite : globalSceneSprites) {
             for (Script script : sprite.getScriptList()) {
                 if (script instanceof org.catrobat.catroid.content.BeforeUpdateScript && !script.isCommentedOut()) {
@@ -331,6 +445,9 @@ public class StageListener implements ApplicationListener {
 
     private void cacheAfterUpdateScripts() {
         afterUpdateActions.clear();
+        pendingAfterAdded.clear();
+        pendingAfterRemoved.clear();
+        afterUpdateSpriteActionCount = 0;
         hasAfterUpdateScripts = false;
         if (sprites == null) return;
 
@@ -343,6 +460,7 @@ public class StageListener implements ApplicationListener {
                 }
             }
         }
+        afterUpdateSpriteActionCount = afterUpdateActions.size();
         for (Sprite sprite : globalSceneSprites) {
             for (Script script : sprite.getScriptList()) {
                 if (script instanceof org.catrobat.catroid.content.AfterUpdateScript && !script.isCommentedOut()) {
@@ -483,7 +601,7 @@ public class StageListener implements ApplicationListener {
 	private Mesh vmScreenMesh;
 	private float vmX, vmY, vmWidth, vmHeight;
 	private boolean vmDefaultsInitialized = false;
-	private int lastBatchRenderCalls = 0;
+	private int lastBatchTotalRenderCalls = 0;
 
 	private Look.BrightnessContrastHueShader brightnessContrastHueShader;
 
@@ -1353,7 +1471,7 @@ public class StageListener implements ApplicationListener {
 		copy.cloneIndex = next;
 		sprites.add(copy);
 		clonesByIndex.put(next, copy);
-		invalidateClonesCache();
+		addCloneToCache(copy);
 		ensurePhysicsBodyClean(copy);
 		copy.initializeEventThreads(EventId.START_AS_CLONE);
 		copy.initConditionScriptTriggers();
@@ -1362,13 +1480,8 @@ public class StageListener implements ApplicationListener {
 		copy.initFirebaseChangedTriggers();
 		copy.initFirebaseChildChangedTriggers();
 		copy.initFirestoreChangedTriggers();
-		// Defer cache rebuild to next render frame to avoid O(N²) on rapid spawns
-		if (copy.containsBeforeUpdateScript()) {
-			markBeforeUpdateCacheDirty();
-		}
-		if (copy.containsAfterUpdateScript()) {
-			markAfterUpdateCacheDirty();
-		}
+		queueBeforeUpdateAdded(copy);
+		queueAfterUpdateAdded(copy);
 	}
 
 	public void cloneSpriteAndAddToStage(Sprite cloneMe, String newName) {
@@ -1389,7 +1502,7 @@ public class StageListener implements ApplicationListener {
 		copy.cloneIndex = next;
 		sprites.add(copy);
 		clonesByIndex.put(next, copy);
-		invalidateClonesCache();
+		addCloneToCache(copy);
 		ensurePhysicsBodyClean(copy);
 		copy.initializeEventThreads(EventId.START_AS_CLONE);
 		copy.initConditionScriptTriggers();
@@ -1398,16 +1511,12 @@ public class StageListener implements ApplicationListener {
 		copy.initFirebaseChangedTriggers();
 		copy.initFirebaseChildChangedTriggers();
 		copy.initFirestoreChangedTriggers();
-		if (copy.containsBeforeUpdateScript()) {
-			markBeforeUpdateCacheDirty();
-		}
-		if (copy.containsAfterUpdateScript()) {
-			markAfterUpdateCacheDirty();
-		}
+		queueBeforeUpdateAdded(copy);
+		queueAfterUpdateAdded(copy);
 	}
 
 	public void addCloneActorToStage(Stage stage, Group rootGroup, Look cloneMeLook, Look copyLook) {
-		if (!stage.getActors().contains(cloneMeLook, true)) {
+		if (cloneMeLook.getParent() != rootGroup) {
 			rootGroup.addActor(cloneMeLook);
 		}
 		rootGroup.addActorBefore(cloneMeLook, copyLook);
@@ -1431,22 +1540,13 @@ public class StageListener implements ApplicationListener {
 		boolean removedSprite = sprites.remove(sprite);
 		if (removedSprite) {
 			clonesByIndex.remove(sprite.cloneIndex);
-			invalidateClonesCache();
+			removeCloneFromCache(sprite);
 			pinnedSpriteWorldPositions.remove(sprite);
 			removeBubbleActorForSprite(sprite);
 			sprite.look.destroy();
 			sprite.invalidate();
-			if (sprite.containsBeforeUpdateScript()) {
-				markBeforeUpdateCacheDirty();
-			} else if (hasBeforeUpdateScripts) {
-				// sprite may have been counted in cache; mark dirty to be safe if any before-scripts exist globally
-				markBeforeUpdateCacheDirty();
-			}
-			if (sprite.containsAfterUpdateScript()) {
-				markAfterUpdateCacheDirty();
-			} else if (hasAfterUpdateScripts) {
-				markAfterUpdateCacheDirty();
-			}
+			queueBeforeUpdateRemoved(sprite);
+			queueAfterUpdateRemoved(sprite);
 		}
 		return removedSprite;
 	}
@@ -1457,13 +1557,18 @@ public class StageListener implements ApplicationListener {
 		boolean hadAfter = hasAfterUpdateScripts;
 		for (Sprite sprite : spritesCopy) {
 			if (sprite.isClone) {
-				// bulk remove without per-sprite cache rebuild; defer to single rebuild
 				if (sprites.remove(sprite)) {
 					clonesByIndex.remove(sprite.cloneIndex);
 					pinnedSpriteWorldPositions.remove(sprite);
 					removeBubbleActorForSprite(sprite);
 					sprite.look.destroy();
 					sprite.invalidate();
+					if (sprite.containsBeforeUpdateScript()) {
+						hadBefore = true;
+					}
+					if (sprite.containsAfterUpdateScript()) {
+						hadAfter = true;
+					}
 				}
 			}
 		}
@@ -1473,12 +1578,6 @@ public class StageListener implements ApplicationListener {
 		if (hadAfter) {
 			markAfterUpdateCacheDirty();
 		}
-		// for clones that themselves had before/after scripts also need dirty even if global had none
-		// but above already covers common case; ensure at least check if we removed any clone that had them
-		// (cheap: if any removed clone contained script, mark dirty already done via bulk logic above? we skipped check)
-		// So scan removed list quickly: if we cleared clones, just mark dirty if any clone ever could have it
-		// The safest: if we removed any clones, assume potential before/after change -> mark dirty if global caches were non-empty
-		// Already handled.
 		StageActivity.resetNumberOfClonedSprites();
 		cloneCounter.set(1);
 		clonesByIndex.clear();
@@ -1487,6 +1586,52 @@ public class StageListener implements ApplicationListener {
 
 	private void invalidateClonesCache() {
 		clonesCacheDirty = true;
+	}
+
+	private void addCloneToCache(Sprite copy) {
+		if (clonesCacheDirty || clonesCacheSpritesSize != sprites.size() - 1) {
+			invalidateClonesCache();
+			return;
+		}
+		synchronized (clonesByBaseName) {
+			if (clonesCacheDirty || clonesCacheSpritesSize != sprites.size() - 1) {
+				invalidateClonesCache();
+				return;
+			}
+			String baseName = cloneBaseName(copy.getName());
+			List<Sprite> clones = clonesByBaseName.get(baseName);
+			if (clones == null) {
+				clones = new ArrayList<>();
+				clonesByBaseName.put(baseName, clones);
+			}
+			clones.add(copy);
+			spriteAndClonesCache.clear();
+			clonesCacheSpritesSize = sprites.size();
+		}
+	}
+
+	private void removeCloneFromCache(Sprite sprite) {
+		if (clonesCacheDirty || clonesCacheSpritesSize != sprites.size() + 1) {
+			invalidateClonesCache();
+			return;
+		}
+		synchronized (clonesByBaseName) {
+			if (clonesCacheDirty || clonesCacheSpritesSize != sprites.size() + 1) {
+				invalidateClonesCache();
+				return;
+			}
+			String baseName = cloneBaseName(sprite.getName());
+			List<Sprite> clones = clonesByBaseName.get(baseName);
+			if (clones == null || !clones.remove(sprite)) {
+				invalidateClonesCache();
+				return;
+			}
+			if (clones.isEmpty()) {
+				clonesByBaseName.remove(baseName);
+			}
+			spriteAndClonesCache.clear();
+			clonesCacheSpritesSize = sprites.size();
+		}
 	}
 
 	private void rebuildClonesCacheIfNeeded() {
@@ -2385,8 +2530,10 @@ public class StageListener implements ApplicationListener {
 
 	@Override
 	public void render() {
+        long frameStart = System.nanoTime();
         long framePhysicsTime = 0;
         long frameLogicTime = 0;
+        long profileLogicStart = 0;
         long endLogic = 0;
 		try {
 			Look.tickGlobalFrame();
@@ -2553,6 +2700,7 @@ public class StageListener implements ApplicationListener {
             }
 
             if (!paused) {
+                profileLogicStart = System.nanoTime();
                 rebuildDirtyCachesIfNeeded();
                 long logicStartTime = System.nanoTime();
 
@@ -2594,7 +2742,7 @@ public class StageListener implements ApplicationListener {
                 }
 
                 endLogic = System.nanoTime();
-                frameLogicTime = (endLogic - logicStartTime) - framePhysicsTime;
+                frameLogicTime = (endLogic - profileLogicStart) - framePhysicsTime;
 
                 long executionTimeOfActionsUpdate = (System.nanoTime() - logicStartTime) / 1_000_000;
                 if (executionTimeOfActionsUpdate <= ACTIONS_COMPUTATION_TIME_MAXIMUM) {
@@ -2766,21 +2914,31 @@ public class StageListener implements ApplicationListener {
 			cameraPositioner.updateCameraPositionForFocusedSprite();
 		} catch (Exception e) {
 						Log.e("RENDER_CRASH", "Fatal error during render loop", e);
+            if (endLogic == 0) {
+                endLogic = System.nanoTime();
+                if (profileLogicStart != 0) {
+                    frameLogicTime = (endLogic - profileLogicStart) - framePhysicsTime;
+                }
+            }
 		}
 
         long endRender = System.nanoTime();
 
         if (batch instanceof SpriteBatch) {
-            int renderCalls = ((SpriteBatch) batch).renderCalls;
-            PerformanceTracker.renderCalls += renderCalls >= lastBatchRenderCalls
-                    ? renderCalls - lastBatchRenderCalls : renderCalls;
-            lastBatchRenderCalls = renderCalls;
+            int totalRenderCalls = ((SpriteBatch) batch).totalRenderCalls;
+            if (PerformanceTracker.enabled) {
+                PerformanceTracker.batchFlushes += totalRenderCalls >= lastBatchTotalRenderCalls
+                        ? totalRenderCalls - lastBatchTotalRenderCalls : totalRenderCalls;
+            }
+            lastBatchTotalRenderCalls = totalRenderCalls;
         }
 
+        long otherTime = (profileLogicStart != 0 ? profileLogicStart : endLogic) - frameStart;
         PerformanceTracker.recordFrame(
                 framePhysicsTime,
                 frameLogicTime,
-                endRender - endLogic
+                endRender - endLogic,
+                otherTime
         );
 	}
 

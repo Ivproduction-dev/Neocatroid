@@ -102,21 +102,30 @@ public class ScriptSequenceAction extends SequenceAction {
 
 	private static final long HEAVY_SCRIPT_THRESHOLD_NS = 8_000_000L;
 	private static long profileSampleCounter;
+	private static int profileDepth;
 
 	@Override
     public boolean act (float delta) {
-        if ((++profileSampleCounter & 63L) != 0L) {
+        if (profileDepth > 0 || !org.catrobat.catroid.utils.PerformanceTracker.enabled) {
             return super.act(delta);
         }
-        long start = System.nanoTime();
-        boolean isFinished = super.act(delta);
-        long durationNs = System.nanoTime() - start;
-        org.catrobat.catroid.utils.PerformanceTracker.blocksExecuted.addAndGet(64L);
-        org.catrobat.catroid.utils.PerformanceTracker.totalBlockTimeNs.addAndGet(durationNs * 64L);
-        if (durationNs >= HEAVY_SCRIPT_THRESHOLD_NS) {
-            org.catrobat.catroid.utils.PerformanceTracker.logHeavyScript(script, durationNs);
+        profileDepth++;
+        try {
+            long sample = profileSampleCounter++;
+            if ((sample & 63L) != ((sample >> 6) & 63L)) {
+                return super.act(delta);
+            }
+            long start = System.nanoTime();
+            boolean isFinished = super.act(delta);
+            long durationNs = System.nanoTime() - start;
+            org.catrobat.catroid.utils.PerformanceTracker.blocksExecuted += 64L;
+            org.catrobat.catroid.utils.PerformanceTracker.totalBlockTimeNs += durationNs * 64L;
+            if (durationNs >= HEAVY_SCRIPT_THRESHOLD_NS) {
+                org.catrobat.catroid.utils.PerformanceTracker.logHeavyScript(script, durationNs);
+            }
+            return isFinished;
+        } finally {
+            profileDepth--;
         }
-
-        return isFinished;
     }
 }

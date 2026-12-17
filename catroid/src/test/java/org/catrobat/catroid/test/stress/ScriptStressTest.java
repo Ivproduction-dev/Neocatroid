@@ -61,8 +61,7 @@ public class ScriptStressTest {
 	public void setUp() {
 		actor = new Look(new Sprite());
 		scheduler = new ThreadScheduler(actor);
-		// Reset global counter so tests are independent
-		PerformanceTracker.activeThreads.set(0);
+		PerformanceTracker.setEnabled(true);
 	}
 
 	/** Creates a mock ScriptSequenceAction tied to a unique Script instance. */
@@ -323,31 +322,26 @@ public class ScriptStressTest {
 	@Test
 	public void st13_performanceTrackerCounterAccumulatesAtScale() {
 		final int COUNT = 50;
-		PerformanceTracker.activeThreads.set(0);
+		PerformanceTracker.setEnabled(true);
 		List<ScriptSequenceAction> actions = makeNDistinctActions(COUNT);
 		for (ScriptSequenceAction a : actions) {
 			scheduler.startThread(a);
 		}
 
-		// tick() order: addAndGet(actions.size) THEN startThreadsInStartQueue.
-		// On tick 1: actions.size == 0 (startQueue not yet flushed) so counter += 0,
-		// then startQueue flushed → COUNT actions added to actor.
-		// On tick 2: actions.size == COUNT → counter += COUNT.
 		scheduler.tick(1f);
-		long counterAfterTick1 = PerformanceTracker.activeThreads.get();
-		// After tick1 the flush happened; actor now has COUNT threads.
-		// The counter itself reflects whatever was in actor BEFORE the flush (0 on first tick).
+		long counterAfterTick1 = PerformanceTracker.activeThreads;
 		assertEquals("Actor should have COUNT threads after first tick", COUNT, actor.getActions().size);
+		assertEquals("Counter should count threads once on first tick", COUNT, counterAfterTick1);
 
 		scheduler.tick(1f);
-		long counterAfterTick2 = PerformanceTracker.activeThreads.get();
-		// Tick 2 sampled actions.size = COUNT before running → counter incremented by COUNT
-		assertEquals("Counter should have increased by COUNT on second tick",
-				counterAfterTick1 + COUNT, counterAfterTick2);
+		long counterAfterTick2 = PerformanceTracker.activeThreads;
+		assertEquals("Counter should not count again in the same frame",
+				counterAfterTick1, counterAfterTick2);
 
+		PerformanceTracker.recordFrame(0, 0, 0, 0);
 		scheduler.tick(1f);
-		long counterAfterTick3 = PerformanceTracker.activeThreads.get();
-		assertEquals("Counter keeps accumulating",
+		long counterAfterTick3 = PerformanceTracker.activeThreads;
+		assertEquals("Counter keeps accumulating per frame",
 				counterAfterTick2 + COUNT, counterAfterTick3);
 	}
 
