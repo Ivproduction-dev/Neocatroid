@@ -115,8 +115,10 @@ public class Look extends Image {
 
 
 	private static int globalFrameTicker = 0;
+	private static int updateBucketCounter = 0;
 	private static final int UPDATE_BUCKETS = 4;
 	private int myUpdateBucket = -1;
+	private int lastTriggerFrame = Integer.MIN_VALUE;
 
 	private static int lastDrawFrame = -1;
 	private static Batch lastDrawBatch;
@@ -271,8 +273,7 @@ public class Look extends Image {
 
 	public Look(final Sprite sprite) {
 		this.sprite = sprite;
-		globalFrameTicker++;
-		myUpdateBucket = globalFrameTicker % UPDATE_BUCKETS;
+		myUpdateBucket = Math.floorMod(++updateBucketCounter, UPDATE_BUCKETS);
 		scheduler = new ThreadScheduler(this);
 		setBounds(0f, 0f, 0f, 0f);
 		setOrigin(0f, 0f);
@@ -1258,7 +1259,9 @@ public class Look extends Image {
 			swipeController.update(delta);
 		}
 		if (sprite != null) {
-			if (myUpdateBucket == globalFrameTicker % UPDATE_BUCKETS) {
+			if (myUpdateBucket == Math.floorMod(globalFrameTicker, UPDATE_BUCKETS)
+					&& lastTriggerFrame != globalFrameTicker) {
+				lastTriggerFrame = globalFrameTicker;
 				sprite.runningStitch.update();
 				if (sprite.hasConditionScriptTriggers()) {
 					sprite.evaluateConditionScriptTriggers();
