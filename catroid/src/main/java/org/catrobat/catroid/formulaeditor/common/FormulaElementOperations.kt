@@ -192,6 +192,7 @@ object FormulaElementOperations {
     ): Any {
         val look = sprite.look
         val lookDataList = sprite.lookList
+        val lookData = look.lookData ?: if (lookDataList.isNotEmpty()) lookDataList[0] else null
 
         return when (sensor) {
             Sensors.OBJECT_BRIGHTNESS -> look.brightnessInUserInterfaceDimensionUnit.toDouble()
@@ -204,11 +205,9 @@ object FormulaElementOperations {
             Sensors.LOOK_DIRECTION -> look.lookDirectionInUserInterfaceDimensionUnit.toDouble()
             Sensors.OBJECT_SIZE -> look.sizeInUserInterfaceDimensionUnit.toDouble()
             Sensors.OBJECT_HEIGHT -> try {
-                val lookData = look.lookData ?: if (lookDataList.isNotEmpty()) lookDataList[0] else null
                 look.height.toDouble() * 100 / getLookHeight(lookData)
             } catch (e: Exception) { return 0 }
             Sensors.OBJECT_WIDTH -> try {
-                val lookData = look.lookData ?: if (lookDataList.isNotEmpty()) lookDataList[0] else null
                 look.width.toDouble() * 100 / getLookWidth(lookData)
             } catch (e: Exception) { return 0 }
             Sensors.OBJECT_X -> look.xInUserInterfaceDimensionUnit.toDouble()
