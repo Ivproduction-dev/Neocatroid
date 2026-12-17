@@ -19,6 +19,7 @@ public class PerformanceTracker {
     public static volatile int renderCalls = 0;
 
     private static long lastLogTime = System.currentTimeMillis();
+    private static long lastHeavyLogTime;
 
     public static void recordFrame(long physicsNs, long logicNs, long renderNs) {
         totalPhysicsTime.addAndGet(physicsNs);
@@ -35,6 +36,11 @@ public class PerformanceTracker {
     }
 
     public static void logHeavyScript(Script script, long durationNs) {
+        long now = System.currentTimeMillis();
+        if (now - lastHeavyLogTime < 1000) {
+            return;
+        }
+        lastHeavyLogTime = now;
         double ms = durationNs / 1_000_000.0;
         String scriptName = (script != null) ? script.getClass().getSimpleName() : "Unknown Script";
         Log.w("CAT_PROFILER_HEAVY", "HEAVY SCRIPT DETECTED: " + scriptName + " took " + String.format("%.2f", ms) + " ms in a single frame!");

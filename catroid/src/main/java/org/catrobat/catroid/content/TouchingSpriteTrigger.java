@@ -26,11 +26,13 @@ import com.google.common.base.Objects;
 
 import org.catrobat.catroid.ProjectManager;
 import org.catrobat.catroid.content.eventids.TouchingSpriteEventId;
-import org.catrobat.catroid.sensing.CollisionDetection;
 import org.catrobat.catroid.stage.StageActivity;
 import org.catrobat.catroid.stage.StageListener;
 
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 public class TouchingSpriteTrigger {
 
@@ -39,10 +41,21 @@ public class TouchingSpriteTrigger {
 
 	private final String touchedSpriteName;
 	private final boolean reactToBackground;
-
 	private int status = TRIGGER_NOW;
-	private int lastEvaluatedFrame = Integer.MIN_VALUE;
-	private Sprite lastEvaluatedSprite;
+
+	private static final int GRID_MIN_CANDIDATES = 32;
+	private static final int MAX_CELLS_PER_ENTRY = 64;
+	private static final int MAX_SAMPLES = 65536;
+	private static List<Sprite> gridList;
+	private static Sprite[] gridSprites;
+	private static float[][] gridBounds;
+	private static boolean[] gridPinned;
+	private static int[] gridSeen;
+	private static int gridSeenStamp;
+	private static float gridCellSize = 128f;
+	private static long gridDirtyVersion = -1L;
+	private static final Map<Long, ArrayList<Integer>> gridCells = new HashMap<>();
+	private static final ArrayList<Integer> gridOverflow = new ArrayList<>();
 
 	TouchingSpriteTrigger(String touchedSpriteName, boolean reactToBackground) {
 		this.touchedSpriteName = touchedSpriteName == null ? "" : touchedSpriteName;
@@ -50,13 +63,7 @@ public class TouchingSpriteTrigger {
 	}
 
 	void evaluateAndTriggerActions(Sprite sprite) {
-		int frame = Look.getGlobalFrameTicker();
-		if (sprite == lastEvaluatedSprite && frame == lastEvaluatedFrame) {
-			return;
-		}
-		lastEvaluatedFrame = frame;
-		lastEvaluatedSprite = sprite;
-		if (isTouching(sprite)) {
+		if (isTouchingAny(sprite, getStageSprites())) {
 			if (status == TRIGGER_NOW) {
 				EventWrapper eventWrapper = new EventWrapper(new TouchingSpriteEventId(sprite, touchedSpriteName), false);
 				sprite.look.fire(eventWrapper);
@@ -65,36 +72,6 @@ public class TouchingSpriteTrigger {
 		} else {
 			status = TRIGGER_NOW;
 		}
-	}
-
-	private boolean isTouching(Sprite self) {
-		if (self == null || self.look == null || !self.look.isVisible()) {
-			return false;
-		}
-
-		Scene scene = ProjectManager.getInstance().getCurrentlyPlayingScene();
-		if (scene == null) {
-			return false;
-		}
-		Sprite background = scene.getBackgroundSprite();
-		List<Sprite> sprites = getStageSprites();
-		if (sprites == null) {
-			return false;
-		}
-		return CollisionDetection.checkCollisionWithAnyFiltered(self.look, sprites,
-				other -> other != self
-						&& (reactToBackground || !touchedSpriteName.isEmpty() || other != background)
-						&& matchesTargetName(other));
-	}
-
-	private boolean matchesTargetName(Sprite other) {
-		if (touchedSpriteName.isEmpty()) {
-			return true;
-		}
-		if (touchedSpriteName.equals(other.getName())) {
-			return true;
-		}
-		return other.isClone && other.myOriginal != null && touchedSpriteName.equals(other.myOriginal.getName());
 	}
 
 	private List<Sprite> getStageSprites() {
@@ -125,5 +102,401 @@ public class TouchingSpriteTrigger {
 	@Override
 	public int hashCode() {
 		return Objects.hashCode(touchedSpriteName, reactToBackground);
+	}
+
+	private boolean isTouchingAny(Sprite sprite, List<Sprite> sprites) {
+		if (sprite == null || sprite.look == null || !sprite.look.isVisible()
+				|| sprites == null || sprites.isEmpty()) {
+			return false;
+		}
+		Scene scene = ProjectManager.getInstance().getCurrentlyPlayingScene();
+		if (scene == null) {
+			return false;
+		}
+		Sprite background = scene.getBackgroundSprite();
+		float[] selfBounds = new float[4];
+		if (!computeUiBounds(sprite.look, selfBounds)) {
+			return false;
+		}
+		synchronized (TouchingSpriteTrigger.class) {
+			if (sprites.size() >= GRID_MIN_CANDIDATES && ensureGrid(sprites)) {
+				refreshPinnedEntries(sprites);
+				return queryGrid(sprite, sprites, selfBounds, background);
+			}
+			for (Sprite candidate : sprites) {
+				if (accepts(sprite, candidate, background) && touchesInUi(sprite.look, selfBounds, candidate.look)) {
+					return true;
+				}
+			}
+			return false;
+		}
+	}
+
+	private boolean accepts(Sprite sprite, Sprite candidate, Sprite background) {
+		if (candidate == null || candidate == sprite || candidate.look == null
+				|| !candidate.look.isVisible()) {
+			return false;
+		}
+		if (!reactToBackground && touchedSpriteName.isEmpty() && candidate == background) {
+			return false;
+		}
+		if (touchedSpriteName.isEmpty()) {
+			return true;
+		}
+		if (touchedSpriteName.equals(candidate.getName())) {
+			return true;
+		}
+		return candidate.isClone && candidate.myOriginal != null
+				&& touchedSpriteName.equals(candidate.myOriginal.getName());
+	}
+
+	private static boolean computeUiBounds(Look look, float[] out) {
+		float centerX = look.getXInUserInterfaceDimensionUnit();
+		float centerY = look.getYInUserInterfaceDimensionUnit();
+		float width = Math.abs(look.getWidthInUserInterfaceDimensionUnit());
+		float height = Math.abs(look.getHeightInUserInterfaceDimensionUnit());
+		if (!Float.isFinite(centerX) || !Float.isFinite(centerY)
+				|| !Float.isFinite(width) || !Float.isFinite(height)) {
+			return false;
+		}
+		float halfW = width * 0.5f;
+		float halfH = height * 0.5f;
+		double rad = Math.toRadians(look.getRotation());
+		double cos = Math.abs(Math.cos(rad));
+		double sin = Math.abs(Math.sin(rad));
+		float extentX = (float) (halfW * cos + halfH * sin);
+		float extentY = (float) (halfW * sin + halfH * cos);
+		float originOffsetX = (look.getOriginX() - look.getWidth() * 0.5f) * look.getScaleX();
+		float originOffsetY = (look.getOriginY() - look.getHeight() * 0.5f) * look.getScaleY();
+		float originPad = (float) Math.hypot(originOffsetX, originOffsetY);
+		if (!Float.isFinite(originPad)) {
+			originPad = 0f;
+		}
+		out[0] = centerX - extentX - originPad;
+		out[1] = centerY - extentY - originPad;
+		out[2] = centerX + extentX + originPad;
+		out[3] = centerY + extentY + originPad;
+		return Float.isFinite(out[0]) && Float.isFinite(out[1])
+				&& Float.isFinite(out[2]) && Float.isFinite(out[3]);
+	}
+
+	private static boolean overlaps(float[] a, float[] b) {
+		return a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+	}
+
+	private boolean touchesInUi(Look self, float[] selfBounds, Look other) {
+		float[] otherBounds = new float[4];
+		if (!computeUiBounds(other, otherBounds) || !overlaps(selfBounds, otherBounds)) {
+			return false;
+		}
+		LookData.AlphaMask selfMask = self.getUiAlphaMask();
+		LookData.AlphaMask otherMask = other.getUiAlphaMask();
+		if ((selfMask != null && selfMask.isEmpty()) || (otherMask != null && otherMask.isEmpty())) {
+			return false;
+		}
+		if (selfMask == null || otherMask == null) {
+			return true;
+		}
+		float[] selfOpaque = new float[4];
+		float[] otherOpaque = new float[4];
+		if (!computeOpaqueUiBounds(self, selfMask, selfOpaque)
+				|| !computeOpaqueUiBounds(other, otherMask, otherOpaque)
+				|| !overlaps(selfOpaque, otherOpaque)) {
+			return false;
+		}
+		if (!isCenteredOrigin(self) || !isCenteredOrigin(other)) {
+			return true;
+		}
+		float left = Math.max(selfOpaque[0], otherOpaque[0]);
+		float bottom = Math.max(selfOpaque[1], otherOpaque[1]);
+		float right = Math.min(selfOpaque[2], otherOpaque[2]);
+		float top = Math.min(selfOpaque[3], otherOpaque[3]);
+		float step = Math.max(1f, Math.min(maskStep(self, selfMask), maskStep(other, otherMask)));
+		int columns = Math.max(1, (int) Math.ceil((right - left) / step));
+		int rows = Math.max(1, (int) Math.ceil((top - bottom) / step));
+		while ((long) columns * rows > MAX_SAMPLES) {
+			step *= 2f;
+			columns = Math.max(1, (int) Math.ceil((right - left) / step));
+			rows = Math.max(1, (int) Math.ceil((top - bottom) / step));
+		}
+		for (int row = 0; row < rows; row++) {
+			float y = bottom + (row + 0.5f) * step;
+			for (int column = 0; column < columns; column++) {
+				float x = left + (column + 0.5f) * step;
+				if (isOpaqueAtUiPoint(self, selfMask, x, y)
+						&& isOpaqueAtUiPoint(other, otherMask, x, y)) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	private static boolean isCenteredOrigin(Look look) {
+		return Math.abs(look.getOriginX() - look.getWidth() * 0.5f) < 0.01f
+				&& Math.abs(look.getOriginY() - look.getHeight() * 0.5f) < 0.01f;
+	}
+
+	private static float maskStep(Look look, LookData.AlphaMask mask) {
+		float stepX = Math.abs(look.getWidthInUserInterfaceDimensionUnit()) / Math.max(1, mask.getMaskWidth());
+		float stepY = Math.abs(look.getHeightInUserInterfaceDimensionUnit()) / Math.max(1, mask.getMaskHeight());
+		return Math.max(1f, Math.min(stepX, stepY));
+	}
+
+	private static boolean computeOpaqueUiBounds(Look look, LookData.AlphaMask mask, float[] out) {
+		float centerX = look.getXInUserInterfaceDimensionUnit();
+		float centerY = look.getYInUserInterfaceDimensionUnit();
+		float width = look.getWidthInUserInterfaceDimensionUnit();
+		float height = look.getHeightInUserInterfaceDimensionUnit();
+		float imageWidth = mask.getImageWidth();
+		float imageHeight = mask.getImageHeight();
+		if (!(imageWidth > 0f) || !(imageHeight > 0f) || width == 0f || height == 0f) {
+			return false;
+		}
+		float minFractionX = mask.getMinX() / imageWidth;
+		float maxFractionX = (mask.getMaxX() + 1f) / imageWidth;
+		if (look.isCollisionFlippedX()) {
+			float swap = 1f - maxFractionX;
+			maxFractionX = 1f - minFractionX;
+			minFractionX = swap;
+		}
+		float localLeft = (minFractionX - 0.5f) * width;
+		float localRight = (maxFractionX - 0.5f) * width;
+		float localBottom = (0.5f - (mask.getMaxY() + 1f) / imageHeight) * height;
+		float localTop = (0.5f - mask.getMinY() / imageHeight) * height;
+		double rad = Math.toRadians(look.getRotation());
+		double cos = Math.cos(rad);
+		double sin = Math.sin(rad);
+		float minX = Float.MAX_VALUE;
+		float minY = Float.MAX_VALUE;
+		float maxX = -Float.MAX_VALUE;
+		float maxY = -Float.MAX_VALUE;
+		float[] xs = {localLeft, localRight, localRight, localLeft};
+		float[] ys = {localBottom, localBottom, localTop, localTop};
+		for (int i = 0; i < 4; i++) {
+			float rotatedX = (float) (xs[i] * cos - ys[i] * sin) + centerX;
+			float rotatedY = (float) (xs[i] * sin + ys[i] * cos) + centerY;
+			minX = Math.min(minX, rotatedX);
+			maxX = Math.max(maxX, rotatedX);
+			minY = Math.min(minY, rotatedY);
+			maxY = Math.max(maxY, rotatedY);
+		}
+		float originOffsetX = (look.getOriginX() - look.getWidth() * 0.5f) * look.getScaleX();
+		float originOffsetY = (look.getOriginY() - look.getHeight() * 0.5f) * look.getScaleY();
+		float originPad = (float) Math.hypot(originOffsetX, originOffsetY);
+		if (!Float.isFinite(originPad)) {
+			originPad = 0f;
+		}
+		out[0] = minX - originPad;
+		out[1] = minY - originPad;
+		out[2] = maxX + originPad;
+		out[3] = maxY + originPad;
+		return Float.isFinite(out[0]) && Float.isFinite(out[1])
+				&& Float.isFinite(out[2]) && Float.isFinite(out[3]);
+	}
+
+	private static boolean isOpaqueAtUiPoint(Look look, LookData.AlphaMask mask, float x, float y) {
+		float width = look.getWidthInUserInterfaceDimensionUnit();
+		float height = look.getHeightInUserInterfaceDimensionUnit();
+		if (width == 0f || height == 0f) {
+			return false;
+		}
+		float deltaX = x - look.getXInUserInterfaceDimensionUnit();
+		float deltaY = y - look.getYInUserInterfaceDimensionUnit();
+		double rad = Math.toRadians(look.getRotation());
+		double cos = Math.cos(rad);
+		double sin = Math.sin(rad);
+		float localX = (float) (deltaX * cos + deltaY * sin);
+		float localY = (float) (-deltaX * sin + deltaY * cos);
+		float pixelX = (localX / width + 0.5f) * mask.getImageWidth();
+		if (look.isCollisionFlippedX()) {
+			pixelX = mask.getImageWidth() - pixelX;
+		}
+		float pixelY = (0.5f - localY / height) * mask.getImageHeight();
+		return mask.isOpaqueAtImagePoint(pixelX, pixelY);
+	}
+
+	private static boolean ensureGrid(List<Sprite> sprites) {
+		long version = Look.getCollisionDirtyVersion();
+		if (gridList != sprites || gridSprites == null || gridSprites.length != sprites.size()) {
+			rebuildGrid(sprites);
+			gridDirtyVersion = version;
+			return true;
+		}
+		if (version != gridDirtyVersion) {
+			for (int i = 0; i < sprites.size(); i++) {
+				if (gridSprites[i] != sprites.get(i)) {
+					rebuildGrid(sprites);
+					gridDirtyVersion = version;
+					return true;
+				}
+			}
+			for (int i = 0; i < sprites.size(); i++) {
+				updateEntry(i, sprites.get(i));
+			}
+			gridDirtyVersion = version;
+		}
+		return true;
+	}
+
+	private static void rebuildGrid(List<Sprite> sprites) {
+		gridList = sprites;
+		gridSprites = new Sprite[sprites.size()];
+		gridBounds = new float[sprites.size()][4];
+		gridPinned = new boolean[sprites.size()];
+		gridSeen = new int[sprites.size()];
+		gridSeenStamp = 0;
+		double totalSize = 0;
+		int counted = 0;
+		for (int i = 0; i < sprites.size(); i++) {
+			Sprite sprite = sprites.get(i);
+			gridSprites[i] = sprite;
+			if (sprite != null && sprite.look != null && computeUiBounds(sprite.look, gridBounds[i])) {
+				gridPinned[i] = sprite.look.isPinnedToCamera();
+				totalSize += Math.max(gridBounds[i][2] - gridBounds[i][0],
+						gridBounds[i][3] - gridBounds[i][1]);
+				counted++;
+			} else {
+				gridBounds[i][0] = Float.NaN;
+			}
+		}
+		gridCellSize = counted == 0 ? 128f
+				: Math.max(64f, Math.min(256f, (float) (totalSize / counted)));
+		gridCells.clear();
+		gridOverflow.clear();
+		for (int i = 0; i < sprites.size(); i++) {
+			insertEntry(i);
+		}
+	}
+
+	private static void refreshPinnedEntries(List<Sprite> sprites) {
+		for (int i = 0; i < sprites.size(); i++) {
+			if (gridSprites[i] != sprites.get(i)) {
+				rebuildGrid(sprites);
+				return;
+			}
+			if (gridPinned[i]) {
+				updateEntry(i, sprites.get(i));
+			}
+		}
+	}
+
+	private static void updateEntry(int index, Sprite sprite) {
+		removeEntry(index);
+		gridSprites[index] = sprite;
+		if (sprite != null && sprite.look != null && computeUiBounds(sprite.look, gridBounds[index])) {
+			gridPinned[index] = sprite.look.isPinnedToCamera();
+		} else {
+			gridBounds[index][0] = Float.NaN;
+			gridPinned[index] = false;
+		}
+		insertEntry(index);
+	}
+
+	private static long cellKey(int cellX, int cellY) {
+		return ((long) cellX << 32) ^ (cellY & 0xffffffffL);
+	}
+
+	private static void insertEntry(int index) {
+		float[] bounds = gridBounds[index];
+		if (!Float.isFinite(bounds[0]) || !Float.isFinite(bounds[1])
+				|| !Float.isFinite(bounds[2]) || !Float.isFinite(bounds[3])
+				|| bounds[2] < bounds[0] || bounds[3] < bounds[1]) {
+			gridOverflow.add(index);
+			return;
+		}
+		int minCellX = (int) Math.floor(bounds[0] / gridCellSize);
+		int maxCellX = (int) Math.floor(bounds[2] / gridCellSize);
+		int minCellY = (int) Math.floor(bounds[1] / gridCellSize);
+		int maxCellY = (int) Math.floor(bounds[3] / gridCellSize);
+		long cells = (long) (maxCellX - minCellX + 1) * (maxCellY - minCellY + 1);
+		if (cells <= 0 || cells > MAX_CELLS_PER_ENTRY) {
+			gridOverflow.add(index);
+			return;
+		}
+		for (int cellX = minCellX; cellX <= maxCellX; cellX++) {
+			for (int cellY = minCellY; cellY <= maxCellY; cellY++) {
+				gridCells.computeIfAbsent(cellKey(cellX, cellY), key -> new ArrayList<>()).add(index);
+			}
+		}
+	}
+
+	private static void removeEntry(int index) {
+		gridOverflow.remove(Integer.valueOf(index));
+		float[] bounds = gridBounds[index];
+		if (!Float.isFinite(bounds[0]) || !Float.isFinite(bounds[1])
+				|| !Float.isFinite(bounds[2]) || !Float.isFinite(bounds[3])) {
+			return;
+		}
+		int minCellX = (int) Math.floor(bounds[0] / gridCellSize);
+		int maxCellX = (int) Math.floor(bounds[2] / gridCellSize);
+		int minCellY = (int) Math.floor(bounds[1] / gridCellSize);
+		int maxCellY = (int) Math.floor(bounds[3] / gridCellSize);
+		long cells = (long) (maxCellX - minCellX + 1) * (maxCellY - minCellY + 1);
+		if (cells <= 0 || cells > MAX_CELLS_PER_ENTRY) {
+			return;
+		}
+		for (int cellX = minCellX; cellX <= maxCellX; cellX++) {
+			for (int cellY = minCellY; cellY <= maxCellY; cellY++) {
+				ArrayList<Integer> entries = gridCells.get(cellKey(cellX, cellY));
+				if (entries != null) {
+					entries.remove(Integer.valueOf(index));
+				}
+			}
+		}
+	}
+
+	private boolean queryGrid(Sprite sprite, List<Sprite> sprites, float[] selfBounds, Sprite background) {
+		int minCellX = (int) Math.floor(selfBounds[0] / gridCellSize);
+		int maxCellX = (int) Math.floor(selfBounds[2] / gridCellSize);
+		int minCellY = (int) Math.floor(selfBounds[1] / gridCellSize);
+		int maxCellY = (int) Math.floor(selfBounds[3] / gridCellSize);
+		long cells = (long) (maxCellX - minCellX + 1) * (maxCellY - minCellY + 1);
+		if (cells <= 0 || cells > MAX_CELLS_PER_ENTRY) {
+			for (Sprite candidate : sprites) {
+				if (accepts(sprite, candidate, background) && touchesInUi(sprite.look, selfBounds, candidate.look)) {
+					return true;
+				}
+			}
+			return false;
+		}
+		gridSeenStamp++;
+		if (gridSeenStamp == Integer.MAX_VALUE) {
+			java.util.Arrays.fill(gridSeen, 0);
+			gridSeenStamp = 1;
+		}
+		for (int cellX = minCellX; cellX <= maxCellX; cellX++) {
+			for (int cellY = minCellY; cellY <= maxCellY; cellY++) {
+				ArrayList<Integer> entries = gridCells.get(cellKey(cellX, cellY));
+				if (entries == null) {
+					continue;
+				}
+				for (int i = 0; i < entries.size(); i++) {
+					int index = entries.get(i);
+					if (index >= sprites.size() || gridSeen[index] == gridSeenStamp) {
+						continue;
+					}
+					gridSeen[index] = gridSeenStamp;
+					Sprite candidate = sprites.get(index);
+					if (accepts(sprite, candidate, background)
+							&& overlaps(selfBounds, gridBounds[index])
+							&& touchesInUi(sprite.look, selfBounds, candidate.look)) {
+						return true;
+					}
+				}
+			}
+		}
+		for (int i = 0; i < gridOverflow.size(); i++) {
+			int index = gridOverflow.get(i);
+			if (index >= sprites.size() || gridSeen[index] == gridSeenStamp) {
+				continue;
+			}
+			gridSeen[index] = gridSeenStamp;
+			Sprite candidate = sprites.get(index);
+			if (accepts(sprite, candidate, background) && touchesInUi(sprite.look, selfBounds, candidate.look)) {
+				return true;
+			}
+		}
+		return false;
 	}
 }

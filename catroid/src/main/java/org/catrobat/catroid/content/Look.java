@@ -230,14 +230,22 @@ public class Look extends Image {
     private static final java.util.Set<Look> collisionDirtyLooks =
             java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Look, Boolean>());
     private static boolean collisionDirtyOverflow;
+    private static long collisionDirtyVersion;
 
     public void markCollisionDirty() {
         synchronized (collisionDirtyLooks) {
+            collisionDirtyVersion++;
             if (collisionDirtyLooks.size() > 8192) {
                 collisionDirtyLooks.clear();
                 collisionDirtyOverflow = true;
             }
             collisionDirtyLooks.add(this);
+        }
+    }
+
+    public static long getCollisionDirtyVersion() {
+        synchronized (collisionDirtyLooks) {
+            return collisionDirtyVersion;
         }
     }
 
@@ -1293,12 +1301,21 @@ public class Look extends Image {
     }
 
 	public LookData.AlphaMask getCollisionAlphaMask() {
+		return getAlphaMaskInternal(false);
+	}
+
+	public LookData.AlphaMask getUiAlphaMask() {
+		return getAlphaMaskInternal(true);
+	}
+
+	private LookData.AlphaMask getAlphaMaskInternal(boolean allowPinnedToCamera) {
 		LookData currentLookData = getLookData2();
 		if (currentLookData == null || currentLookData instanceof TilemapLookData
 				|| currentLookData.hasCustomHitboxes() || currentLookData.isFullHitboxMode()) {
 			return null;
 		}
-		if (gifPlaying || spritesheetPlaying || hasCornerOffsets || isPinnedToCamera()) {
+		if (gifPlaying || spritesheetPlaying || hasCornerOffsets
+				|| (!allowPinnedToCamera && isPinnedToCamera())) {
 			return null;
 		}
 		if (!(getWidth() > 0f) || !(getHeight() > 0f) || getScaleX() == 0f || getScaleY() == 0f

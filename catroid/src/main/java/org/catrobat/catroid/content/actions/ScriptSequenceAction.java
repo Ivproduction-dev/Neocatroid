@@ -101,14 +101,18 @@ public class ScriptSequenceAction extends SequenceAction {
 	}
 
 	private static final long HEAVY_SCRIPT_THRESHOLD_NS = 8_000_000L;
+	private static long profileSampleCounter;
 
 	@Override
     public boolean act (float delta) {
+        if ((++profileSampleCounter & 63L) != 0L) {
+            return super.act(delta);
+        }
         long start = System.nanoTime();
         boolean isFinished = super.act(delta);
         long durationNs = System.nanoTime() - start;
-        org.catrobat.catroid.utils.PerformanceTracker.blocksExecuted.incrementAndGet();
-        org.catrobat.catroid.utils.PerformanceTracker.totalBlockTimeNs.addAndGet(durationNs);
+        org.catrobat.catroid.utils.PerformanceTracker.blocksExecuted.addAndGet(64L);
+        org.catrobat.catroid.utils.PerformanceTracker.totalBlockTimeNs.addAndGet(durationNs * 64L);
         if (durationNs >= HEAVY_SCRIPT_THRESHOLD_NS) {
             org.catrobat.catroid.utils.PerformanceTracker.logHeavyScript(script, durationNs);
         }

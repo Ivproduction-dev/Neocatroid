@@ -46,8 +46,8 @@ public class ThreadScheduler {
 	public static final int RUNNING = 0;
 	public static final int SUSPENDED = 1;
 
-	private Array<ScriptSequenceAction> startQueue = new Array<>();
-	private Array<Action> stopQueue = new Array<>();
+	private Array<ScriptSequenceAction> startQueue = new Array<>(4);
+	private Array<Action> stopQueue = new Array<>(2);
 	private Actor actor;
 	@SchedulerState
 	private int state = RUNNING;
@@ -58,6 +58,9 @@ public class ThreadScheduler {
 
     public void tick(float delta) {
         Array<Action> actions = actor.getActions();
+        if (actions.size == 0 && startQueue.size == 0 && stopQueue.size == 0) {
+            return;
+        }
 
         org.catrobat.catroid.utils.PerformanceTracker.activeThreads.addAndGet(actions.size);
 
@@ -67,7 +70,8 @@ public class ThreadScheduler {
     }
 
 	private void startThreadsInStartQueue() {
-		for (ScriptSequenceAction thread : startQueue) {
+		for (int i = 0; i < startQueue.size; i++) {
+			ScriptSequenceAction thread = startQueue.get(i);
 			thread.restart();
 			actor.addAction(thread);
 		}
@@ -84,8 +88,12 @@ public class ThreadScheduler {
 	}
 
 	private void stopThreadsInStopQueue(Array<Action> actions) {
+		if (stopQueue.size == 0) {
+			return;
+		}
 		actions.removeAll(stopQueue, true);
-		for (Action action : stopQueue) {
+		for (int i = 0; i < stopQueue.size; i++) {
+			Action action = stopQueue.get(i);
 			if (action instanceof ScriptSequenceActionWithWaiter) {
 				((ScriptSequenceActionWithWaiter) action).notifyWaiter();
 			}
