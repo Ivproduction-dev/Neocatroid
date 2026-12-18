@@ -82,6 +82,7 @@ import org.catrobat.catroid.content.tilemap.TilemapRuntime;
 import org.catrobat.catroid.content.tilemap.TilemapRuntimeManager;
 import org.catrobat.catroid.physics.ParticleConstants;
 import org.catrobat.catroid.sensing.CollisionInformation;
+import org.catrobat.catroid.utils.PerformanceTracker;
 import org.catrobat.catroid.utils.TouchUtil;
 import org.jetbrains.annotations.Nullable;
 
@@ -226,6 +227,37 @@ public class Look extends Image {
     private transient float cameraCullMinY;
     private transient float cameraCullMaxX;
     private transient float cameraCullMaxY;
+    private static Batch cullCacheBatch;
+    private static OrthographicCamera cullCacheCamera;
+    private static Viewport cullCacheViewport;
+    private static int cullCacheFrame;
+    private static boolean cullCacheValid;
+    private static boolean cullCacheOk;
+    private static float cullCacheMinX;
+    private static float cullCacheMinY;
+    private static float cullCacheMaxX;
+    private static float cullCacheMaxY;
+    private static float cullCacheKey0;
+    private static float cullCacheKey1;
+    private static float cullCacheKey2;
+    private static float cullCacheKey3;
+    private static float cullCacheKey4;
+    private static float cullCacheKey5;
+    private static float cullCacheKey6;
+    private static float cullCacheKey7;
+    private static float cullCacheKey8;
+    private static float cullCacheKey9;
+    private static float cullCacheKey10;
+    private static float cullCacheKey11;
+    private static float cullCacheKey12;
+    private static float cullCacheKey13;
+    private static float cullCacheKey14;
+    private static float cullCacheKey15;
+    private static float cullCacheKey16;
+    private static float cullCacheKey17;
+    private static float cullCacheKey18;
+    private static int cullCacheScreenWidth;
+    private static int cullCacheScreenHeight;
     private final transient Polygon hitboxPolygon = new Polygon(hitboxVertices);
     private transient Rectangle cachedHitbox;
     private transient float cachedHitboxX;
@@ -249,6 +281,8 @@ public class Look extends Image {
     private static final Object collisionDirtyLock = new Object();
     private static ArrayList<Look> collisionDirtyQueue = new ArrayList<>();
     private static ArrayList<Look> touchingDirtyQueue = new ArrayList<>();
+    private static ArrayList<Look> spareCollisionDirtyQueue;
+    private static ArrayList<Look> spareTouchingDirtyQueue;
     private static boolean collisionDirtyOverflow;
     private static boolean touchingDirtyOverflow;
     private static long collisionDirtyVersion;
@@ -308,7 +342,9 @@ public class Look extends Image {
                 return java.util.Collections.emptyList();
             }
             ArrayList<Look> dirty = collisionDirtyQueue;
-            collisionDirtyQueue = new ArrayList<>();
+            collisionDirtyQueue = spareCollisionDirtyQueue != null
+                    ? spareCollisionDirtyQueue : new ArrayList<>();
+            spareCollisionDirtyQueue = null;
             for (int i = 0; i < dirty.size(); i++) {
                 dirty.get(i).collisionDirtyQueued = false;
             }
@@ -327,11 +363,37 @@ public class Look extends Image {
                 return java.util.Collections.emptyList();
             }
             ArrayList<Look> dirty = touchingDirtyQueue;
-            touchingDirtyQueue = new ArrayList<>();
+            touchingDirtyQueue = spareTouchingDirtyQueue != null
+                    ? spareTouchingDirtyQueue : new ArrayList<>();
+            spareTouchingDirtyQueue = null;
             for (int i = 0; i < dirty.size(); i++) {
                 dirty.get(i).touchingDirtyQueued = false;
             }
             return dirty;
+        }
+    }
+
+    public static void releaseCollisionDirtyLooks(List<Look> dirty) {
+        if (dirty instanceof ArrayList) {
+            synchronized (collisionDirtyLock) {
+                ArrayList<Look> list = (ArrayList<Look>) dirty;
+                list.clear();
+                if (spareCollisionDirtyQueue == null && list != collisionDirtyQueue) {
+                    spareCollisionDirtyQueue = list;
+                }
+            }
+        }
+    }
+
+    public static void releaseTouchingDirtyLooks(List<Look> dirty) {
+        if (dirty instanceof ArrayList) {
+            synchronized (collisionDirtyLock) {
+                ArrayList<Look> list = (ArrayList<Look>) dirty;
+                list.clear();
+                if (spareTouchingDirtyQueue == null && list != touchingDirtyQueue) {
+                    spareTouchingDirtyQueue = list;
+                }
+            }
         }
     }
 
@@ -683,6 +745,9 @@ public class Look extends Image {
 
 	@Override
 	public synchronized void draw(Batch batch, float parentAlpha) {
+		if (PerformanceTracker.enabled) {
+			PerformanceTracker.drawCalls++;
+		}
 		boolean shouldLog = false;
 
 		if (shouldLog) {
@@ -716,6 +781,9 @@ public class Look extends Image {
 		}
 
 		if (isOutsideGameCamera(batch)) {
+			if (PerformanceTracker.enabled) {
+				PerformanceTracker.culledDraws++;
+			}
 			lastDrawValid = false;
 			return;
 		}
@@ -772,6 +840,9 @@ public class Look extends Image {
 		boolean foreignShader = useShader && applyEffectShader(batch);
 		if (isLookVisible() && currentDrawable != null) {
 			if (!drawCropped(batch, renderRegion)) {
+				if (PerformanceTracker.enabled) {
+					PerformanceTracker.fullQuadDraws++;
+				}
 				super.draw(batch, this.alpha);
 			}
 		}
@@ -830,6 +901,9 @@ public class Look extends Image {
 			return false;
 		}
 		if (mask.isEmpty()) {
+			if (PerformanceTracker.enabled) {
+				PerformanceTracker.cropDraws++;
+			}
 			return true;
 		}
 		int srcMinX = Math.max(0, mask.getMinX() - 1);
@@ -838,15 +912,27 @@ public class Look extends Image {
 		int srcMaxY = Math.min(mask.getImageHeight(), mask.getMaxY() + 1);
 		int srcWidth = srcMaxX - srcMinX;
 		int srcHeight = srcMaxY - srcMinY;
-		if (srcWidth <= 0 || srcHeight <= 0
-				|| (long) srcWidth * srcHeight * 10L
-					> (long) mask.getImageWidth() * mask.getImageHeight() * 9L) {
+		if (srcWidth <= 0 || srcHeight <= 0) {
 			return false;
 		}
 		boolean flipX = region.isFlipX();
 		boolean flipY = region.isFlipY();
+		if ((long) srcWidth * srcHeight * 10L
+				> (long) mask.getImageWidth() * mask.getImageHeight() * 9L) {
+			if (batch instanceof SpriteBatch && drawSpans(batch, region, mask,
+					imageWidth, imageHeight, srcWidth, srcHeight, flipX, flipY)) {
+				if (PerformanceTracker.enabled) {
+					PerformanceTracker.spanDraws++;
+				}
+				return true;
+			}
+			return false;
+		}
 		if (batch instanceof SpriteBatch && drawSpans(batch, region, mask,
 				imageWidth, imageHeight, srcWidth, srcHeight, flipX, flipY)) {
+			if (PerformanceTracker.enabled) {
+				PerformanceTracker.spanDraws++;
+			}
 			return true;
 		}
 		float offsetX = (flipX ? mask.getImageWidth() - srcMaxX : srcMinX)
@@ -865,6 +951,9 @@ public class Look extends Image {
 				region.getRegionX() + srcMinX,
 				region.getRegionY() + srcMinY,
 				srcWidth, srcHeight, flipX, flipY);
+		if (PerformanceTracker.enabled) {
+			PerformanceTracker.cropDraws++;
+		}
 		return true;
 	}
 
@@ -1111,6 +1200,112 @@ public class Look extends Image {
 		lastDrawValid = true;
 	}
 
+	private boolean ensureCameraCullCache(Batch batch) {
+		float[] projection = batch.getProjectionMatrix().val;
+		float[] transform = batch.getTransformMatrix().val;
+		int screenWidth = gameViewport != null ? gameViewport.getScreenWidth() : 0;
+		int screenHeight = gameViewport != null ? gameViewport.getScreenHeight() : 0;
+		if (screenWidth <= 0 && Gdx.graphics != null) {
+			screenWidth = Gdx.graphics.getWidth();
+		}
+		if (screenHeight <= 0 && Gdx.graphics != null) {
+			screenHeight = Gdx.graphics.getHeight();
+		}
+		if (cullCacheValid && cullCacheFrame == globalFrameTicker
+				&& cullCacheBatch == batch && cullCacheCamera == gameCamera
+				&& cullCacheViewport == gameViewport
+				&& cullCacheScreenWidth == screenWidth
+				&& cullCacheScreenHeight == screenHeight
+				&& projection[0] == cullCacheKey0 && projection[1] == cullCacheKey1
+				&& projection[4] == cullCacheKey2 && projection[5] == cullCacheKey3
+				&& projection[12] == cullCacheKey4 && projection[13] == cullCacheKey5
+				&& transform[0] == cullCacheKey6 && transform[1] == cullCacheKey7
+				&& transform[4] == cullCacheKey8 && transform[5] == cullCacheKey9
+				&& transform[12] == cullCacheKey10 && transform[13] == cullCacheKey11
+				&& gameCamera.zoom == cullCacheKey12
+				&& gameCamera.viewportWidth == cullCacheKey13
+				&& gameCamera.viewportHeight == cullCacheKey14
+				&& gameCamera.position.x == cullCacheKey15
+				&& gameCamera.position.y == cullCacheKey16
+				&& gameCamera.up.x == cullCacheKey17
+				&& gameCamera.up.y == cullCacheKey18) {
+			return cullCacheOk;
+		}
+		cullCacheBatch = batch;
+		cullCacheCamera = gameCamera;
+		cullCacheViewport = gameViewport;
+		cullCacheFrame = globalFrameTicker;
+		cullCacheScreenWidth = screenWidth;
+		cullCacheScreenHeight = screenHeight;
+		cullCacheKey0 = projection[0];
+		cullCacheKey1 = projection[1];
+		cullCacheKey2 = projection[4];
+		cullCacheKey3 = projection[5];
+		cullCacheKey4 = projection[12];
+		cullCacheKey5 = projection[13];
+		cullCacheKey6 = transform[0];
+		cullCacheKey7 = transform[1];
+		cullCacheKey8 = transform[4];
+		cullCacheKey9 = transform[5];
+		cullCacheKey10 = transform[12];
+		cullCacheKey11 = transform[13];
+		cullCacheKey12 = gameCamera.zoom;
+		cullCacheKey13 = gameCamera.viewportWidth;
+		cullCacheKey14 = gameCamera.viewportHeight;
+		cullCacheKey15 = gameCamera.position.x;
+		cullCacheKey16 = gameCamera.position.y;
+		cullCacheKey17 = gameCamera.up.x;
+		cullCacheKey18 = gameCamera.up.y;
+		cullCacheValid = true;
+		cullCacheOk = false;
+		float[] cameraProjection = gameCamera.combined.val;
+		for (int i = 0; i < 16; i++) {
+			if (!Float.isFinite(projection[i]) || !Float.isFinite(cameraProjection[i])
+					|| Math.abs(projection[i] - cameraProjection[i]) > 0.0001f) {
+				return false;
+			}
+			float identity = (i == 0 || i == 5 || i == 10 || i == 15) ? 1f : 0f;
+			if (!Float.isFinite(transform[i]) || Math.abs(transform[i] - identity) > 0.0001f) {
+				return false;
+			}
+		}
+		float zoom = gameCamera.zoom;
+		float viewportWidth = gameCamera.viewportWidth;
+		float viewportHeight = gameCamera.viewportHeight;
+		float cameraX = gameCamera.position.x;
+		float cameraY = gameCamera.position.y;
+		float upX = gameCamera.up.x;
+		float upY = gameCamera.up.y;
+		if (!(zoom > 0f) || !Float.isFinite(zoom)
+				|| !(viewportWidth > 0f) || !Float.isFinite(viewportWidth)
+				|| !(viewportHeight > 0f) || !Float.isFinite(viewportHeight)
+				|| !Float.isFinite(cameraX) || !Float.isFinite(cameraY)
+				|| !Float.isFinite(upX) || !Float.isFinite(upY)) {
+			return false;
+		}
+		float upLength = (float) Math.hypot(upX, upY);
+		if (!(upLength > 0.5f) || upLength > 2f) {
+			return false;
+		}
+		upX /= upLength;
+		upY /= upLength;
+		if (screenWidth <= 0 || screenHeight <= 0) {
+			return false;
+		}
+		float halfWidth = viewportWidth * zoom * 0.5f;
+		float halfHeight = viewportHeight * zoom * 0.5f;
+		float extentX = halfWidth * Math.abs(upY) + halfHeight * Math.abs(upX);
+		float extentY = halfWidth * Math.abs(upX) + halfHeight * Math.abs(upY);
+		float marginX = 2f * viewportWidth * zoom / screenWidth;
+		float marginY = 2f * viewportHeight * zoom / screenHeight;
+		cullCacheMinX = cameraX - extentX - marginX;
+		cullCacheMinY = cameraY - extentY - marginY;
+		cullCacheMaxX = cameraX + extentX + marginX;
+		cullCacheMaxY = cameraY + extentY + marginY;
+		cullCacheOk = true;
+		return true;
+	}
+
 	private boolean isOutsideGameCamera(Batch batch) {
 		cameraCullRectValid = false;
 		cameraCullBatch = null;
@@ -1128,18 +1323,8 @@ public class Look extends Image {
 				|| parent.getRotation() != 0f)) {
 			return false;
 		}
-		float[] projection = batch.getProjectionMatrix().val;
-		float[] cameraProjection = gameCamera.combined.val;
-		float[] transform = batch.getTransformMatrix().val;
-		for (int i = 0; i < 16; i++) {
-			if (!Float.isFinite(projection[i]) || !Float.isFinite(cameraProjection[i])
-					|| Math.abs(projection[i] - cameraProjection[i]) > 0.0001f) {
-				return false;
-			}
-			float identity = (i == 0 || i == 5 || i == 10 || i == 15) ? 1f : 0f;
-			if (!Float.isFinite(transform[i]) || Math.abs(transform[i] - identity) > 0.0001f) {
-				return false;
-			}
+		if (!ensureCameraCullCache(batch)) {
+			return false;
 		}
 		float x = getX();
 		float y = getY();
@@ -1148,39 +1333,10 @@ public class Look extends Image {
 		float scaleX = getScaleX();
 		float scaleY = getScaleY();
 		float rotation = getRotation();
-		float zoom = gameCamera.zoom;
-		float viewportWidth = gameCamera.viewportWidth;
-		float viewportHeight = gameCamera.viewportHeight;
-		float cameraX = gameCamera.position.x;
-		float cameraY = gameCamera.position.y;
-		float upX = gameCamera.up.x;
-		float upY = gameCamera.up.y;
 		if (!Float.isFinite(x) || !Float.isFinite(y)
 				|| !Float.isFinite(width) || !Float.isFinite(height)
 				|| !Float.isFinite(scaleX) || !Float.isFinite(scaleY)
-				|| !Float.isFinite(rotation)
-				|| !(zoom > 0f) || !Float.isFinite(zoom)
-				|| !(viewportWidth > 0f) || !Float.isFinite(viewportWidth)
-				|| !(viewportHeight > 0f) || !Float.isFinite(viewportHeight)
-				|| !Float.isFinite(cameraX) || !Float.isFinite(cameraY)
-				|| !Float.isFinite(upX) || !Float.isFinite(upY)) {
-			return false;
-		}
-		float upLength = (float) Math.hypot(upX, upY);
-		if (!(upLength > 0.5f) || upLength > 2f) {
-			return false;
-		}
-		upX /= upLength;
-		upY /= upLength;
-		int screenWidth = gameViewport != null ? gameViewport.getScreenWidth() : 0;
-		int screenHeight = gameViewport != null ? gameViewport.getScreenHeight() : 0;
-		if (screenWidth <= 0 && Gdx.graphics != null) {
-			screenWidth = Gdx.graphics.getWidth();
-		}
-		if (screenHeight <= 0 && Gdx.graphics != null) {
-			screenHeight = Gdx.graphics.getHeight();
-		}
-		if (screenWidth <= 0 || screenHeight <= 0) {
+				|| !Float.isFinite(rotation)) {
 			return false;
 		}
 		float originX = getOriginX();
@@ -1313,16 +1469,10 @@ public class Look extends Image {
 			maxX = Math.max(maxX, worldX);
 			maxY = Math.max(maxY, worldY);
 		}
-		float halfWidth = viewportWidth * zoom * 0.5f;
-		float halfHeight = viewportHeight * zoom * 0.5f;
-		float extentX = halfWidth * Math.abs(upY) + halfHeight * Math.abs(upX);
-		float extentY = halfWidth * Math.abs(upX) + halfHeight * Math.abs(upY);
-		float marginX = 2f * viewportWidth * zoom / screenWidth;
-		float marginY = 2f * viewportHeight * zoom / screenHeight;
-		cameraCullMinX = cameraX - extentX - marginX;
-		cameraCullMinY = cameraY - extentY - marginY;
-		cameraCullMaxX = cameraX + extentX + marginX;
-		cameraCullMaxY = cameraY + extentY + marginY;
+		cameraCullMinX = cullCacheMinX;
+		cameraCullMinY = cullCacheMinY;
+		cameraCullMaxX = cullCacheMaxX;
+		cameraCullMaxY = cullCacheMaxY;
 		cameraCullBatch = batch;
 		cameraCullRectValid = true;
 		if (maxX - minX <= 0.5f && maxY - minY <= 0.5f) {

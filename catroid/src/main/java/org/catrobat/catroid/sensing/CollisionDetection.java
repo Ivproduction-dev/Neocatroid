@@ -16,6 +16,7 @@ import org.catrobat.catroid.content.Project;
 import org.catrobat.catroid.content.Scene;
 import org.catrobat.catroid.content.Sprite;
 import org.catrobat.catroid.utils.NativeLookOptimizer;
+import org.catrobat.catroid.utils.PerformanceTracker;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -151,7 +152,11 @@ public final class CollisionDetection {
 	}
 
 	private static boolean buildGrid(List<Sprite> candidates) {
-		Look.consumeCollisionDirtyLooks();
+		List<Look> consumedDirty = Look.consumeCollisionDirtyLooks();
+		if (PerformanceTracker.enabled && consumedDirty != null) {
+			PerformanceTracker.dirtyLooks += consumedDirty.size();
+		}
+		Look.releaseCollisionDirtyLooks(consumedDirty);
 		int count = candidates.size();
 		Look[] looks = new Look[count];
 		Rectangle[] hitboxes = new Rectangle[count];
@@ -189,6 +194,17 @@ public final class CollisionDetection {
 		if (dirty == null) {
 			return false;
 		}
+		if (PerformanceTracker.enabled) {
+			PerformanceTracker.dirtyLooks += dirty.size();
+		}
+		try {
+			return updateGridDirtyLooks(dirty);
+		} finally {
+			Look.releaseCollisionDirtyLooks(dirty);
+		}
+	}
+
+	private static boolean updateGridDirtyLooks(List<Look> dirty) {
 		for (Look look : dirty) {
 			Integer index = gridIndex.get(look);
 			if (index == null) {

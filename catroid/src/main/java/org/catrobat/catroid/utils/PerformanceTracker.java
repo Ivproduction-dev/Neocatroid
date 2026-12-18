@@ -12,6 +12,9 @@ public class PerformanceTracker {
     private static long totalLogicTime;
     private static long totalPostLogicTime;
     private static long totalOtherTime;
+    private static long totalFrameTime;
+    private static long totalSwapWaitTime;
+    private static long totalSteps;
     private static long frames;
 
     public static final AtomicLong formulaEvaluations = new AtomicLong(0);
@@ -21,6 +24,15 @@ public class PerformanceTracker {
     public static long totalBlockTimeNs;
 
     public static int batchFlushes;
+    public static long drawCalls;
+    public static long culledDraws;
+    public static long cropDraws;
+    public static long spanDraws;
+    public static long fullQuadDraws;
+    public static long gridRebuilds;
+    public static long dirtyLooks;
+    public static long linearTouchChecks;
+    public static long gridTouchChecks;
 
     private static long frameSequence;
     private static long lastLogTime = System.currentTimeMillis();
@@ -37,6 +49,11 @@ public class PerformanceTracker {
     }
 
     public static void recordFrame(long physicsNs, long logicNs, long postLogicNs, long otherNs) {
+        recordFrame(physicsNs, logicNs, postLogicNs, otherNs, 0L, 0L, 0);
+    }
+
+    public static void recordFrame(long physicsNs, long logicNs, long postLogicNs, long otherNs,
+            long frameNs, long swapWaitNs, int steps) {
         frameSequence++;
         if (!enabled) {
             return;
@@ -45,6 +62,9 @@ public class PerformanceTracker {
         totalLogicTime += logicNs;
         totalPostLogicTime += postLogicNs;
         totalOtherTime += otherNs;
+        totalFrameTime += frameNs;
+        totalSwapWaitTime += swapWaitNs;
+        totalSteps += steps;
         frames++;
 
         long currentTime = System.currentTimeMillis();
@@ -81,13 +101,23 @@ public class PerformanceTracker {
         double avgLogic = (totalLogicTime / (double) f) / 1_000_000.0;
         double avgPostLogic = (totalPostLogicTime / (double) f) / 1_000_000.0;
         double avgOther = (totalOtherTime / (double) f) / 1_000_000.0;
+        double avgFrame = (totalFrameTime / (double) f) / 1_000_000.0;
+        double avgSwapWait = (totalSwapWaitTime / (double) f) / 1_000_000.0;
+        double avgSteps = totalSteps / (double) f;
+        double avgDirty = dirtyLooks / (double) f;
         double avgBlock = (totalBlockTimeNs / (double) f) / 1_000_000.0;
         long avgThreads = activeThreads / f;
         double perSecond = 1000.0 / elapsedMs;
 
-        StringBuilder builder = new StringBuilder(192);
+        StringBuilder builder = new StringBuilder(384);
         builder.append("FPS: ");
         appendFixed(builder, f * perSecond, 10L);
+        builder.append(" | Frame: ");
+        appendFixed(builder, avgFrame, 100L);
+        builder.append("ms | SwapWait: ");
+        appendFixed(builder, avgSwapWait, 100L);
+        builder.append("ms | StepsAvg: ");
+        appendFixed(builder, avgSteps, 100L);
         builder.append(" | ThreadsAvg: ").append(avgThreads);
         builder.append(" | Logic: ");
         appendFixed(builder, avgLogic, 100L);
@@ -102,6 +132,16 @@ public class PerformanceTracker {
         builder.append("ms | Formulas/s: ").append(Math.round(formulaEvaluations.get() * perSecond));
         builder.append(" | SeqActsEst/s: ").append(Math.round(blocksExecuted * perSecond));
         builder.append(" | BatchFlushes/s: ").append(Math.round(batchFlushes * perSecond));
+        builder.append(" | Draw/s: ").append(Math.round(drawCalls * perSecond));
+        builder.append(" | Culled/s: ").append(Math.round(culledDraws * perSecond));
+        builder.append(" | Crop/s: ").append(Math.round(cropDraws * perSecond));
+        builder.append(" | Spans/s: ").append(Math.round(spanDraws * perSecond));
+        builder.append(" | FullQuad/s: ").append(Math.round(fullQuadDraws * perSecond));
+        builder.append(" | GridRebuilds/s: ").append(Math.round(gridRebuilds * perSecond));
+        builder.append(" | DirtyAvg: ");
+        appendFixed(builder, avgDirty, 10L);
+        builder.append(" | TouchLinear/s: ").append(Math.round(linearTouchChecks * perSecond));
+        builder.append(" | TouchGrid/s: ").append(Math.round(gridTouchChecks * perSecond));
         Log.i("CAT_PROFILER", builder.toString());
     }
 
@@ -124,11 +164,23 @@ public class PerformanceTracker {
         totalLogicTime = 0;
         totalPostLogicTime = 0;
         totalOtherTime = 0;
+        totalFrameTime = 0;
+        totalSwapWaitTime = 0;
+        totalSteps = 0;
         frames = 0;
         formulaEvaluations.set(0);
         blocksExecuted = 0;
         activeThreads = 0;
         totalBlockTimeNs = 0;
         batchFlushes = 0;
+        drawCalls = 0;
+        culledDraws = 0;
+        cropDraws = 0;
+        spanDraws = 0;
+        fullQuadDraws = 0;
+        gridRebuilds = 0;
+        dirtyLooks = 0;
+        linearTouchChecks = 0;
+        gridTouchChecks = 0;
     }
 }

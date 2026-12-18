@@ -28,6 +28,7 @@ import org.catrobat.catroid.ProjectManager;
 import org.catrobat.catroid.content.eventids.TouchingSpriteEventId;
 import org.catrobat.catroid.stage.StageActivity;
 import org.catrobat.catroid.stage.StageListener;
+import org.catrobat.catroid.utils.PerformanceTracker;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -57,6 +58,8 @@ public class TouchingSpriteTrigger {
 	private static float[] gridHalfHeight;
 	private static Map<Long, List<Integer>> gridCells;
 	private static List<Integer> gridOverflow;
+	private static List<Integer> gridPinned;
+	private static boolean[] gridPinnedFlags;
 	private static IdentityHashMap<Look, Integer> gridIndexOfLook;
 	private static IdentityHashMap<Sprite, Integer> gridIndexOfSprite;
 	private static int[] gridSeen;
@@ -128,6 +131,9 @@ public class TouchingSpriteTrigger {
 	}
 
 	private boolean isTouchingLinear(Sprite self, Scene scene, List<Sprite> sprites) {
+		if (PerformanceTracker.enabled) {
+			PerformanceTracker.linearTouchChecks++;
+		}
 		float selfX = self.look.getXInUserInterfaceDimensionUnit();
 		float selfY = self.look.getYInUserInterfaceDimensionUnit();
 		float selfHalfWidth = self.look.getWidthInUserInterfaceDimensionUnit() / 2f;
@@ -203,7 +209,16 @@ public class TouchingSpriteTrigger {
 				return isTouchingLinear(self, scene, sprites);
 			}
 
+			if (PerformanceTracker.enabled) {
+				PerformanceTracker.gridTouchChecks++;
+			}
 			Sprite background = scene.getBackgroundSprite();
+			for (int index : gridPinned) {
+				if (matches(self, gridSprites[index], background, selfX, selfY,
+						selfHalfWidth, selfHalfHeight)) {
+					return true;
+				}
+			}
 			for (int index : gridOverflow) {
 				if (matches(self, gridSprites[index], background, selfX, selfY,
 						selfHalfWidth, selfHalfHeight)) {
@@ -240,10 +255,17 @@ public class TouchingSpriteTrigger {
 	}
 
 	private static boolean buildGrid(List<Sprite> candidates, int stageVersion) {
+		if (PerformanceTracker.enabled) {
+			PerformanceTracker.gridRebuilds++;
+		}
 		gridCandidates = candidates;
 		gridStageVersion = stageVersion;
 		gridUsable = false;
-		Look.consumeTouchingDirtyLooks();
+		List<Look> consumedDirty = Look.consumeTouchingDirtyLooks();
+		if (PerformanceTracker.enabled && consumedDirty != null) {
+			PerformanceTracker.dirtyLooks += consumedDirty.size();
+		}
+		Look.releaseTouchingDirtyLooks(consumedDirty);
 		int count = candidates.size();
 		gridSprites = null;
 		gridLooks = null;
@@ -253,6 +275,8 @@ public class TouchingSpriteTrigger {
 		gridHalfHeight = null;
 		gridCells = null;
 		gridOverflow = null;
+		gridPinned = null;
+		gridPinnedFlags = null;
 		gridIndexOfLook = null;
 		gridIndexOfSprite = null;
 		gridSeen = null;
@@ -268,6 +292,7 @@ public class TouchingSpriteTrigger {
 		float[] halfHeight = new float[count];
 		float sizeSum = 0f;
 		int indexedCount = 0;
+		boolean[] pinnedFlags = new boolean[count];
 
 		for (int i = 0; i < count; i++) {
 			Sprite sprite = candidates.get(i);
@@ -276,33 +301,32 @@ public class TouchingSpriteTrigger {
 				continue;
 			}
 			Look look = sprite.look;
-			if (look.isPinnedToCamera()) {
-				return false;
-			}
 			float x = look.getXInUserInterfaceDimensionUnit();
 			float y = look.getYInUserInterfaceDimensionUnit();
 			float halfW = look.getWidthInUserInterfaceDimensionUnit() / 2f;
 			float halfH = look.getHeightInUserInterfaceDimensionUnit() / 2f;
-			if (!isBoundsSafe(x, y, halfW, halfH)) {
-				return false;
-			}
 			looks[i] = look;
 			centerX[i] = x;
 			centerY[i] = y;
 			halfWidth[i] = halfW;
 			halfHeight[i] = halfH;
+			if (look.isPinnedToCamera()) {
+				pinnedFlags[i] = true;
+				continue;
+			}
+			if (!isBoundsSafe(x, y, halfW, halfH)) {
+				return false;
+			}
 			sizeSum += Math.max(halfW * 2f, halfH * 2f);
 			indexedCount++;
 		}
-		if (indexedCount == 0) {
-			return false;
+		if (indexedCount > 0) {
+			float averageSize = sizeSum / indexedCount;
+			if (!Float.isFinite(averageSize)) {
+				return false;
+			}
+			gridCellSize = Math.max(64f, Math.min(256f, averageSize));
 		}
-
-		float averageSize = sizeSum / indexedCount;
-		if (!Float.isFinite(averageSize)) {
-			return false;
-		}
-		gridCellSize = Math.max(64f, Math.min(256f, averageSize));
 
 		gridSprites = sprites;
 		gridLooks = looks;
@@ -312,6 +336,8 @@ public class TouchingSpriteTrigger {
 		gridHalfHeight = halfHeight;
 		gridCells = new HashMap<>();
 		gridOverflow = new ArrayList<>();
+		gridPinned = new ArrayList<>();
+		gridPinnedFlags = pinnedFlags;
 		gridIndexOfLook = new IdentityHashMap<>();
 		gridIndexOfSprite = new IdentityHashMap<>();
 		gridSeen = new int[count];
@@ -327,6 +353,10 @@ public class TouchingSpriteTrigger {
 				continue;
 			}
 			gridIndexOfLook.put(look, i);
+			if (pinnedFlags[i]) {
+				gridPinned.add(i);
+				continue;
+			}
 			if (!insertIntoGrid(i, centerX[i], centerY[i], halfWidth[i], halfHeight[i])) {
 				return false;
 			}
@@ -340,6 +370,17 @@ public class TouchingSpriteTrigger {
 		if (dirty == null) {
 			return false;
 		}
+		if (PerformanceTracker.enabled) {
+			PerformanceTracker.dirtyLooks += dirty.size();
+		}
+		try {
+			return updateGridDirtyLooks(dirty);
+		} finally {
+			Look.releaseTouchingDirtyLooks(dirty);
+		}
+	}
+
+	private static boolean updateGridDirtyLooks(List<Look> dirty) {
 		if (dirty.isEmpty()) {
 			return true;
 		}
@@ -354,13 +395,21 @@ public class TouchingSpriteTrigger {
 			}
 			int index = indexObject;
 			Sprite sprite = gridSprites[index];
-			if (sprite == null || sprite.look != look || look.isPinnedToCamera()) {
+			if (sprite == null || sprite.look != look
+					|| look.isPinnedToCamera() != gridPinnedFlags[index]) {
 				return false;
 			}
 			float x = look.getXInUserInterfaceDimensionUnit();
 			float y = look.getYInUserInterfaceDimensionUnit();
 			float halfW = look.getWidthInUserInterfaceDimensionUnit() / 2f;
 			float halfH = look.getHeightInUserInterfaceDimensionUnit() / 2f;
+			if (gridPinnedFlags[index]) {
+				gridCenterX[index] = x;
+				gridCenterY[index] = y;
+				gridHalfWidth[index] = halfW;
+				gridHalfHeight[index] = halfH;
+				continue;
+			}
 			if (!isBoundsSafe(x, y, halfW, halfH)) {
 				return false;
 			}
@@ -430,6 +479,17 @@ public class TouchingSpriteTrigger {
 		return true;
 	}
 
+	private static void removeIndex(List<Integer> list, int index) {
+		for (int i = 0; i < list.size(); i++) {
+			if (list.get(i) == index) {
+				int last = list.size() - 1;
+				list.set(i, list.get(last));
+				list.remove(last);
+				return;
+			}
+		}
+	}
+
 	private static void removeFromGrid(int index, float centerX, float centerY,
 			float halfWidth, float halfHeight) {
 		long minX = cellOf(centerX - halfWidth);
@@ -438,21 +498,21 @@ public class TouchingSpriteTrigger {
 		long maxY = cellOf(centerY + halfHeight);
 		if (minX == INVALID_CELL || maxX == INVALID_CELL
 				|| minY == INVALID_CELL || maxY == INVALID_CELL) {
-			gridOverflow.remove(Integer.valueOf(index));
+			removeIndex(gridOverflow, index);
 			return;
 		}
 		long spanX = maxX - minX + 1;
 		long spanY = maxY - minY + 1;
 		if (spanX > GRID_MAX_CELLS_PER_LOOK || spanY > GRID_MAX_CELLS_PER_LOOK
 				|| spanX * spanY > GRID_MAX_CELLS_PER_LOOK) {
-			gridOverflow.remove(Integer.valueOf(index));
+			removeIndex(gridOverflow, index);
 			return;
 		}
 		for (long cellX = minX; cellX <= maxX; cellX++) {
 			for (long cellY = minY; cellY <= maxY; cellY++) {
 				List<Integer> cell = gridCells.get(cellKey(cellX, cellY));
 				if (cell != null) {
-					cell.remove(Integer.valueOf(index));
+					removeIndex(cell, index);
 				}
 			}
 		}

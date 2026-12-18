@@ -604,6 +604,7 @@ public class StageListener implements ApplicationListener {
 	private float vmX, vmY, vmWidth, vmHeight;
 	private boolean vmDefaultsInitialized = false;
 	private int lastBatchTotalRenderCalls = 0;
+	private long lastRenderEndNs = 0L;
 
     private final com.badlogic.gdx.utils.StringBuilder debugTextBuilder = new com.badlogic.gdx.utils.StringBuilder();
 
@@ -2498,7 +2499,7 @@ public class StageListener implements ApplicationListener {
 	private static boolean light2DDiagLogged;
 
 	private void render2DLights() {
-		if (lightManager2D == null || camera == null) {
+		if (lightManager2D == null || camera == null || lightManager2D.getLightCount() == 0) {
 			return;
 		}
 		if (!light2DDiagLogged && lightManager2D.getLightCount() > 0) {
@@ -2557,6 +2558,11 @@ public class StageListener implements ApplicationListener {
 	@Override
 	public void render() {
         long frameStart = System.nanoTime();
+        long swapWaitTime = lastRenderEndNs != 0L ? frameStart - lastRenderEndNs : 0L;
+        if (swapWaitTime < 0L || swapWaitTime > 1_000_000_000L) {
+            swapWaitTime = 0L;
+        }
+        int profileSteps = 0;
         long framePhysicsTime = 0;
         long frameLogicTime = 0;
         long profileLogicStart = 0;
@@ -2744,6 +2750,7 @@ public class StageListener implements ApplicationListener {
                 }
 
                 int steps = Math.max(1, Math.round(deltaActionTimeDivisor));
+                profileSteps = steps;
                 float optimizedDeltaTime = deltaTime / steps;
 
                 rebuildDirtyTilemapPhysics();
@@ -2962,11 +2969,15 @@ public class StageListener implements ApplicationListener {
         }
 
         long otherTime = (profileLogicStart != 0 ? profileLogicStart : endLogic) - frameStart;
+        lastRenderEndNs = endRender;
         PerformanceTracker.recordFrame(
                 framePhysicsTime,
                 frameLogicTime,
                 endRender - endLogic,
-                otherTime
+                otherTime,
+                endRender - frameStart,
+                swapWaitTime,
+                profileSteps
         );
 	}
 
