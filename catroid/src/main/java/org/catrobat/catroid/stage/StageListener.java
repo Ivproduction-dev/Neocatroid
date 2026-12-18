@@ -217,6 +217,7 @@ public class StageListener implements ApplicationListener {
 	public WebConnectionHolder webConnectionHolder;
 
 	private CopyOnWriteArrayList<Sprite> sprites;
+	private int spritesVersion;
 	public CameraPositioner cameraPositioner;
 
 	private float virtualWidthHalf;
@@ -656,6 +657,7 @@ public class StageListener implements ApplicationListener {
 			lightmapRenderer.dropProxies();
 		}
 		sprites = new CopyOnWriteArrayList<>(scene.getSpriteList());
+		spritesVersion++;
 		invalidateClonesCache();
 		loadGlobalSprites();
 		LookAtlas.invalidate();
@@ -968,6 +970,7 @@ public class StageListener implements ApplicationListener {
 		look.remove();
 		uiStage.addActor(look);
 		look.setPosition(screenCoords.x, screenCoords.y);
+		look.markCollisionDirty();
 	}
 
 	public void unpinSpriteFromCamera(Sprite sprite) {
@@ -990,6 +993,7 @@ public class StageListener implements ApplicationListener {
 		look.remove();
 		stage.addActor(look);
 		look.setPosition(worldCoords.x, worldCoords.y);
+		look.markCollisionDirty();
 	}
 
 	private boolean vmGeometryDirty = false;
@@ -1429,6 +1433,7 @@ public class StageListener implements ApplicationListener {
 				globalSceneSprites.add(sprite);
 				if (!sprites.contains(sprite)) {
 					sprites.add(sprite);
+					spritesVersion++;
 				}
 			}
 		}
@@ -1447,6 +1452,7 @@ public class StageListener implements ApplicationListener {
 				}
 				if (!sprites.contains(sprite)) {
 					sprites.add(sprite);
+					spritesVersion++;
 				}
 			}
 		}
@@ -1469,6 +1475,7 @@ public class StageListener implements ApplicationListener {
 		}
 		copy.cloneIndex = next;
 		sprites.add(copy);
+		spritesVersion++;
 		clonesByIndex.put(next, copy);
 		addCloneToCache(copy);
 		ensurePhysicsBodyClean(copy);
@@ -1500,6 +1507,7 @@ public class StageListener implements ApplicationListener {
 		}
 		copy.cloneIndex = next;
 		sprites.add(copy);
+		spritesVersion++;
 		clonesByIndex.put(next, copy);
 		addCloneToCache(copy);
 		ensurePhysicsBodyClean(copy);
@@ -1538,6 +1546,7 @@ public class StageListener implements ApplicationListener {
 		}
 		boolean removedSprite = sprites.remove(sprite);
 		if (removedSprite) {
+			spritesVersion++;
 			clonesByIndex.remove(sprite.cloneIndex);
 			removeCloneFromCache(sprite);
 			pinnedSpriteWorldPositions.remove(sprite);
@@ -1552,11 +1561,13 @@ public class StageListener implements ApplicationListener {
 
 	private void removeAllClonedSpritesFromStage() {
 		List<Sprite> spritesCopy = new ArrayList<>(sprites);
+		boolean removedAny = false;
 		boolean hadBefore = hasBeforeUpdateScripts;
 		boolean hadAfter = hasAfterUpdateScripts;
 		for (Sprite sprite : spritesCopy) {
 			if (sprite.isClone) {
 				if (sprites.remove(sprite)) {
+					removedAny = true;
 					clonesByIndex.remove(sprite.cloneIndex);
 					pinnedSpriteWorldPositions.remove(sprite);
 					removeBubbleActorForSprite(sprite);
@@ -1570,6 +1581,9 @@ public class StageListener implements ApplicationListener {
 					}
 				}
 			}
+		}
+		if (removedAny) {
+			spritesVersion++;
 		}
 		if (hadBefore) {
 			markBeforeUpdateCacheDirty();
@@ -3545,6 +3559,10 @@ public class StageListener implements ApplicationListener {
 		return sprites;
 	}
 
+	public int getSpritesVersion() {
+		return spritesVersion;
+	}
+
 	public int nextCloneIndex() {
 		return cloneCounter.get();
 	}
@@ -3628,6 +3646,7 @@ public class StageListener implements ApplicationListener {
 		TouchingSpriteTrigger.invalidateGrid();
 		sprites.clear();
 		sprites.addAll(backup.sprites);
+		spritesVersion++;
 		rebuildCloneIndex();
 		loadGlobalSprites();
 		CameraManager cameraManager = StageActivity.getActiveCameraManager();

@@ -36,6 +36,7 @@ import com.badlogic.gdx.graphics.g2d.SpriteBatch
 import com.badlogic.gdx.graphics.glutils.FrameBuffer
 import com.badlogic.gdx.math.Matrix4
 import com.badlogic.gdx.utils.Scaling
+import com.badlogic.gdx.utils.ScreenUtils
 import com.badlogic.gdx.utils.viewport.ExtendViewport
 import com.badlogic.gdx.utils.viewport.ScalingViewport
 import com.badlogic.gdx.utils.viewport.Viewport
@@ -47,9 +48,6 @@ import org.catrobat.catroid.content.Project
 import org.catrobat.catroid.content.Scope
 import org.catrobat.catroid.stage.StageActivity
 import org.catrobat.catroid.stage.StageListener
-
-internal const val STAGE_PIXMAP_SLOT = 0
-internal const val SPRITE_PIXMAP_SLOT = 1
 
 @LunoClass
 abstract class ColorDetection(
@@ -68,81 +66,24 @@ abstract class ColorDetection(
     protected fun isLookInvalid(): Boolean =
         look.width <= Float.MIN_VALUE || look.height <= Float.MIN_VALUE
 
-    protected fun <T> withSharedBuffers(block: () -> T): T = synchronized(sharedLock) { block() }
-
     protected fun createPicture(
         lookList: List<Look>,
         projectionMatrix: Matrix4,
-        slot: Int
-    ): Pixmap = synchronized(sharedLock) {
-        val batch = obtainBatch(slot)
-        val buffer = obtainFrameBuffer()
-        val pixmap = obtainPixmap(slot)
+        batch: SpriteBatch
+    ):
+        Pixmap {
+        val buffer = FrameBuffer(Pixmap.Format.RGBA8888, bufferWidth, bufferHeight, false)
 
         batch.projectionMatrix = projectionMatrix
-        batch.setColor(1f, 1f, 1f, 1f)
-        batch.shader = null
-        batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
-        batch.enableBlending()
         buffer.begin()
-        try {
-            Gdx.gl20.glClearColor(0f, 0f, 0f, 0f)
-            Gdx.gl20.glClear(GL20.GL_COLOR_BUFFER_BIT)
-            batch.begin()
-            try {
-                drawSprites(lookList, batch)
-            } finally {
-                if (batch.isDrawing) {
-                    batch.end()
-                }
-            }
-            val pixels = pixmap.pixels
-            pixels.clear()
-            Gdx.gl20.glReadPixels(
-                0,
-                0,
-                buffer.width,
-                buffer.height,
-                GL20.GL_RGBA,
-                GL20.GL_UNSIGNED_BYTE,
-                pixels
-            )
-        } finally {
-            buffer.end()
-        }
-        pixmap
-    }
-
-    private fun obtainBatch(slot: Int): SpriteBatch {
-        require(slot in cachedBatches.indices)
-        return cachedBatches[slot] ?: SpriteBatch().also { cachedBatches[slot] = it }
-    }
-
-    private fun obtainFrameBuffer(): FrameBuffer {
-        val existing = cachedFrameBuffer
-        if (existing != null && existing.width == bufferWidth &&
-            existing.height == bufferHeight
-        ) {
-            return existing
-        }
-        val created = FrameBuffer(Pixmap.Format.RGBA8888, bufferWidth, bufferHeight, false)
-        cachedFrameBuffer = created
-        existing?.dispose()
-        return created
-    }
-
-    private fun obtainPixmap(slot: Int): Pixmap {
-        require(slot in cachedPixmaps.indices)
-        val existing = cachedPixmaps[slot]
-        if (existing != null && existing.width == bufferWidth &&
-            existing.height == bufferHeight
-        ) {
-            return existing
-        }
-        val created = Pixmap(bufferWidth, bufferHeight, Pixmap.Format.RGBA8888)
-        cachedPixmaps[slot] = created
-        existing?.dispose()
-        return created
+        batch.begin()
+        Gdx.gl20.glClear(GL20.GL_COLOR_BUFFER_BIT)
+        drawSprites(lookList, batch)
+        batch.end()
+        val pixmap = ScreenUtils.getFrameBufferPixmap(0, 0, buffer.width, buffer.height)
+        buffer.end()
+        buffer.dispose()
+        return pixmap
     }
 
     private fun drawSprites(lookList: List<Look>, batch: SpriteBatch) {
@@ -204,11 +145,4 @@ abstract class ColorDetection(
     abstract fun isParameterInvalid(parameter: Any?): Boolean
     abstract fun getLooksOfRelevantSprites(): MutableList<Look>?
     abstract fun createProjectionMatrix(project: Project): Matrix4
-
-    companion object {
-        private val sharedLock = Any()
-        private val cachedBatches = arrayOfNulls<SpriteBatch>(2)
-        private val cachedPixmaps = arrayOfNulls<Pixmap>(2)
-        private var cachedFrameBuffer: FrameBuffer? = null
-    }
 }

@@ -66,6 +66,7 @@ import com.badlogic.gdx.utils.viewport.Viewport;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import com.danvexteam.lunoscript_annotations.LunoClass;
 
@@ -130,6 +131,8 @@ public class Look extends Image {
 	private static float lastDrawColorR, lastDrawColorG, lastDrawColorB, lastDrawColorA, lastDrawAlpha;
 	private static int lastDrawBlendSrc, lastDrawBlendDst;
 	private static ShaderProgram lastDrawShader;
+	private static final float[] lastDrawProjection = new float[16];
+	private static final float[] lastDrawTransform = new float[16];
 	private static boolean lastDrawValid = false;
 
 	private final AtomicBoolean collisionDirty = new AtomicBoolean(true);
@@ -997,6 +1000,10 @@ public class Look extends Image {
 			lastDrawBatch = batch;
 			lastDrawValid = false;
 		}
+		if (!isDedupStateSupported(batch, region)) {
+			lastDrawValid = false;
+			return false;
+		}
 		if (!lastDrawValid || lastDrawTexture == null || region.getTexture() == null) {
 			return false;
 		}
@@ -1004,6 +1011,8 @@ public class Look extends Image {
 		float g = getColor().g;
 		float b = getColor().b;
 		float a = getColor().a;
+		Matrix4 projection = batch.getProjectionMatrix();
+		Matrix4 transform = batch.getTransformMatrix();
 		return lastDrawBlendSrc == batch.getBlendSrcFunc()
 				&& lastDrawBlendDst == batch.getBlendDstFunc()
 				&& lastDrawShader == batch.getShader()
@@ -1029,10 +1038,46 @@ public class Look extends Image {
 				&& lastDrawColorG == g
 				&& lastDrawColorB == b
 				&& lastDrawColorA == a
-				&& lastDrawAlpha == alpha;
+				&& lastDrawAlpha == alpha
+				&& matchesMatrix(projection, lastDrawProjection)
+				&& matchesMatrix(transform, lastDrawTransform);
+	}
+
+	private static boolean isDedupStateSupported(Batch batch, TextureRegion region) {
+		if (batch == null || region == null) {
+			return false;
+		}
+		Texture texture = region.getTexture();
+		if (texture == null || batch.getShader() != null) {
+			return false;
+		}
+		if (texture.getMinFilter() != Texture.TextureFilter.Nearest
+				|| texture.getMagFilter() != Texture.TextureFilter.Nearest) {
+			return false;
+		}
+		return batch.isBlendingEnabled()
+				&& batch.getBlendSrcFunc() == GL20.GL_SRC_ALPHA
+				&& batch.getBlendDstFunc() == GL20.GL_ONE_MINUS_SRC_ALPHA
+				&& batch.getBlendSrcFuncAlpha() == GL20.GL_SRC_ALPHA
+				&& batch.getBlendDstFuncAlpha() == GL20.GL_ONE_MINUS_SRC_ALPHA;
+	}
+
+	private static boolean matchesMatrix(Matrix4 matrix, float[] snapshot) {
+		return matrix != null && matrix.val != null && matrix.val.length == 16
+				&& Arrays.equals(matrix.val, snapshot);
+	}
+
+	private static void rememberMatrix(Matrix4 matrix, float[] snapshot) {
+		if (matrix != null && matrix.val != null && matrix.val.length == 16) {
+			System.arraycopy(matrix.val, 0, snapshot, 0, 16);
+		}
 	}
 
 	private void rememberDraw(Batch batch, TextureRegion region) {
+		if (!isDedupStateSupported(batch, region)) {
+			lastDrawValid = false;
+			return;
+		}
 		lastDrawFrame = globalFrameTicker;
 		lastDrawBatch = batch;
 		lastDrawTexture = region.getTexture();
@@ -1061,6 +1106,8 @@ public class Look extends Image {
 		lastDrawBlendSrc = batch.getBlendSrcFunc();
 		lastDrawBlendDst = batch.getBlendDstFunc();
 		lastDrawShader = batch.getShader();
+		rememberMatrix(batch.getProjectionMatrix(), lastDrawProjection);
+		rememberMatrix(batch.getTransformMatrix(), lastDrawTransform);
 		lastDrawValid = true;
 	}
 

@@ -218,9 +218,6 @@ public class LookData implements Cloneable, Nameable, Serializable {
 				copy.hitboxes = copiedBoxes;
 			}
 			copy.hitboxMode = hitboxMode;
-			copy.alphaMask = alphaMask;
-			copy.alphaMaskBuilt = alphaMaskBuilt;
-			copy.mostlyBinaryAlpha = mostlyBinaryAlpha;
 			return copy;
 		} catch (IOException e) {
 			throw new RuntimeException(TAG + ": Could not copy file: " + file.getAbsolutePath());
@@ -257,10 +254,12 @@ public class LookData implements Cloneable, Nameable, Serializable {
 		if (pixmap == null) {
 			try {
 				pixmap = new Pixmap(Gdx.files.absolute(file.getAbsolutePath()));
+				invalidateAlphaMask();
 			} catch (GdxRuntimeException gdxRuntimeException) {
 				Log.e(TAG, Log.getStackTraceString(gdxRuntimeException));
 				if (gdxRuntimeException.getMessage().startsWith("Couldn't load file:")) {
 					pixmap = new Pixmap(1, 1, Pixmap.Format.Alpha);
+					invalidateAlphaMask();
 				}
 			} catch (NullPointerException nullPointerException) {
 				Log.e(TAG, Log.getStackTraceString(nullPointerException));
@@ -729,14 +728,10 @@ public class LookData implements Cloneable, Nameable, Serializable {
 				offset = 0;
 				nibbleAlpha = true;
 			} else {
-				for (int i = 0; i < bits.length; i++) {
-					bits[i] = -1L;
-				}
 				if (mostlyBinaryAlpha == null) {
-					mostlyBinaryAlpha = true;
+					mostlyBinaryAlpha = false;
 				}
-				return new AlphaMask(imageWidth, imageHeight, maskWidth, maskHeight,
-						0, 0, imageWidth, imageHeight, maskWidth * maskHeight, bits);
+				return null;
 			}
 			long neededBytes = (long) imageWidth * imageHeight * stride;
 			java.nio.ByteBuffer pixels = map.getPixels();
@@ -866,6 +861,9 @@ public class LookData implements Cloneable, Nameable, Serializable {
 						return false;
 					}
 				}
+			} else {
+				mostlyBinaryAlpha = false;
+				return false;
 			}
 		} catch (Exception e) {
 			mostlyBinaryAlpha = false;
