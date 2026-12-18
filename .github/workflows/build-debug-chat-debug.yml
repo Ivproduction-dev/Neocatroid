@@ -1,0 +1,124 @@
+name: Build Debug Chat APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+  pull_request:
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-debug-chat-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and upload debug-chat APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      ANDROID_NDK_VERSION: '27.2.12479018'
+
+    steps:
+      - name: Checkout repository and submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK packages
+        shell: bash
+        run: |
+          sdkmanager_path=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)
+          if [[ -z "$sdkmanager_path" ]]; then
+            echo "Could not find sdkmanager under $ANDROID_HOME/cmdline-tools" >&2
+            exit 1
+          fi
+          sdkmanager_dir=$(dirname "$sdkmanager_path")
+          echo "$sdkmanager_dir" >> "$GITHUB_PATH"
+          export PATH="$sdkmanager_dir:$PATH"
+
+          set +o pipefail
+          yes | "$sdkmanager_path" --sdk_root="$ANDROID_HOME" --licenses
+          "$sdkmanager_path" --sdk_root="$ANDROID_HOME" \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "cmake;3.22.1" \
+            "ndk;${ANDROID_NDK_VERSION}"
+
+      - name: Show runner memory
+        run: |
+          free -h
+          nproc
+
+      - name: Choose Gradle heap from runner memory
+        shell: bash
+        run: |
+          total_mib=$(awk '/MemTotal/ { print int($2 / 1024) }' /proc/meminfo)
+          # Reserve 3 GiB for native compilers and OS; cap heap to 12 GiB.
+          heap_mib=$((total_mib - 3072))
+          (( heap_mib > 12288 )) && heap_mib=12288
+          (( heap_mib < 4096 )) && heap_mib=4096
+          sed -i "s|^org.gradle.jvmargs=.*|org.gradle.jvmargs=-Xmx${heap_mib}m -XX:MaxMetaspaceSize=2048m -XX:+UseG1GC -XX:SoftRefLRUPolicyMSPerMB=0|" gradle.properties
+          echo "GRADLE_OPTS=-Dorg.gradle.workers.max=4 -Dorg.gradle.parallel=true -Dorg.gradle.caching=true -Dkotlin.compiler.execution.strategy=in-process" >> "$GITHUB_ENV"
+          echo "Gradle heap: ${heap_mib} MiB (runner total: ${total_mib} MiB)"
+
+      - name: Set up Gradle and cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x gradlew
+
+      - name: Inject GitHub OAuth credentials
+        shell: bash
+        env:
+          GH_CLIENT_ID: ${{ secrets.GH_CLIENT_ID }}
+          GH_CLIENT_SECRET: ${{ secrets.GH_CLIENT_SECRET }}
+        run: |
+          if [[ -n "${GH_CLIENT_ID}" && -n "${GH_CLIENT_SECRET}" ]]; then
+            touch local.properties
+            grep -q '^githubClientId=' local.properties || echo "githubClientId=${GH_CLIENT_ID}" >> local.properties
+            grep -q '^githubClientSecret=' local.properties || echo "githubClientSecret=${GH_CLIENT_SECRET}" >> local.properties
+            echo "GitHub OAuth credentials injected."
+          else
+            echo "GitHub OAuth secrets are not configured; GitHub login will be unavailable in this build."
+          fi
+
+      - name: Build debug-chat debug APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash ./gradlew :catroid:assembleDebugChatDebug --no-daemon --console=plain --stacktrace -x lint -x test
+
+          mapfile -t apks < <(find . -path './.git' -prune -o -type f -name '*.apk' -print)
+          printf 'APK files found after Gradle completed:\n%s\n' "${apks[@]:-<none>}"
+          mkdir -p artifacts
+          selected_apk="${apks[0]:-}"
+          if [[ -z "$selected_apk" ]]; then
+            echo "Gradle returned success, but no APK exists in the workspace." >&2
+            find . -maxdepth 5 -type d -name build -print
+            exit 1
+          fi
+          cp "$selected_apk" artifacts/debug-chat-debug.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug-chat-debug-apk
+          path: artifacts/debug-chat-debug.apk
+          if-no-files-found: error
+          retention-days: 14
