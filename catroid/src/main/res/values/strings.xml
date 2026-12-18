@@ -6585,6 +6585,9 @@ where it goes well
     <string name="v3_template_import_reason_hash_invalid">The .sha256 file does not contain a valid hash</string>
     <string name="v3_template_import_reason_hash_mismatch">Hash mismatch the file is corrupted or from a different build</string>
     <string name="v3_template_import_reason_io">Failed to read files</string>
+    <string name="creating_scene">Creating scene...</string>
+    <string name="compiling_project">Compiling project...</string>
+    <string name="loading_project">Loading project...</string>
 </resources>
 
 

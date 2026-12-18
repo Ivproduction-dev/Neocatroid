@@ -24,6 +24,7 @@
 package org.catrobat.catroid.ui.recyclerview.fragment;
 
 import android.content.Context;
+import android.graphics.PointF;
 import android.os.Bundle;
 import android.preference.PreferenceManager;
 import android.util.Log;
@@ -39,6 +40,8 @@ import org.catrobat.catroid.R;
 import org.catrobat.catroid.common.Nameable;
 import org.catrobat.catroid.merge.NewProjectNameTextWatcher;
 import org.catrobat.catroid.ui.BottomBar;
+import org.catrobat.catroid.ui.animation.DeckShuffleAnimator;
+import org.catrobat.catroid.ui.dialogs.RenameDialog;
 import org.catrobat.catroid.ui.controller.BackpackListManager;
 import org.catrobat.catroid.ui.recyclerview.adapter.ExtendedRVAdapter;
 import org.catrobat.catroid.ui.recyclerview.adapter.MultiViewSpriteAdapter;
@@ -88,6 +91,8 @@ public abstract class RecyclerViewFragment<T extends Nameable> extends Fragment 
 
 	protected View parentView;
 	protected RecyclerView recyclerView;
+	private DeckShuffleAnimator deckShuffleAnimator;
+	private static boolean pendingDeckShuffleIn;
 	protected TextView emptyView;
 
 	protected ExtendedRVAdapter<T> adapter;
@@ -290,6 +295,10 @@ public abstract class RecyclerViewFragment<T extends Nameable> extends Fragment 
 		super.onResume();
 
 		BackpackListManager.getInstance().loadBackpack();
+		if (pendingDeckShuffleIn) {
+			pendingDeckShuffleIn = false;
+			animateDeckShuffleIn();
+		}
 
 		adapter.notifyDataSetChanged();
 		adapter.registerAdapterDataObserver(observer);
@@ -522,23 +531,79 @@ public abstract class RecyclerViewFragment<T extends Nameable> extends Fragment 
 	protected abstract void deleteItems(List<T> selectedItems);
 
 	protected void showRenameDialog(T selectedItem) {
-		TextInputDialog.Builder builder = new TextInputDialog.Builder(requireContext());
-		builder.setHint(getString(getRenameDialogHint()))
-				.setText(selectedItem.getName())
-				.setTextWatcher(new DuplicateInputTextWatcher(adapter.getItems()))
-				.setPositiveButton(getString(R.string.ok), (TextInputDialog.OnClickListener) (dialog, textInput) -> renameItem(selectedItem, textInput));
+		java.util.List<String> existingNames = new java.util.ArrayList<>();
+		for (T item : adapter.getItems()) {
+			if (item != selectedItem && item != null) {
+				existingNames.add(item.getName());
+			}
+		}
+		RenameDialog dialog = new RenameDialog(
+				requireContext(),
+				getRenameDialogTitle(),
+				getRenameDialogHint(),
+				selectedItem.getName(),
+				existingNames,
+				name -> renameItem(selectedItem, name));
+		dialog.setOnDismissListener(dialogInterface -> {
+			if (this instanceof SpriteListFragment) {
+				((MultiViewSpriteAdapter) adapter).setBackgroundVisible(View.VISIBLE);
+			}
+			if (actionMode != null) {
+				finishActionMode();
+			}
+		});
+		dialog.show();
+	}
 
-		builder.setTitle(getRenameDialogTitle())
-				.setNegativeButton(R.string.cancel, null)
-				.setOnDismissListener(dialogInterface -> {
-					if (this instanceof SpriteListFragment) {
-						((MultiViewSpriteAdapter) adapter).setBackgroundVisible(View.VISIBLE);
-					}
-					if (actionMode != null) {
-						finishActionMode();
-					}
-				})
-				.show();
+	public static void markPendingDeckShuffleIn() {
+		pendingDeckShuffleIn = true;
+	}
+
+	public void animateDeckShuffleOut(Runnable then) {
+		animateDeckShuffleOut(null, then);
+	}
+
+	public void animateDeckShuffleOut(View anchorView, Runnable then) {
+		if (recyclerView == null || recyclerView.getWidth() == 0) {
+			then.run();
+			return;
+		}
+		if (deckShuffleAnimator == null) {
+			deckShuffleAnimator = new DeckShuffleAnimator(recyclerView);
+		}
+		PointF anchor = new PointF(recyclerView.getWidth() / 2f, recyclerView.getHeight() / 2f);
+		if (anchorView != null && anchorView.isAttachedToWindow()) {
+			int[] recyclerLocation = new int[2];
+			int[] viewLocation = new int[2];
+			recyclerView.getLocationInWindow(recyclerLocation);
+			anchorView.getLocationInWindow(viewLocation);
+			anchor = new PointF(
+					viewLocation[0] - recyclerLocation[0] + anchorView.getWidth() / 2f,
+					viewLocation[1] - recyclerLocation[1] + anchorView.getHeight() / 2f);
+		}
+		if (recyclerView.getItemAnimator() != null) {
+			recyclerView.getItemAnimator().endAnimations();
+		}
+		deckShuffleAnimator.animateOut(anchor, () -> {
+			then.run();
+			return kotlin.Unit.INSTANCE;
+		});
+	}
+
+	public void animateDeckShuffleIn() {
+		if (recyclerView == null) {
+			return;
+		}
+		recyclerView.post(() -> recyclerView.post(() -> {
+			if (recyclerView == null || recyclerView.getWidth() == 0 || recyclerView.getChildCount() == 0) {
+				return;
+			}
+			if (deckShuffleAnimator == null) {
+				deckShuffleAnimator = new DeckShuffleAnimator(recyclerView);
+			}
+			PointF anchor = new PointF(recyclerView.getWidth() / 2f, recyclerView.getHeight() / 2f);
+			deckShuffleAnimator.animateIn(anchor, () -> kotlin.Unit.INSTANCE);
+		}));
 	}
 
 	protected void showMergeDialog(List<T> selectedItems) {

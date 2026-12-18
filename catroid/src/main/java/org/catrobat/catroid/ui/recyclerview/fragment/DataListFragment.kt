@@ -686,17 +686,18 @@ class DataListFragment : Fragment(),
         val item = selectedItems[0]
 
         fun doRename() {
-            val builder = TextInputDialog.Builder(requireContext())
-            val items = adapter!!.items
-            builder.setHint(getString(R.string.data_label))
-                .setText(item.name)
-                .setTextWatcher(DuplicateInputTextWatcher(items))
-                .setPositiveButton(getString(R.string.ok)) { _: DialogInterface?, textInput: String? ->
-                    renameItem(item, textInput)
-                }
-            builder.setTitle(R.string.rename_data_dialog)
-                .setNegativeButton(R.string.cancel, null)
-                .show()
+            val existingNames = adapter!!.items
+                .filter { it !== item }
+                .map { it.name }
+            RenameDialog(
+                requireContext(),
+                R.string.rename_data_dialog,
+                R.string.data_label,
+                item.name,
+                existingNames
+            ) { name ->
+                renameItem(item, name)
+            }.show()
         }
 
         if (item is UserVariable && item.isLocked) {

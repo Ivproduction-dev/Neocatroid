@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <View
+        android:id="@+id/actions_dialog_scrim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/project_files_actions_scrim"
+        android:clickable="true"
+        android:focusable="true"
+        android:importantForAccessibility="no" />
+
+    <LinearLayout
+        android:id="@+id/actions_dialog_card"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:layout_marginHorizontal="@dimen/project_files_actions_card_margin_horizontal"
+        android:background="@drawable/bg_project_files_actions_card"
+        android:clickable="true"
+        android:elevation="8dp"
+        android:focusable="true"
+        android:orientation="horizontal"
+        android:paddingStart="@dimen/project_files_actions_card_padding_horizontal"
+        android:paddingTop="@dimen/project_files_actions_card_padding_vertical"
+        android:paddingEnd="@dimen/project_files_actions_card_padding_horizontal"
+        android:paddingBottom="@dimen/project_files_actions_card_padding_vertical">
+
+        <org.catrobat.catroid.ui.widgets.ActionTileView
+            android:id="@+id/play_scene_first"
+            style="@style/ProjectFilesActionTile">
+
+            <ImageView
+                style="@style/ProjectFilesActionTileIcon"
+                android:src="@drawable/ic_scene_first"
+                app:tint="@color/solid_white" />
+
+            <TextView
+                android:id="@+id/play_scene_first_label"
+                style="@style/ProjectFilesActionTileLabel" />
+        </org.catrobat.catroid.ui.widgets.ActionTileView>
+
+        <org.catrobat.catroid.ui.widgets.ActionTileView
+            android:id="@+id/play_scene_current"
+            style="@style/ProjectFilesActionTile">
+
+            <ImageView
+                style="@style/ProjectFilesActionTileIcon"
+                android:src="@drawable/ic_scene_current"
+                app:tint="@color/solid_white" />
+
+            <TextView
+                android:id="@+id/play_scene_current_label"
+                style="@style/ProjectFilesActionTileLabel" />
+        </org.catrobat.catroid.ui.widgets.ActionTileView>
+    </LinearLayout>
+</FrameLayout>

@@ -25,7 +25,15 @@ package org.catrobat.catroid.ui.recyclerview.fragment
 import android.content.Intent
 import android.util.Log
 import android.view.Menu
+import android.graphics.Rect
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.View
+import android.view.ViewGroup
+import android.view.animation.AccelerateInterpolator
+import android.view.animation.DecelerateInterpolator
+import android.widget.FrameLayout
 import androidx.annotation.PluralsRes
 import androidx.appcompat.app.AppCompatActivity
 import org.catrobat.catroid.ProjectManager
@@ -39,6 +47,7 @@ import org.catrobat.catroid.io.XstreamSerializer
 import org.catrobat.catroid.io.asynctask.ProjectLoader.ProjectLoadListener
 import org.catrobat.catroid.io.asynctask.loadProject
 import org.catrobat.catroid.ui.UiUtils
+import org.catrobat.catroid.ui.dialogs.NeoShatter
 import org.catrobat.catroid.ui.controller.BackpackListManager
 import org.catrobat.catroid.ui.recyclerview.adapter.SceneAdapter
 import org.catrobat.catroid.ui.recyclerview.adapter.multiselection.MultiSelectionManager
@@ -52,7 +61,105 @@ class SceneListFragment : RecyclerViewFragment<Scene?>(),
     ProjectLoadListener {
 
     private val sceneController = SceneController()
+    private var particleLayer: FrameLayout? = null
+    private var spacingAdded = false
     private val projectManager: ProjectManager by inject()
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        if (!spacingAdded) {
+            spacingAdded = true
+            val gap = (3 * resources.displayMetrics.density).toInt()
+            recyclerView.addItemDecoration(object : androidx.recyclerview.widget.RecyclerView.ItemDecoration() {
+                override fun getItemOffsets(
+                    outRect: Rect,
+                    view: View,
+                    parent: androidx.recyclerview.widget.RecyclerView,
+                    state: androidx.recyclerview.widget.RecyclerView.State
+                ) {
+                    outRect.top = gap
+                    outRect.bottom = gap
+                }
+            })
+        }
+        val layer = FrameLayout(requireContext()).apply {
+            isClickable = false
+            isFocusable = false
+        }
+        (view as? ViewGroup)?.addView(
+            layer,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        particleLayer = layer
+    }
+
+    override fun onDestroyView() {
+        particleLayer?.removeAllViews()
+        particleLayer = null
+        super.onDestroyView()
+    }
+
+    fun animateSceneAppearance(sceneName: String) {
+        recyclerView.post {
+            val position = adapter.items.indexOfFirst { it?.name == sceneName }
+            if (position < 0) return@post
+            recyclerView.scrollToPosition(position)
+            recyclerView.post {
+                val itemView = recyclerView.findViewHolderForAdapterPosition(position)?.itemView
+                    ?: return@post
+                itemView.alpha = 0f
+                itemView.scaleX = 0.94f
+                itemView.scaleY = 0.94f
+                itemView.animate()
+                    .alpha(1f)
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(240L)
+                    .setInterpolator(DecelerateInterpolator())
+                    .start()
+            }
+        }
+    }
+
+    private fun shatterScenes(selectedItems: List<Scene?>, then: () -> Unit) {
+        val layer = particleLayer
+        var animated = false
+        for (item in selectedItems) {
+            val position = adapter.items.indexOf(item)
+            val itemView = if (position >= 0) {
+                recyclerView.findViewHolderForAdapterPosition(position)?.itemView
+            } else {
+                null
+            }
+            if (itemView != null && layer != null) {
+                animated = true
+                itemView.animate()
+                    .scaleX(1.02f)
+                    .scaleY(1.02f)
+                    .setDuration(60L)
+                    .setInterpolator(DecelerateInterpolator())
+                    .withEndAction {
+                        NeoShatter.spawn(layer, itemView, 24)
+                        itemView.animate()
+                            .alpha(0f)
+                            .scaleX(0.92f)
+                            .scaleY(0.92f)
+                            .setDuration(140L)
+                            .setInterpolator(AccelerateInterpolator())
+                            .start()
+                    }
+                    .start()
+            }
+        }
+        if (animated) {
+            Handler(Looper.getMainLooper()).postDelayed(then, 260L)
+        } else {
+            then()
+        }
+    }
 
     override fun onResume() {
         super.onResume()
@@ -185,7 +292,15 @@ class SceneListFragment : RecyclerViewFragment<Scene?>(),
     }
 
     private fun performDelete(selectedItems: List<Scene?>) {
-        setShowProgressBar(true)
+        finishActionMode()
+        recyclerView.post {
+            shatterScenes(selectedItems) {
+                performDeleteNow(selectedItems)
+            }
+        }
+    }
+
+    private fun performDeleteNow(selectedItems: List<Scene?>) {
         var deletedItemsCount = 0
         for (item in selectedItems) {
             try {
@@ -222,7 +337,6 @@ class SceneListFragment : RecyclerViewFragment<Scene?>(),
     }
 
     private fun createEmptySceneWithDefaultName() {
-        setShowProgressBar(true)
         val currentProject = projectManager.currentProject
         val legacyGlobalSprites = currentProject.sceneList
             .flatMap { it.getSpriteList() }
@@ -240,7 +354,6 @@ class SceneListFragment : RecyclerViewFragment<Scene?>(),
         }
         adapter.add(scene)
         currentProject.addScene(scene)
-        setShowProgressBar(false)
     }
 
     override fun getRenameDialogTitle() = R.string.rename_scene_dialog
@@ -281,10 +394,20 @@ class SceneListFragment : RecyclerViewFragment<Scene?>(),
                     return
                 }
 
-                parentFragmentManager.beginTransaction()
-                    .replace(R.id.fragment_container, SpriteListFragment(), SpriteListFragment.TAG)
-                    .addToBackStack(SpriteListFragment.TAG)
-                    .commit()
+                val position = adapter.items.indexOf(item)
+                val anchorView = if (position >= 0) {
+                    recyclerView.findViewHolderForAdapterPosition(position)?.itemView
+                } else {
+                    null
+                }
+                markPendingDeckShuffleIn()
+                animateDeckShuffleOut(anchorView) {
+                    if (!isAdded) return@animateDeckShuffleOut
+                    parentFragmentManager.beginTransaction()
+                        .replace(R.id.fragment_container, SpriteListFragment(), SpriteListFragment.TAG)
+                        .addToBackStack(SpriteListFragment.TAG)
+                        .commit()
+                }
             }
             else -> super.onItemClick(item, selectionManager)
         }
@@ -304,7 +427,11 @@ class SceneListFragment : RecyclerViewFragment<Scene?>(),
             R.id.editor3d,
             R.id.edit,
             R.id.from_local,
-            R.id.from_library
+            R.id.from_library,
+            R.id.cast_button,
+            R.id.scene_transition,
+            R.id.menu_ai_chat,
+            R.id.collab
         )
         val popupMenu = UiUtils.createSettingsPopUpMenu(view, requireContext(), R.menu
             .menu_project_activity, hiddenOptionMenuIds)
@@ -341,17 +468,19 @@ class SceneListFragment : RecyclerViewFragment<Scene?>(),
             .setTitle(scene.name)
             .setMessage(R.string.delete_global_scene_confirm)
             .setPositiveButton(R.string.delete) { _, _ ->
-                val project = projectManager.currentProject
-                project.setGlobalScene(null)
-                try {
-                    if (scene.directory != null && scene.directory.exists()) {
-                        org.catrobat.catroid.io.StorageOperations.deleteDir(scene.directory)
+                shatterScenes(listOf(scene)) {
+                    val project = projectManager.currentProject
+                    project.setGlobalScene(null)
+                    try {
+                        if (scene.directory != null && scene.directory.exists()) {
+                            org.catrobat.catroid.io.StorageOperations.deleteDir(scene.directory)
+                        }
+                    } catch (e: IOException) {
+                        Log.e(TAG, "Cannot delete global scene directory", e)
                     }
-                } catch (e: IOException) {
-                    Log.e(TAG, "Cannot delete global scene directory", e)
+                    XstreamSerializer.getInstance().saveProject(project)
+                    adapter.remove(scene)
                 }
-                XstreamSerializer.getInstance().saveProject(project)
-                initializeAdapter()
             }
             .setNegativeButton(R.string.cancel, null)
             .show()

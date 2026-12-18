@@ -7149,6 +7149,9 @@ Catrobat — это визуальный язык программировани
     <string name="v3_template_import_reason_hash_invalid">Файл .sha256 не содержит корректный хеш</string>
     <string name="v3_template_import_reason_hash_mismatch">Хеш не совпал файл повреждён или это не та сборка</string>
     <string name="v3_template_import_reason_io">Ошибка чтения файлов</string>
+    <string name="creating_scene">Создаём сцену...</string>
+    <string name="compiling_project">Компилируем проект...</string>
+    <string name="loading_project">Грузим проект...</string>
 </resources>
 
 

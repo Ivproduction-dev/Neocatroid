@@ -133,9 +133,9 @@ import org.catrobat.catroid.neo3d.backend.Neo3DFilamentBackend;
 import org.catrobat.catroid.nfc.NfcHandler;
 import org.catrobat.catroid.stage.event.EventManager;
 import org.catrobat.catroid.ui.MarketingActivity;
-import org.catrobat.catroid.ui.PreloaderActivity;
+import org.catrobat.catroid.ui.dialogs.NeoLaunchOverlay;
+import org.catrobat.catroid.ui.dialogs.PlaySceneChoiceDialog;
 import org.catrobat.catroid.ui.dialogs.StageDialog;
-import org.catrobat.catroid.ui.recyclerview.dialog.PlaySceneDialog;
 import org.catrobat.catroid.ui.recyclerview.dialog.TextInputDialog;
 import org.catrobat.catroid.ui.runtimepermissions.BrickResourcesToRuntimePermissions;
 import org.catrobat.catroid.ui.runtimepermissions.PermissionAdaptingActivity;
@@ -2437,14 +2437,22 @@ public class StageActivity extends AndroidApplication implements ContextProvider
 			projectManager.setStartScene(defaultScene);
 			startStageActivity(activity);
 		} else {
-		final PlaySceneDialog.Builder playSceneBuilder = new PlaySceneDialog.Builder(activity);
-		playSceneBuilder
-				.setPositiveButton(R.string.play, (dialog, which) -> {
-					playSceneBuilder.applySceneSelection();
-					startStageActivity(activity);
-				})
-				.create()
-				.show();
+			new PlaySceneChoiceDialog(
+					activity,
+					defaultScene.getName(),
+					currentScene.getName(),
+					() -> {
+						projectManager.setCurrentlyPlayingScene(defaultScene);
+						projectManager.setStartScene(defaultScene);
+						startStageActivity(activity);
+						return kotlin.Unit.INSTANCE;
+					},
+					() -> {
+						projectManager.setCurrentlyPlayingScene(currentScene);
+						projectManager.setStartScene(currentScene);
+						startStageActivity(activity);
+						return kotlin.Unit.INSTANCE;
+					}).show();
 		}
 	}
 
@@ -2467,7 +2475,6 @@ public class StageActivity extends AndroidApplication implements ContextProvider
 	private static void startStageActivity(Activity activity) {
 		if (isLaunching) return;
 		isLaunching = true;
-		new Handler(activity.getMainLooper()).post(() -> isLaunching = false);
 
         Project project = ProjectManager.getInstance().getCurrentProject();
 
@@ -2480,22 +2487,46 @@ public class StageActivity extends AndroidApplication implements ContextProvider
             }
         }
 
-        if (project != null && project.getXmlHeader() != null && project.getXmlHeader().isPreloaderEnabled()) {
-            Intent preloaderIntent = new Intent(activity, PreloaderActivity.class);
-            activity.startActivityForResult(preloaderIntent, REQUEST_START_STAGE);
-            return;
+        boolean preloaderEnabled = project != null && project.getXmlHeader() != null
+                && project.getXmlHeader().isPreloaderEnabled();
+        int labelRes = preloaderEnabled ? R.string.loading_project : R.string.compiling_project;
+        View playButton = activity.findViewById(R.id.button_play);
+        if (playButton != null) {
+            playButton.animate().alpha(0f).setDuration(200L).start();
         }
-
-        boolean isFreeStageEnabled = PreferenceManager.getDefaultSharedPreferences(activity)
-                .getBoolean("pref_workspace_stage", false);
-
-        Intent intent;
-        if (isFreeStageEnabled) {
-            intent = new Intent(activity, StageWorkspaceActivity.class);
-        } else {
-            intent = new Intent(activity, StageActivity.class);
+        View addButton = activity.findViewById(R.id.button_add);
+        if (addButton != null) {
+            addButton.animate().alpha(0f).setDuration(200L).start();
         }
-        activity.startActivityForResult(intent, StageActivity.REQUEST_START_STAGE);
+        NeoLaunchOverlay overlay = null;
+        try {
+            overlay = new NeoLaunchOverlay(activity, labelRes);
+            overlay.show();
+        } catch (Exception e) {
+            Log.w(TAG, "Launch overlay unavailable", e);
+        }
+        final NeoLaunchOverlay shownOverlay = overlay;
+        new Handler(activity.getMainLooper()).postDelayed(() -> {
+            isLaunching = false;
+            if (activity.isFinishing() || activity.isDestroyed()) {
+                if (shownOverlay != null) {
+                    shownOverlay.dismiss();
+                }
+                return;
+            }
+            boolean isFreeStageEnabled = PreferenceManager.getDefaultSharedPreferences(activity)
+                    .getBoolean("pref_workspace_stage", false);
+            Intent intent;
+            if (isFreeStageEnabled) {
+                intent = new Intent(activity, StageWorkspaceActivity.class);
+            } else {
+                intent = new Intent(activity, StageActivity.class);
+            }
+            activity.startActivityForResult(intent, StageActivity.REQUEST_START_STAGE);
+            if (shownOverlay != null) {
+                shownOverlay.dismiss();
+            }
+        }, 900L);
 	}
 
 	private boolean shouldShowPrecompileOverlay() {
@@ -2512,7 +2543,7 @@ public class StageActivity extends AndroidApplication implements ContextProvider
 
 		NeoUiLayout customLayout = loadCompilationLayout();
 		FrameLayout overlay = new FrameLayout(this);
-		overlay.setBackgroundColor(customLayout != null ? 0xFF000000 : 0xFF555555);
+		overlay.setBackgroundColor(customLayout != null ? 0xFF000000 : 0xF21C1C1E);
 		overlay.setLayoutParams(new FrameLayout.LayoutParams(
 				ViewGroup.LayoutParams.MATCH_PARENT,
 				ViewGroup.LayoutParams.MATCH_PARENT));
@@ -2531,27 +2562,31 @@ public class StageActivity extends AndroidApplication implements ContextProvider
 			content.setGravity(Gravity.CENTER);
 			content.setPadding(48, 48, 48, 48);
 
-			TextView appName = new TextView(this);
-			appName.setText(R.string.app_name);
-			appName.setTextColor(Color.WHITE);
-			appName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
-			appName.setTypeface(null, Typeface.BOLD);
-			appName.setGravity(Gravity.CENTER);
-			content.addView(appName);
+			View morphIndicator = getLayoutInflater().inflate(R.layout.view_morph_indicator, content, false);
+			LinearLayout.LayoutParams morphParams = new LinearLayout.LayoutParams(
+					(int) (52 * getResources().getDisplayMetrics().density),
+					(int) (52 * getResources().getDisplayMetrics().density));
+			morphParams.gravity = Gravity.CENTER_HORIZONTAL;
+			morphIndicator.setLayoutParams(morphParams);
+			content.addView(morphIndicator);
+			if (morphIndicator instanceof com.google.android.material.loadingindicator.LoadingIndicator) {
+				((com.google.android.material.loadingindicator.LoadingIndicator) morphIndicator).show();
+			}
 
 			String sceneName = ProjectManager.getInstance().getCurrentlyPlayingScene() != null
 					? ProjectManager.getInstance().getCurrentlyPlayingScene().getName()
 					: "...";
 			TextView compilingText = new TextView(this);
-			compilingText.setText(getString(R.string.preloader_compiling) + " " + sceneName);
+			compilingText.setText(R.string.compiling_project);
 			compilingText.setTextColor(Color.WHITE);
 			compilingText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
 			compilingText.setGravity(Gravity.CENTER);
-			compilingText.setPadding(0, 24, 0, 0);
+			compilingText.setPadding(0, (int) (14 * getResources().getDisplayMetrics().density), 0, 0);
 			content.addView(compilingText);
 
 			ProgressBar progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
 			progressBar.setIndeterminate(true);
+			progressBar.setVisibility(View.GONE);
 			LinearLayout.LayoutParams barParams = new LinearLayout.LayoutParams(
 					ViewGroup.LayoutParams.MATCH_PARENT, 24);
 			barParams.topMargin = 32;

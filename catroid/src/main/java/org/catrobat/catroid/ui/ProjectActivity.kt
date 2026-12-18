@@ -84,6 +84,7 @@ import org.catrobat.catroid.ui.SpriteActivity.SOUND_LIBRARY
 import org.catrobat.catroid.ui.SpriteActivity.SOUND_RECORD
 import org.catrobat.catroid.ui.controller.ActorsAndObjectsManager
 import org.catrobat.catroid.ui.controller.BackpackListManager
+import org.catrobat.catroid.ui.dialogs.CreateSceneDialog
 import org.catrobat.catroid.ui.dialogs.LegoSensorConfigInfoDialog
 import org.catrobat.catroid.ui.fragment.ProjectFilesFragment
 import org.catrobat.catroid.ui.fragment.ProjectLibsFragment
@@ -293,6 +294,7 @@ class ProjectActivity : BaseCastActivity() {
         menu.findItem(R.id.from_local).isVisible = false
         menu.findItem(R.id.edit).isVisible = false
         menu.findItem(R.id.scene_transition).isVisible = false
+        menu.findItem(R.id.cast_button)?.isVisible = false
         for (index in 0 until menu.size()) {
             val item = menu.getItem(index)
             item.icon?.let { icon ->
@@ -374,6 +376,8 @@ class ProjectActivity : BaseCastActivity() {
 
     override fun onResume() {
         super.onResume()
+        binding.bottomBar.buttonPlay.alpha = 1f
+        binding.bottomBar.buttonAdd.alpha = 1f
         org.catrobat.catroid.collab.SyncWorker.onReloadRequested =
             { org.catrobat.catroid.collab.SyncWorker.applyPendingNow(this) }
         org.catrobat.catroid.collab.SyncWorker.applyPendingNow(this)
@@ -404,6 +408,18 @@ class ProjectActivity : BaseCastActivity() {
         if (currentFragment !is ProjectOptionsFragment) {
             saveProject(currentProject)
         }
+        val multiSceneForBack = currentProject.sceneList.size > 1 || currentProject.hasGlobalScene()
+        if (currentFragment is SpriteListFragment && multiSceneForBack &&
+            supportFragmentManager.backStackEntryCount > 0
+        ) {
+            RecyclerViewFragment.markPendingDeckShuffleIn()
+            currentFragment.animateDeckShuffleOut {
+                if (isFinishing || isDestroyed) return@animateDeckShuffleOut
+                supportFragmentManager.popBackStack()
+                showBottomBar(this)
+            }
+            return
+        }
         if (supportFragmentManager.backStackEntryCount > 0) {
             supportFragmentManager.popBackStack()
             showBottomBar(this)
@@ -413,11 +429,15 @@ class ProjectActivity : BaseCastActivity() {
 
             projectManager.resetProjectManager()
         }
-        val multiSceneProject = currentProject.sceneList.size > 1
+        val multiSceneProject = currentProject.sceneList.size > 1 || currentProject.hasGlobalScene()
         if (currentFragment is SpriteListFragment && multiSceneProject) {
-            supportFragmentManager.beginTransaction()
-                .replace(R.id.fragment_container, SceneListFragment(), SceneListFragment.TAG)
-                .commit()
+            RecyclerViewFragment.markPendingDeckShuffleIn()
+            currentFragment.animateDeckShuffleOut {
+                if (isFinishing || isDestroyed) return@animateDeckShuffleOut
+                supportFragmentManager.beginTransaction()
+                    .replace(R.id.fragment_container, SceneListFragment(), SceneListFragment.TAG)
+                    .commit()
+            }
         } else {
             super.onBackPressed()
         }
@@ -817,30 +837,32 @@ class ProjectActivity : BaseCastActivity() {
     }
 
     fun handleAddSceneButton() {
-        val currentProject = projectManager.currentProject
-        if (currentProject.hasGlobalScene()) {
-            showNewSceneNameDialog()
-            return
-        }
-        val options = mutableListOf(
-            getString(R.string.create_regular_scene),
-            getString(R.string.create_global_scene)
+        val currentProject = projectManager.currentProject ?: return
+        CreateSceneDialog(
+            context = this,
+            globalExists = currentProject.hasGlobalScene(),
+            onCreateRegular = { createRegularScene() },
+            onCreateGlobal = { createGlobalScene() }
+        ).show()
+    }
+
+    private fun createRegularScene() {
+        val currentProject = projectManager.currentProject ?: return
+        val sceneName = UniqueNameProvider().getUniqueNameInNameables(
+            resources.getString(R.string.default_scene_name),
+            currentProject.sceneList
         )
-        AlertDialog.Builder(this)
-            .setTitle(R.string.new_scene_dialog)
-            .setItems(options.toTypedArray()) { _, which ->
-                if (which == 0) {
-                    showNewSceneNameDialog()
-                } else {
-                    createGlobalScene()
-                }
-            }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
+        val scene = SceneController.newSceneWithBackgroundSprite(
+            sceneName,
+            getString(R.string.background),
+            currentProject
+        )
+        currentProject.addScene(scene)
+        refreshScenesListUi(scene.name)
     }
 
     private fun createGlobalScene() {
-        val currentProject = projectManager.currentProject
+        val currentProject = projectManager.currentProject ?: return
         if (currentProject.hasGlobalScene()) {
             ToastUtil.showError(this, R.string.global_scene_already_exists)
             return
@@ -852,48 +874,26 @@ class ProjectActivity : BaseCastActivity() {
         )
         scene.setGlobalScene(true)
         currentProject.setGlobalScene(scene)
-        refreshScenesListUi()
-        ToastUtil.showSuccess(this, getString(R.string.global_scene_name) + " created")
+        refreshScenesListUi(scene.name)
     }
 
-    private fun showNewSceneNameDialog() {
-        val currentProject = projectManager.currentProject
-        val defaultSceneName = UniqueNameProvider().getUniqueNameInNameables(
-            resources.getString(R.string.default_scene_name),
-            currentProject.sceneList
-        )
-        val builder = TextInputDialog.Builder(this)
-        builder.setHint(getString(R.string.scene_name_label))
-            .setText(defaultSceneName)
-            .setTextWatcher(DuplicateInputTextWatcher(currentProject.sceneList))
-            .setPositiveButton(
-                getString(R.string.ok)
-            ) { _: DialogInterface?, textInput: String? ->
-                val scene = SceneController
-                    .newSceneWithBackgroundSprite(
-                        textInput,
-                        getString(R.string.background),
-                        currentProject
-                    )
-                currentProject.addScene(scene)
-                refreshScenesListUi()
-            }
-        builder.setTitle(R.string.new_scene_dialog)
-            .setNegativeButton(R.string.cancel, null)
-            .show()
-    }
-
-    private fun refreshScenesListUi() {
+    private fun refreshScenesListUi(newSceneName: String? = null) {
         val workspace = workspaceLayout
         if (workspace != null && workspace.visibility == View.VISIBLE) {
             val sceneFragment = supportFragmentManager
                 .findFragmentByTag(SceneListFragment.TAG) as? SceneListFragment
             sceneFragment?.initializeAdapter()
+            if (newSceneName != null) {
+                sceneFragment?.animateSceneAppearance(newSceneName)
+            }
             return
         }
         val currentFragment = currentFragment
         if (currentFragment is SceneListFragment) {
             currentFragment.initializeAdapter()
+            if (newSceneName != null) {
+                currentFragment.animateSceneAppearance(newSceneName)
+            }
         } else {
             loadFragment(FRAGMENT_SCENES)
         }

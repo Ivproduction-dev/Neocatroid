@@ -23,6 +23,8 @@
 
 package org.catrobat.catroid.ui.recyclerview.adapter;
 
+import android.graphics.Typeface;
+import android.util.TypedValue;
 import android.view.View;
 
 import org.catrobat.catroid.ProjectManager;
@@ -48,6 +50,9 @@ public class SceneAdapter extends ExtendedRVAdapter<Scene> {
 		int thumbnailHeight = holder.itemView.getContext().getResources().getDimensionPixelSize(R.dimen.project_thumbnail_height);
 		ProjectAndSceneScreenshotLoader loader = new ProjectAndSceneScreenshotLoader(thumbnailWidth, thumbnailHeight);
 		Scene item = items.get(position);
+		holder.title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+		holder.title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+		holder.details.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
 
 		File projectDir = ProjectManager.getInstance().getCurrentProject().getDirectory();
 		if (item.isGlobalScene()) {

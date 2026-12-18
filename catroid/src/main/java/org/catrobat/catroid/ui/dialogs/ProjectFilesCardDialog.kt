@@ -31,6 +31,22 @@ abstract class ProjectFilesCardDialog(context: Context) :
         }
     }
 
+    protected val dialogScrim: View?
+        get() = scrim
+
+    protected val dialogCard: View?
+        get() = card
+
+    protected fun beginClosing(): Boolean {
+        if (closing) return false
+        closing = true
+        return true
+    }
+
+    protected fun dismissImmediately() {
+        if (isShowing) dismiss()
+    }
+
     protected fun setCardContent(root: View) {
         setContentView(root)
         scrim = root.findViewById(R.id.actions_dialog_scrim)
@@ -66,7 +82,7 @@ abstract class ProjectFilesCardDialog(context: Context) :
         dismissAnimated()
     }
 
-    protected fun dismissAnimated(then: (() -> Unit)? = null) {
+    fun dismissAnimated(then: (() -> Unit)? = null) {
         if (closing) return
         closing = true
         pendingAction = then
