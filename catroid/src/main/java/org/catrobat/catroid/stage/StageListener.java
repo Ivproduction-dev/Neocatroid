@@ -605,6 +605,7 @@ public class StageListener implements ApplicationListener {
 	private boolean vmDefaultsInitialized = false;
 	private int lastBatchTotalRenderCalls = 0;
 	private long lastRenderEndNs = 0L;
+	private final long[] profileSections = new long[PerformanceTracker.SECTION_COUNT];
 
     private final com.badlogic.gdx.utils.StringBuilder debugTextBuilder = new com.badlogic.gdx.utils.StringBuilder();
 
@@ -2555,6 +2556,10 @@ public class StageListener implements ApplicationListener {
 	public int getVmWidth() { return (int) vmWidth; }
 	public int getVmHeight() { return (int) vmHeight; }
 
+	private static long profDiff(long end, long start) {
+		return end != 0L && start != 0L && end > start ? end - start : 0L;
+	}
+
 	@Override
 	public void render() {
         long frameStart = System.nanoTime();
@@ -2567,6 +2572,26 @@ public class StageListener implements ApplicationListener {
         long frameLogicTime = 0;
         long profileLogicStart = 0;
         long endLogic = 0;
+        boolean prof = PerformanceTracker.enabled;
+        long frameStageActTime = 0;
+        long frameUiActTime = 0;
+        long mLogicStart = 0;
+        long mRebuildEnd = 0;
+        long mBeforeEnd = 0;
+        long mSceneEnd = 0;
+        long mAfterEnd = 0;
+        long mTilemapEnd = 0;
+        long mLoopEnd = 0;
+        long mLogicEnd = 0;
+        long mVmStart = 0;
+        long mVmEnd = 0;
+        long mThreeDEnd = 0;
+        long mPathEnd = 0;
+        long mCameraEnd = 0;
+        long mStageDrawEnd = 0;
+        long mLightsEnd = 0;
+        long mUiEnd = 0;
+        long mTailStart = 0;
 		try {
 			Look.tickGlobalFrame();
 
@@ -2734,20 +2759,25 @@ public class StageListener implements ApplicationListener {
 
             if (!paused) {
                 profileLogicStart = System.nanoTime();
+                mLogicStart = profileLogicStart;
                 rebuildDirtyCachesIfNeeded();
                 long logicStartTime = System.nanoTime();
+                if (prof) mRebuildEnd = logicStartTime;
 
                 if (hasBeforeUpdateScripts) {
                     executeBeforeUpdateScripts(deltaTime);
                 }
+                if (prof) mBeforeEnd = System.nanoTime();
 
                 if (sceneManager != null) {
                     sceneManager.update(deltaTime);
                 }
+                if (prof) mSceneEnd = System.nanoTime();
 
                 if (hasAfterUpdateScripts) {
                     executeAfterUpdateScripts(deltaTime);
                 }
+                if (prof) mAfterEnd = System.nanoTime();
 
                 int steps = Math.max(1, Math.round(deltaActionTimeDivisor));
                 profileSteps = steps;
@@ -2758,6 +2788,7 @@ public class StageListener implements ApplicationListener {
                 if (physicsWorld != null && camera != null) {
                     physicsWorld.setActiveAreaCenter(camera.position.x, camera.position.y);
                 }
+                if (prof) mTilemapEnd = System.nanoTime();
 
                 for (int i = 0; i < steps; i++) {
                     long pStart = System.nanoTime();
@@ -2765,8 +2796,12 @@ public class StageListener implements ApplicationListener {
                     framePhysicsTime += (System.nanoTime() - pStart);
 
                     try {
+                        long aStart = prof ? System.nanoTime() : 0L;
                         stage.act(optimizedDeltaTime);
+                        long aMid = prof ? System.nanoTime() : 0L;
+                        if (prof) frameStageActTime += aMid - aStart;
                         uiStage.act(optimizedDeltaTime);
+                        if (prof) frameUiActTime += System.nanoTime() - aMid;
                     } catch (Exception actException) {
                         if (actExceptionLogCounter < 10 || actExceptionLogCounter % 300 == 0) {
                             Log.e(TAG, "Exception during stage.act() — skipped this step", actException);
@@ -2776,6 +2811,7 @@ public class StageListener implements ApplicationListener {
                 }
 
                 endLogic = System.nanoTime();
+                mLoopEnd = endLogic;
                 frameLogicTime = (endLogic - profileLogicStart) - framePhysicsTime;
 
                 long executionTimeOfActionsUpdate = (System.nanoTime() - logicStartTime) / 1_000_000;
@@ -2787,10 +2823,14 @@ public class StageListener implements ApplicationListener {
                     deltaActionTimeDivisor = Math.max(1f, deltaActionTimeDivisor);
                 }
                 DebugMenuManager.getInstance().updateIfVisible();
+                if (prof) mLogicEnd = System.nanoTime();
             } else {
                 endLogic = System.nanoTime();
+                mLogicStart = endLogic;
+                mLogicEnd = endLogic;
             }
 
+            if (prof) mVmStart = System.nanoTime();
             if (isVmDisplayVisible && vmTexture != null && vncSwizzleShader != null && vncSwizzleShader.isCompiled()) {
 				batch.setProjectionMatrix(camera.combined);
 				batch.setShader(vncSwizzleShader);
@@ -2801,6 +2841,7 @@ public class StageListener implements ApplicationListener {
 				batch.end();
 				batch.setShader(null);
             }
+            if (prof) mVmEnd = System.nanoTime();
             if (!finished) {
                 try {
                     if (!paused) {
@@ -2851,10 +2892,12 @@ public class StageListener implements ApplicationListener {
                     if (fastTwoDManager != null && !paused && !fastTwoDManager.isEmpty()) {
                         fastTwoDManager.updateAndRender(deltaTime);
                     }
+                    if (prof) mThreeDEnd = System.nanoTime();
                     if (pathfindingManager != null && !paused) {
                         // PathfindingManager has internal early-exit when no followers/obstacles
                         pathfindingManager.update(deltaTime);
                     }
+                    if (prof) mPathEnd = System.nanoTime();
                     if (transitionManager != null && !paused && transitionManager.getState() != org.catrobat.catroid.content.TransitionState.IDLE) {
                         transitionManager.update(deltaTime);
                     }
@@ -2876,17 +2919,20 @@ public class StageListener implements ApplicationListener {
                         camera.update();
                     }
 
+                    if (prof) mCameraEnd = System.nanoTime();
                     stage.draw();
                     if (org.catrobat.catroid.fast2d.mirror.MirrorScene.ENABLED
                             && batch instanceof com.badlogic.gdx.graphics.g2d.SpriteBatch) {
                         org.catrobat.catroid.fast2d.mirror.MirrorScene.get()
                                 .sampleRenderCalls((com.badlogic.gdx.graphics.g2d.SpriteBatch) batch);
                     }
+                    if (prof) mStageDrawEnd = System.nanoTime();
                     render2DLights();
                     if (transitionManager != null) {
                         transitionManager.renderOverlay((SpriteBatch) batch);
                     }
 
+                    if (prof) mLightsEnd = System.nanoTime();
                     if (screenShaking && camera != null) {
                         camera.position.x -= shakeOffsetX;
                         camera.position.y -= shakeOffsetY;
@@ -2895,12 +2941,14 @@ public class StageListener implements ApplicationListener {
 
                     uiStage.draw();
                     Look.clearEffectShader(batch);
+                    if (prof) mUiEnd = System.nanoTime();
                 } catch (Exception e) {
 					Log.e("RENDER", "FATAL ERROR: " + e);
                 }
                 firstFrameDrawn = true;
             }
 
+            if (prof) mTailStart = System.nanoTime();
             if (makeScreenshot) {
 				Scene scene = ProjectManager.getInstance().getCurrentlyEditedScene();
 				String manualScreenshotPath = scene.getDirectory()
@@ -2968,16 +3016,47 @@ public class StageListener implements ApplicationListener {
             lastBatchTotalRenderCalls = totalRenderCalls;
         }
 
-        long otherTime = (profileLogicStart != 0 ? profileLogicStart : endLogic) - frameStart;
         lastRenderEndNs = endRender;
-        PerformanceTracker.recordFrame(
-                framePhysicsTime,
-                frameLogicTime,
-                endRender - endLogic,
-                otherTime,
+        int profileActors = 0;
+        int profileSprites = 0;
+        int profileClones = 0;
+        if (prof) {
+            profileSections[PerformanceTracker.SECTION_PRE_LOGIC] = profDiff(mLogicStart, frameStart);
+            profileSections[PerformanceTracker.SECTION_REBUILD_CACHES] = profDiff(mRebuildEnd, mLogicStart);
+            profileSections[PerformanceTracker.SECTION_BEFORE_UPDATE] = profDiff(mBeforeEnd, mRebuildEnd);
+            profileSections[PerformanceTracker.SECTION_SCENE_UPDATE] = profDiff(mSceneEnd, mBeforeEnd);
+            profileSections[PerformanceTracker.SECTION_AFTER_UPDATE] = profDiff(mAfterEnd, mSceneEnd);
+            profileSections[PerformanceTracker.SECTION_TILEMAP_PREP] = profDiff(mTilemapEnd, mAfterEnd);
+            profileSections[PerformanceTracker.SECTION_PHYSICS] = framePhysicsTime;
+            profileSections[PerformanceTracker.SECTION_STAGE_ACT] = frameStageActTime;
+            profileSections[PerformanceTracker.SECTION_UI_ACT] = frameUiActTime;
+            long loopMisc = profDiff(mLoopEnd, mTilemapEnd) - framePhysicsTime - frameStageActTime - frameUiActTime;
+            profileSections[PerformanceTracker.SECTION_LOOP_MISC] = loopMisc > 0 ? loopMisc : 0L;
+            profileSections[PerformanceTracker.SECTION_LOGIC_TAIL] = profDiff(mLogicEnd, mLoopEnd);
+            profileSections[PerformanceTracker.SECTION_VM_DRAW] = profDiff(mVmEnd, mVmStart);
+            profileSections[PerformanceTracker.SECTION_THREE_D] = profDiff(mThreeDEnd, mVmEnd);
+            profileSections[PerformanceTracker.SECTION_PATHFINDING] = profDiff(mPathEnd, mThreeDEnd);
+            profileSections[PerformanceTracker.SECTION_CAMERA] = profDiff(mCameraEnd, mPathEnd);
+            profileSections[PerformanceTracker.SECTION_STAGE_DRAW] = profDiff(mStageDrawEnd, mCameraEnd);
+            profileSections[PerformanceTracker.SECTION_LIGHTS] = profDiff(mLightsEnd, mStageDrawEnd);
+            profileSections[PerformanceTracker.SECTION_UI_DRAW] = profDiff(mUiEnd, mLightsEnd);
+            profileSections[PerformanceTracker.SECTION_TAIL] = profDiff(endRender, mTailStart);
+            if (stage != null && stage.getActors() != null) {
+                profileActors = stage.getActors().size;
+            }
+            if (sprites != null) {
+                profileSprites = sprites.size();
+            }
+            profileClones = clonesByIndex.size();
+        }
+        PerformanceTracker.recordFrameSections(
                 endRender - frameStart,
                 swapWaitTime,
-                profileSteps
+                profileSteps,
+                prof ? profileSections : null,
+                profileActors,
+                profileSprites,
+                profileClones
         );
 	}
 
