@@ -62,6 +62,14 @@ public class PerformanceTracker {
     public static long cropDraws;
     public static long spanDraws;
     public static long fullQuadDraws;
+    public static long cropRejectEarly;
+    public static long cropRejectIdentity;
+    public static long cropRejectMask;
+    public static long cropRejectSize;
+    public static long spanRejectArea;
+    public static long spanRejectNone;
+    public static long spanRejectDense;
+    public static long spanRejectSaving;
     public static long gridRebuilds;
     public static long dirtyLooks;
     public static long linearTouchChecks;
@@ -239,6 +247,14 @@ public class PerformanceTracker {
         appendFixed(builder, dirtyLooks / (double) f, 10L);
         builder.append(" | TouchLinear/s: ").append(Math.round(linearTouchChecks * perSecond));
         builder.append(" | TouchGrid/s: ").append(Math.round(gridTouchChecks * perSecond));
+        builder.append(" | RejEarly/s: ").append(Math.round(cropRejectEarly * perSecond));
+        builder.append(" | RejIdent/s: ").append(Math.round(cropRejectIdentity * perSecond));
+        builder.append(" | RejMask/s: ").append(Math.round(cropRejectMask * perSecond));
+        builder.append(" | RejSize/s: ").append(Math.round(cropRejectSize * perSecond));
+        builder.append(" | SpanRejArea/s: ").append(Math.round(spanRejectArea * perSecond));
+        builder.append(" | SpanRejNone/s: ").append(Math.round(spanRejectNone * perSecond));
+        builder.append(" | SpanRejDense/s: ").append(Math.round(spanRejectDense * perSecond));
+        builder.append(" | SpanRejSave/s: ").append(Math.round(spanRejectSaving * perSecond));
         Log.i("CAT_PROFILER", builder.toString());
     }
 
@@ -288,6 +304,14 @@ public class PerformanceTracker {
         cropDraws = 0;
         spanDraws = 0;
         fullQuadDraws = 0;
+        cropRejectEarly = 0;
+        cropRejectIdentity = 0;
+        cropRejectMask = 0;
+        cropRejectSize = 0;
+        spanRejectArea = 0;
+        spanRejectNone = 0;
+        spanRejectDense = 0;
+        spanRejectSaving = 0;
         gridRebuilds = 0;
         dirtyLooks = 0;
         linearTouchChecks = 0;

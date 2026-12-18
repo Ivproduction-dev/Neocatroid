@@ -879,8 +879,16 @@ public class Look extends Image {
 				|| batch.getBlendSrcFunc() != GL20.GL_SRC_ALPHA
 				|| batch.getBlendDstFunc() != GL20.GL_ONE_MINUS_SRC_ALPHA
 				|| maskBufferName != null || maskMode != 0
-				|| region.getTexture() == null
-				|| region != lookData.getTextureRegion()) {
+				|| region.getTexture() == null) {
+			if (PerformanceTracker.enabled) {
+				PerformanceTracker.cropRejectEarly++;
+			}
+			return false;
+		}
+		if (region != lookData.getTextureRegion()) {
+			if (PerformanceTracker.enabled) {
+				PerformanceTracker.cropRejectIdentity++;
+			}
 			return false;
 		}
 		validate();
@@ -893,11 +901,23 @@ public class Look extends Image {
 				|| !Float.isFinite(imageWidth) || !Float.isFinite(imageHeight)
 				|| !Float.isFinite(getScaleX()) || !Float.isFinite(getScaleY())
 				|| !Float.isFinite(getRotation())) {
+			if (PerformanceTracker.enabled) {
+				PerformanceTracker.cropRejectEarly++;
+			}
 			return false;
 		}
 		LookData.AlphaMask mask = lookData.getAlphaMask();
-		if (mask == null || region.getRegionWidth() != mask.getImageWidth()
+		if (mask == null) {
+			if (PerformanceTracker.enabled) {
+				PerformanceTracker.cropRejectMask++;
+			}
+			return false;
+		}
+		if (region.getRegionWidth() != mask.getImageWidth()
 				|| region.getRegionHeight() != mask.getImageHeight()) {
+			if (PerformanceTracker.enabled) {
+				PerformanceTracker.cropRejectSize++;
+			}
 			return false;
 		}
 		if (mask.isEmpty()) {
@@ -913,21 +933,13 @@ public class Look extends Image {
 		int srcWidth = srcMaxX - srcMinX;
 		int srcHeight = srcMaxY - srcMinY;
 		if (srcWidth <= 0 || srcHeight <= 0) {
+			if (PerformanceTracker.enabled) {
+				PerformanceTracker.cropRejectEarly++;
+			}
 			return false;
 		}
 		boolean flipX = region.isFlipX();
 		boolean flipY = region.isFlipY();
-		if ((long) srcWidth * srcHeight * 10L
-				> (long) mask.getImageWidth() * mask.getImageHeight() * 9L) {
-			if (batch instanceof SpriteBatch && drawSpans(batch, region, mask,
-					imageWidth, imageHeight, srcWidth, srcHeight, flipX, flipY)) {
-				if (PerformanceTracker.enabled) {
-					PerformanceTracker.spanDraws++;
-				}
-				return true;
-			}
-			return false;
-		}
 		if (batch instanceof SpriteBatch && drawSpans(batch, region, mask,
 				imageWidth, imageHeight, srcWidth, srcHeight, flipX, flipY)) {
 			if (PerformanceTracker.enabled) {
@@ -965,21 +977,33 @@ public class Look extends Image {
 		float displayedHeight = srcHeight * imageHeight / mask.getImageHeight()
 				* Math.abs(getScaleY());
 		double displayedArea = (double) displayedWidth * displayedHeight;
-		if (!(displayedArea >= 32768.0)) {
+		if (!(displayedArea >= 4096.0)) {
+			if (PerformanceTracker.enabled) {
+				PerformanceTracker.spanRejectArea++;
+			}
 			return false;
 		}
 		int[] spans = mask.getDrawSpans();
 		if (spans == null || spans.length < 8) {
+			if (PerformanceTracker.enabled) {
+				PerformanceTracker.spanRejectNone++;
+			}
 			return false;
 		}
 		long bboxArea = (long) srcWidth * srcHeight;
 		long spanArea = mask.getDrawSpanArea();
 		if (spanArea <= 0L || spanArea * 4L > bboxArea * 3L) {
+			if (PerformanceTracker.enabled) {
+				PerformanceTracker.spanRejectDense++;
+			}
 			return false;
 		}
 		double savedArea = displayedArea * (1.0 - (double) spanArea / (double) bboxArea);
 		int spanCount = spans.length / 4;
 		if (!(savedArea >= (spanCount - 1) * 1024.0)) {
+			if (PerformanceTracker.enabled) {
+				PerformanceTracker.spanRejectSaving++;
+			}
 			return false;
 		}
 		Texture texture = region.getTexture();
