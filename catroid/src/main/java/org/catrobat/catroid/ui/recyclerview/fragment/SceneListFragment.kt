@@ -62,13 +62,11 @@ class SceneListFragment : RecyclerViewFragment<Scene?>(),
 
     private val sceneController = SceneController()
     private var particleLayer: FrameLayout? = null
-    private var spacingAdded = false
     private val projectManager: ProjectManager by inject()
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        if (!spacingAdded) {
-            spacingAdded = true
+        if (recyclerView.itemDecorationCount == 0) {
             val gap = (3 * resources.displayMetrics.density).toInt()
             recyclerView.addItemDecoration(object : androidx.recyclerview.widget.RecyclerView.ItemDecoration() {
                 override fun getItemOffsets(
