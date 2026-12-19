@@ -26,7 +26,9 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.DialogInterface
 import android.content.Intent
+import android.graphics.Rect
 import android.net.Uri
+import android.os.Bundle
 import android.preference.PreferenceManager
 import android.util.Log
 import android.view.Menu
@@ -42,6 +44,7 @@ import org.catrobat.catroid.common.Constants
 import org.catrobat.catroid.common.Constants.TMP_IMAGE_FILE_NAME
 import org.catrobat.catroid.common.FlavoredConstants
 import org.catrobat.catroid.common.SharedPreferenceKeys
+import org.catrobat.catroid.content.GroupItemSprite
 import org.catrobat.catroid.content.GroupSprite
 import org.catrobat.catroid.utils.LockUtils
 import org.catrobat.catroid.content.Sprite
@@ -75,6 +78,31 @@ class SpriteListFragment : RecyclerViewFragment<Sprite?>() {
     private val projectManager: ProjectManager by inject()
 
     private var currentSprite: Sprite? = null
+    private var enteringSprite = false
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        val list = recyclerView ?: return
+        if (list.itemDecorationCount == 0) {
+            val gap = (3 * resources.displayMetrics.density).toInt()
+            list.addItemDecoration(object : RecyclerView.ItemDecoration() {
+                override fun getItemOffsets(
+                    outRect: Rect,
+                    view: View,
+                    parent: RecyclerView,
+                    state: RecyclerView.State
+                ) {
+                    val position = parent.getChildAdapterPosition(view)
+                    val item = adapter.items.getOrNull(position)
+                    if (item is GroupItemSprite && item.isCollapsed) {
+                        return
+                    }
+                    outRect.top = gap
+                    outRect.bottom = gap
+                }
+            })
+        }
+    }
 
     internal inner class MultiViewTouchHelperCallback(adapterInterface: TouchHelperAdapterInterface?) :
         TouchHelperCallback(adapterInterface) {
@@ -107,6 +135,7 @@ class SpriteListFragment : RecyclerViewFragment<Sprite?>() {
     public override fun shouldShowEmptyView() = adapter.itemCount == 1
 
     override fun onResume() {
+        enteringSprite = false
         initializeAdapter()
         super.onResume()
         SnackbarUtil.showHintSnackbar(requireActivity(), R.string.hint_objects)
@@ -414,12 +443,27 @@ class SpriteListFragment : RecyclerViewFragment<Sprite?>() {
                         return
                     }
 
+                    if (enteringSprite) {
+                        return
+                    }
+                    enteringSprite = true
                     val intent = Intent(requireContext(), SpriteActivity::class.java)
                     intent.putExtra(
                         SpriteActivity.EXTRA_FRAGMENT_POSITION,
                         SpriteActivity.FRAGMENT_SCRIPTS
                     )
-                    startActivity(intent)
+                    val position = adapter.items.indexOf(item)
+                    val anchorView = if (position >= 0) {
+                        recyclerView?.findViewHolderForAdapterPosition(position)?.itemView
+                    } else {
+                        null
+                    }
+                    markPendingDeckShuffleIn()
+                    animateDeckShuffleOut(anchorView) {
+                        enteringSprite = false
+                        if (!isAdded) return@animateDeckShuffleOut
+                        startActivity(intent)
+                    }
                 }
                 else -> super.onItemClick(item, selectionManager)
             }

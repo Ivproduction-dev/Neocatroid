@@ -56,7 +56,7 @@ public class SceneAdapter extends ExtendedRVAdapter<Scene> {
 
 		File projectDir = ProjectManager.getInstance().getCurrentProject().getDirectory();
 		if (item.isGlobalScene()) {
-			holder.title.setText("\uD83C\uDF10 " + item.getName());
+			holder.title.setText(item.getName());
 			holder.details.setText(holder.itemView.getContext().getString(R.string.global_scene_badge));
 			holder.details.setVisibility(View.VISIBLE);
 		} else {

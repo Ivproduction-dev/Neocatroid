@@ -25,6 +25,7 @@ package org.catrobat.catroid.ui;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
+import android.graphics.PointF;
 import android.net.Uri;
 import android.os.Bundle;
 import android.preference.PreferenceManager;
@@ -34,6 +35,7 @@ import android.view.ActionMode;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.CheckBox;
 import android.widget.RadioButton;
 
@@ -68,6 +70,7 @@ import org.catrobat.catroid.pocketmusic.PocketMusicActivity;
 import org.catrobat.catroid.soundrecorder.SoundRecorderActivity;
 import org.catrobat.catroid.stage.StageActivity;
 import org.catrobat.catroid.stage.TestResult;
+import org.catrobat.catroid.ui.animation.DeckShuffleAnimator;
 import org.catrobat.catroid.ui.controller.RecentBrickListManager;
 import org.catrobat.catroid.ui.fragment.AddBrickFragment;
 import org.catrobat.catroid.ui.fragment.BrickCategoryFragment;
@@ -79,6 +82,7 @@ import org.catrobat.catroid.ui.recyclerview.fragment.CatblocksScriptFragment;
 import org.catrobat.catroid.ui.recyclerview.fragment.DataListFragment;
 import org.catrobat.catroid.ui.recyclerview.fragment.ListSelectorFragment;
 import org.catrobat.catroid.ui.recyclerview.fragment.LookListFragment;
+import org.catrobat.catroid.ui.recyclerview.fragment.RecyclerViewFragment;
 import org.catrobat.catroid.ui.recyclerview.fragment.ScriptFragment;
 import org.catrobat.catroid.ui.recyclerview.fragment.SoundListFragment;
 import org.catrobat.catroid.ui.recyclerview.util.UniqueNameProvider;
@@ -192,6 +196,7 @@ public class SpriteActivity extends BaseActivity {
 	private boolean isUndoMenuItemVisible = false;
 
     private WorkspaceLayout workspaceLayout;
+    private boolean deckShuffleExiting;
 
 	@Override
 	public void onCreate(Bundle savedInstanceState) {
@@ -236,6 +241,7 @@ public class SpriteActivity extends BaseActivity {
             creators.put(SoundListFragment.TAG, new kotlin.Pair<>("Звуки", SoundListFragment::new));
 
             workspaceLayout.restoreLayoutState(creators);
+            RecyclerViewFragment.consumePendingDeckShuffleIn();
         } else {
             workspaceLayout.setVisibility(View.GONE);
             setSupportActionBar(findViewById(R.id.toolbar));
@@ -254,6 +260,7 @@ public class SpriteActivity extends BaseActivity {
             }
             loadFragment(this, fragmentPosition);
             addTabLayout(this, fragmentPosition);
+            animateDeckShuffleInIfPending();
         }
 		MyActivityManager.Companion.setSprite_activity(this);
 	}
@@ -350,6 +357,9 @@ public class SpriteActivity extends BaseActivity {
 
 	@Override
 	public void onBackPressed() {
+		if (deckShuffleExiting) {
+			return;
+		}
 		Fragment currentFragment = getCurrentFragment();
 
 		if (currentFragment instanceof ScriptFragment) {
@@ -390,7 +400,71 @@ public class SpriteActivity extends BaseActivity {
 			getSupportFragmentManager().popBackStack();
 			return;
 		}
-		super.onBackPressed();
+		ViewGroup deckList = null;
+		if (workspaceLayout == null || workspaceLayout.getVisibility() != View.VISIBLE) {
+			deckList = findDeckShuffleContainer(currentFragment == null ? null : currentFragment.getView());
+		}
+		if (deckList == null || deckList.getWidth() == 0 || deckList.getChildCount() == 0) {
+			if (deckList != null) {
+				RecyclerViewFragment.markPendingDeckShuffleIn();
+			}
+			super.onBackPressed();
+			return;
+		}
+		deckShuffleExiting = true;
+		RecyclerViewFragment.markPendingDeckShuffleIn();
+		PointF anchor = new PointF(deckList.getWidth() / 2f, deckList.getHeight() / 2f);
+		new DeckShuffleAnimator(deckList).animateOut(anchor, () -> {
+			if (!isFinishing() && !isDestroyed()) {
+				SpriteActivity.super.onBackPressed();
+			}
+			return kotlin.Unit.INSTANCE;
+		});
+	}
+
+	private void animateDeckShuffleInIfPending() {
+		if (!RecyclerViewFragment.consumePendingDeckShuffleIn()) {
+			return;
+		}
+		View container = findViewById(R.id.fragment_container);
+		if (container == null) {
+			return;
+		}
+		container.post(() -> tryDeckShuffleIn(container, 3));
+	}
+
+	private void tryDeckShuffleIn(View container, int retriesLeft) {
+		if (isFinishing() || isDestroyed()) {
+			return;
+		}
+		Fragment currentFragment = getCurrentFragment();
+		ViewGroup deckList = findDeckShuffleContainer(
+				currentFragment == null ? null : currentFragment.getView());
+		if (deckList == null || deckList.getWidth() == 0 || deckList.getChildCount() == 0) {
+			if (retriesLeft > 0) {
+				container.postDelayed(() -> tryDeckShuffleIn(container, retriesLeft - 1), 60);
+			}
+			return;
+		}
+		PointF anchor = new PointF(deckList.getWidth() / 2f, deckList.getHeight() / 2f);
+		new DeckShuffleAnimator(deckList).animateIn(anchor, () -> kotlin.Unit.INSTANCE);
+	}
+
+	private ViewGroup findDeckShuffleContainer(View view) {
+		if (view instanceof androidx.recyclerview.widget.RecyclerView
+				|| view instanceof android.widget.AbsListView) {
+			return (ViewGroup) view;
+		}
+		if (view instanceof ViewGroup) {
+			ViewGroup group = (ViewGroup) view;
+			for (int i = 0; i < group.getChildCount(); i++) {
+				ViewGroup found = findDeckShuffleContainer(group.getChildAt(i));
+				if (found != null) {
+					return found;
+				}
+			}
+		}
+		return null;
 	}
 
 	private long lastProjectSaveElapsedMs = 0L;

@@ -25,7 +25,9 @@ package org.catrobat.catroid.ui.recyclerview.adapter;
 
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
+import android.util.TypedValue;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -92,6 +94,11 @@ public class MultiViewSpriteAdapter extends SpriteAdapter {
 		Context context = holder.itemView.getContext();
 
 		Sprite item = items.get(position);
+		holder.title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+		holder.title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+		if (holder.details != null) {
+			holder.details.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+		}
 		holder.title.setText(item.getName());
 
 		if (holder.getItemViewType() == SPRITE_GROUP) {

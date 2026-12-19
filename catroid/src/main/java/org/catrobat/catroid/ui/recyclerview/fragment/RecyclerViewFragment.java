@@ -559,6 +559,12 @@ public abstract class RecyclerViewFragment<T extends Nameable> extends Fragment 
 		pendingDeckShuffleIn = true;
 	}
 
+	public static boolean consumePendingDeckShuffleIn() {
+		boolean pending = pendingDeckShuffleIn;
+		pendingDeckShuffleIn = false;
+		return pending;
+	}
+
 	public void animateDeckShuffleOut(Runnable then) {
 		animateDeckShuffleOut(null, then);
 	}

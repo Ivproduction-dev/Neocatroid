@@ -8,14 +8,14 @@ import android.animation.TimeInterpolator
 import android.graphics.PointF
 import android.util.Property
 import android.view.View
+import android.view.ViewGroup
 import android.view.animation.AccelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
-import androidx.recyclerview.widget.RecyclerView
 import java.util.WeakHashMap
 import kotlin.math.min
 
-class DeckShuffleAnimator(private val recyclerView: RecyclerView) {
+class DeckShuffleAnimator(private val container: ViewGroup) {
 
     private var generation = 0
     private var running: AnimatorSet? = null
@@ -29,8 +29,8 @@ class DeckShuffleAnimator(private val recyclerView: RecyclerView) {
             return
         }
         val token = generation
-        val stackX = recyclerView.width / 2f
-        val stackY = recyclerView.height * 0.42f
+        val stackX = container.width / 2f
+        val stackY = container.height * 0.42f
         val gatherInterpolator = DecelerateInterpolator(1.6f)
         val flyInterpolator = AccelerateInterpolator(1.8f)
 
@@ -161,7 +161,7 @@ class DeckShuffleAnimator(private val recyclerView: RecyclerView) {
     }
 
     private fun attachedCards(): List<View> =
-        (0 until recyclerView.childCount).map { recyclerView.getChildAt(it) }
+        (0 until container.childCount).map { container.getChildAt(it) }
 
     private fun resetCard(card: View) {
         val alpha = savedAlphas.remove(card) ?: 1f
