@@ -59,8 +59,10 @@ import android.text.TextWatcher;
 import android.util.Log;
 import android.util.SparseArray;
 import android.util.TypedValue;
+import android.view.ContextThemeWrapper;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.LayoutInflater;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.TextureView;
@@ -2562,7 +2564,7 @@ public class StageActivity extends AndroidApplication implements ContextProvider
 			content.setGravity(Gravity.CENTER);
 			content.setPadding(48, 48, 48, 48);
 
-			View morphIndicator = getLayoutInflater().inflate(R.layout.view_morph_indicator, content, false);
+			View morphIndicator = LayoutInflater.from(new ContextThemeWrapper(this, R.style.NeoCatroid_Dialog_ProjectFilesActions)).inflate(R.layout.view_morph_indicator, content, false);
 			LinearLayout.LayoutParams morphParams = new LinearLayout.LayoutParams(
 					(int) (52 * getResources().getDisplayMetrics().density),
 					(int) (52 * getResources().getDisplayMetrics().density));
