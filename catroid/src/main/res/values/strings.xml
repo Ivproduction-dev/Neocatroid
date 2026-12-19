@@ -6560,6 +6560,9 @@ where it goes well
     <string name="project_files_backpack_deleted">Removed from the backpack.</string>
     <string name="project_files_backpack_delete_error">Couldn\'t remove it from the backpack.</string>
     <string name="project_files_name_copied">Copied the name to the clipboard.</string>
+    <string name="project_files_move_error">Couldn\'t move it.</string>
+    <string name="project_files_move_exists">That folder already has a file with this name.</string>
+    <string name="project_files_move_into_itself">A folder can\'t go inside itself.</string>
     <string name="project_files_sort">Sorting</string>
     <string name="project_files_sort_none">No sorting</string>
     <string name="project_files_sort_name">Alphabetical</string>

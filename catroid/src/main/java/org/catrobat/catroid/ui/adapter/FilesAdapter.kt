@@ -226,6 +226,14 @@ class FilesAdapter(
         }
     }
 
+    fun fileNameAt(position: Int): String? = files.getOrNull(position)
+
+    fun isFolderAt(position: Int): Boolean {
+        val fileName = files.getOrNull(position) ?: return false
+        val dir = directoryProvider?.invoke() ?: return false
+        return File(dir, fileName).isDirectory
+    }
+
     fun moveItem(fromPosition: Int, toPosition: Int): Boolean {
         if (selectionMode) return false
         if (fromPosition !in files.indices || toPosition !in files.indices) return false

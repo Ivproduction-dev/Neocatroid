@@ -7124,6 +7124,9 @@ Catrobat — это визуальный язык программировани
     <string name="project_files_backpack_deleted">Удалил из портфеля.</string>
     <string name="project_files_backpack_delete_error">Не получилось удалить из портфеля.</string>
     <string name="project_files_name_copied">Скопировал имя, оно в буфере.</string>
+    <string name="project_files_move_error">Не получилось переместить.</string>
+    <string name="project_files_move_exists">В этой папке уже есть файл с таким именем.</string>
+    <string name="project_files_move_into_itself">Папку нельзя положить в саму себя.</string>
     <string name="project_files_sort">Сортировка</string>
     <string name="project_files_sort_none">Не сортировать</string>
     <string name="project_files_sort_name">По алфавиту</string>

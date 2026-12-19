@@ -389,6 +389,105 @@ class ProjectFilesFragment : Fragment() {
     private fun filesOrderPrefs() =
         requireContext().getSharedPreferences("project_files_order", Context.MODE_PRIVATE)
 
+    private fun dropTargetDir(targetFolderName: String?): File? {
+        val dir = currentDir ?: return null
+        val root = filesRootDir ?: return null
+        val target = if (targetFolderName == null) {
+            dir.parentFile ?: return null
+        } else {
+            File(dir, targetFolderName)
+        }
+        val targetPath = target.absoluteFile.path
+        val rootPath = root.absoluteFile.path
+        if (targetPath != rootPath && !targetPath.startsWith(rootPath + File.separator)) {
+            return null
+        }
+        return target.absoluteFile
+    }
+
+    private fun dropBlockMessage(draggedName: String, targetFolderName: String?): String? {
+        val dir = currentDir ?: return getString(R.string.project_files_move_error)
+        val source = File(dir, draggedName)
+        if (!source.exists()) {
+            return getString(R.string.project_files_not_found)
+        }
+        val targetDir = dropTargetDir(targetFolderName)
+            ?: return getString(R.string.project_files_move_error)
+        if (!targetDir.isDirectory || targetDir.absolutePath == dir.absolutePath) {
+            return getString(R.string.project_files_move_error)
+        }
+        if (source.isDirectory) {
+            val sourcePath = source.absoluteFile.path
+            val targetPath = targetDir.absoluteFile.path
+            if (targetPath == sourcePath ||
+                targetPath.startsWith(sourcePath + File.separator)
+            ) {
+                return getString(R.string.project_files_move_into_itself)
+            }
+        }
+        if (File(targetDir, draggedName).exists()) {
+            return getString(R.string.project_files_move_exists)
+        }
+        val root = filesRootDir ?: dir
+        val lockNames = mutableListOf(draggedName)
+        if (targetFolderName != null) {
+            lockNames.add(targetFolderName)
+        }
+        for (name in lockNames) {
+            val file = File(dir, name)
+            val lockName = try {
+                file.relativeTo(root).path
+            } catch (e: IllegalArgumentException) {
+                name
+            }
+            val locker = org.catrobat.catroid.collab.ScriptLockManager.projectFileLockerOf(lockName)
+            if (locker != null) {
+                return getString(R.string.collab_locked_by, locker.name)
+            }
+        }
+        return null
+    }
+
+    private fun moveIntoFolder(draggedName: String, targetFolderName: String?) {
+        val dir = currentDir ?: return
+        val blockMessage = dropBlockMessage(draggedName, targetFolderName)
+        if (blockMessage != null) {
+            saveCurrentOrder()
+            Toast.makeText(requireContext(), blockMessage, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val targetDir = dropTargetDir(targetFolderName) ?: return
+        val source = File(dir, draggedName)
+        val moved = try {
+            source.renameTo(File(targetDir, draggedName))
+        } catch (e: Exception) {
+            Log.e(ProjectFilesFragment::class.java.simpleName, "Move into folder failed", e)
+            false
+        }
+        if (!moved) {
+            saveCurrentOrder()
+            Toast.makeText(
+                requireContext(),
+                R.string.project_files_move_error,
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+        val position = filesList.indexOf(draggedName)
+        if (position >= 0) {
+            filesList.removeAt(position)
+            filesAdapter.notifyItemRemoved(position)
+        }
+        if (targetFolderName != null) {
+            val folderPosition = filesList.indexOf(targetFolderName)
+            if (folderPosition >= 0) {
+                filesAdapter.notifyItemChanged(folderPosition)
+            }
+        }
+        saveCurrentOrder()
+        org.catrobat.catroid.collab.SyncWorker.markDirty()
+    }
+
     private fun updateParentFolderCard() {
         val root = filesRootDir
         val dir = currentDir
@@ -627,6 +726,12 @@ class ProjectFilesFragment : Fragment() {
                     filesOrderPrefs().edit().putInt(SORT_MODE_KEY, sortMode.ordinal).apply()
                 }
                 saveCurrentOrder()
+            },
+            canDropInto = { draggedName, targetFolderName ->
+                dropBlockMessage(draggedName, targetFolderName) == null
+            },
+            onDropIntoFolder = { draggedName, targetFolderName ->
+                moveIntoFolder(draggedName, targetFolderName)
             }
         )
         ItemTouchHelper(dragCallback).attachToRecyclerView(recyclerView)
