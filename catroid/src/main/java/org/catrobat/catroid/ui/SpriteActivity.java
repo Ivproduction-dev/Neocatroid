@@ -406,13 +406,13 @@ public class SpriteActivity extends BaseActivity {
 		}
 		if (deckList == null || deckList.getWidth() == 0 || deckList.getChildCount() == 0) {
 			if (deckList != null) {
-				RecyclerViewFragment.markPendingDeckShuffleIn();
+				RecyclerViewFragment.markPendingDeckShuffleIn(RecyclerViewFragment.DECK_SHUFFLE_TARGET_SPRITE, -1);
 			}
 			super.onBackPressed();
 			return;
 		}
 		deckShuffleExiting = true;
-		RecyclerViewFragment.markPendingDeckShuffleIn();
+		RecyclerViewFragment.markPendingDeckShuffleIn(RecyclerViewFragment.DECK_SHUFFLE_TARGET_SPRITE, -1);
 		PointF anchor = new PointF(deckList.getWidth() / 2f, deckList.getHeight() / 2f);
 		new DeckShuffleAnimator(deckList).animateOut(anchor, () -> {
 			if (!isFinishing() && !isDestroyed()) {

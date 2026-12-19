@@ -76,6 +76,7 @@ class DeckShuffleAnimator(private val container: ViewGroup) {
                 override fun onAnimationEnd(animation: Animator) {
                     if (token != generation) return
                     running = null
+                    container.visibility = View.INVISIBLE
                     cards.forEach { resetCard(it) }
                     onFinished()
                 }
@@ -87,6 +88,7 @@ class DeckShuffleAnimator(private val container: ViewGroup) {
 
     fun animateIn(anchor: PointF, onFinished: () -> Unit) {
         cancel()
+        container.visibility = View.VISIBLE
         val cards = attachedCards()
         if (cards.isEmpty()) {
             onFinished()
@@ -144,6 +146,7 @@ class DeckShuffleAnimator(private val container: ViewGroup) {
         generation++
         running?.cancel()
         running = null
+        container.visibility = View.VISIBLE
         attachedCards().forEach { resetCard(it) }
         savedAlphas.clear()
     }

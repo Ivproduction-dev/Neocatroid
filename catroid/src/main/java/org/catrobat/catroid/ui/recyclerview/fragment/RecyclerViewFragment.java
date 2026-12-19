@@ -92,7 +92,11 @@ public abstract class RecyclerViewFragment<T extends Nameable> extends Fragment 
 	protected View parentView;
 	protected RecyclerView recyclerView;
 	private DeckShuffleAnimator deckShuffleAnimator;
-	private static boolean pendingDeckShuffleIn;
+	public static final int DECK_SHUFFLE_TARGET_NONE = 0;
+	public static final int DECK_SHUFFLE_TARGET_SCENE = 1;
+	public static final int DECK_SHUFFLE_TARGET_SPRITE = 2;
+	public static final int DECK_SHUFFLE_TARGET_SCRIPT = 3;
+	private static int pendingDeckShuffleInTarget = DECK_SHUFFLE_TARGET_NONE;
 	private static int pendingDeckShuffleInPosition = -1;
 	private static PointF deckShuffleReturnAnchor;
 	protected TextView emptyView;
@@ -297,11 +301,24 @@ public abstract class RecyclerViewFragment<T extends Nameable> extends Fragment 
 		super.onResume();
 
 		BackpackListManager.getInstance().loadBackpack();
-		if (pendingDeckShuffleIn) {
-			pendingDeckShuffleIn = false;
+		int ownTarget = DECK_SHUFFLE_TARGET_NONE;
+		if (this instanceof SceneListFragment) {
+			ownTarget = DECK_SHUFFLE_TARGET_SCENE;
+		} else if (this instanceof SpriteListFragment) {
+			ownTarget = DECK_SHUFFLE_TARGET_SPRITE;
+		}
+		if (ownTarget != DECK_SHUFFLE_TARGET_NONE
+				&& pendingDeckShuffleInTarget == ownTarget) {
+			pendingDeckShuffleInTarget = DECK_SHUFFLE_TARGET_NONE;
 			int position = pendingDeckShuffleInPosition;
 			pendingDeckShuffleInPosition = -1;
+			if (recyclerView != null) {
+				recyclerView.setVisibility(View.INVISIBLE);
+			}
 			animateDeckShuffleIn(position);
+		} else if (recyclerView != null
+				&& recyclerView.getVisibility() == View.INVISIBLE) {
+			recyclerView.setVisibility(View.VISIBLE);
 		}
 
 		adapter.notifyDataSetChanged();
@@ -559,19 +576,17 @@ public abstract class RecyclerViewFragment<T extends Nameable> extends Fragment 
 		dialog.show();
 	}
 
-	public static void markPendingDeckShuffleIn() {
-		markPendingDeckShuffleIn(-1);
-	}
-
-	public static void markPendingDeckShuffleIn(int position) {
-		pendingDeckShuffleIn = true;
+	public static void markPendingDeckShuffleIn(int target, int position) {
+		pendingDeckShuffleInTarget = target;
 		pendingDeckShuffleInPosition = position;
 	}
 
 	public static boolean consumePendingDeckShuffleIn() {
-		boolean pending = pendingDeckShuffleIn;
-		pendingDeckShuffleIn = false;
-		pendingDeckShuffleInPosition = -1;
+		boolean pending = pendingDeckShuffleInTarget == DECK_SHUFFLE_TARGET_SCRIPT;
+		if (pending) {
+			pendingDeckShuffleInTarget = DECK_SHUFFLE_TARGET_NONE;
+			pendingDeckShuffleInPosition = -1;
+		}
 		return pending;
 	}
 
@@ -652,33 +667,45 @@ public abstract class RecyclerViewFragment<T extends Nameable> extends Fragment 
 	}
 
 	public void animateDeckShuffleIn(int position) {
+		animateDeckShuffleIn(position, 20);
+	}
+
+	private void animateDeckShuffleIn(int position, int retriesLeft) {
 		if (recyclerView == null) {
 			return;
 		}
+		recyclerView.setVisibility(View.INVISIBLE);
 		recyclerView.post(() -> {
-			if (recyclerView != null && position >= 0
+			if (recyclerView == null) {
+				return;
+			}
+			if (position >= 0
 					&& recyclerView.findViewHolderForAdapterPosition(position) == null) {
 				recyclerView.scrollToPosition(position);
 			}
-			recyclerView.post(() -> {
-				if (recyclerView == null || recyclerView.getWidth() == 0 || recyclerView.getChildCount() == 0) {
-					return;
+			if (recyclerView.getWidth() == 0 || recyclerView.getChildCount() == 0) {
+				if (retriesLeft > 0) {
+					recyclerView.postDelayed(
+							() -> animateDeckShuffleIn(position, retriesLeft - 1), 50);
+				} else {
+					recyclerView.setVisibility(View.VISIBLE);
 				}
-				if (deckShuffleAnimator == null) {
-					deckShuffleAnimator = new DeckShuffleAnimator(recyclerView);
+				return;
+			}
+			if (deckShuffleAnimator == null) {
+				deckShuffleAnimator = new DeckShuffleAnimator(recyclerView);
+			}
+			PointF anchor = new PointF(recyclerView.getWidth() / 2f, recyclerView.getHeight() / 2f);
+			if (position >= 0) {
+				RecyclerView.ViewHolder holder =
+						recyclerView.findViewHolderForAdapterPosition(position);
+				if (holder != null) {
+					View itemView = holder.itemView;
+					anchor = new PointF(itemView.getLeft() + itemView.getWidth() / 2f,
+							itemView.getTop() + itemView.getHeight() / 2f);
 				}
-				PointF anchor = new PointF(recyclerView.getWidth() / 2f, recyclerView.getHeight() / 2f);
-				if (position >= 0) {
-					RecyclerView.ViewHolder holder =
-							recyclerView.findViewHolderForAdapterPosition(position);
-					if (holder != null) {
-						View itemView = holder.itemView;
-						anchor = new PointF(itemView.getLeft() + itemView.getWidth() / 2f,
-								itemView.getTop() + itemView.getHeight() / 2f);
-					}
-				}
-				deckShuffleAnimator.animateIn(anchor, () -> kotlin.Unit.INSTANCE);
-			});
+			}
+			deckShuffleAnimator.animateIn(anchor, () -> kotlin.Unit.INSTANCE);
 		});
 	}
 

@@ -458,7 +458,7 @@ class SpriteListFragment : RecyclerViewFragment<Sprite?>() {
                     } else {
                         null
                     }
-                    markPendingDeckShuffleIn()
+                    markPendingDeckShuffleIn(RecyclerViewFragment.DECK_SHUFFLE_TARGET_SCRIPT, -1)
                     animateDeckShuffleOut(anchorView) {
                         enteringSprite = false
                         if (!isAdded) return@animateDeckShuffleOut

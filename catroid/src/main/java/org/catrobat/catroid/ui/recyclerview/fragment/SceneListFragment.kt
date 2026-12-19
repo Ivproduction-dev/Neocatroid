@@ -400,7 +400,7 @@ class SceneListFragment : RecyclerViewFragment<Scene?>(),
                     null
                 }
                 rememberDeckShuffleReturnAnchor(anchorView, recyclerView)
-                markPendingDeckShuffleIn()
+                markPendingDeckShuffleIn(RecyclerViewFragment.DECK_SHUFFLE_TARGET_SPRITE, -1)
                 animateDeckShuffleOut(anchorView) {
                     if (!isAdded) return@animateDeckShuffleOut
                     parentFragmentManager.beginTransaction()

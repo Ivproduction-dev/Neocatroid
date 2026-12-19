@@ -454,7 +454,7 @@ class ProjectActivity : BaseCastActivity() {
                 }
             }
         }
-        RecyclerViewFragment.markPendingDeckShuffleIn(scenePosition)
+        RecyclerViewFragment.markPendingDeckShuffleIn(RecyclerViewFragment.DECK_SHUFFLE_TARGET_SCENE, scenePosition)
         val returnAnchor = RecyclerViewFragment.consumeDeckShuffleReturnAnchor()
         if (returnAnchor != null) {
             fragment.animateDeckShuffleOut(returnAnchor) {
