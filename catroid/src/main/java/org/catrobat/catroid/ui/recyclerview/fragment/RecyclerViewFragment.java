@@ -93,6 +93,8 @@ public abstract class RecyclerViewFragment<T extends Nameable> extends Fragment 
 	protected RecyclerView recyclerView;
 	private DeckShuffleAnimator deckShuffleAnimator;
 	private static boolean pendingDeckShuffleIn;
+	private static int pendingDeckShuffleInPosition = -1;
+	private static PointF deckShuffleReturnAnchor;
 	protected TextView emptyView;
 
 	protected ExtendedRVAdapter<T> adapter;
@@ -297,7 +299,9 @@ public abstract class RecyclerViewFragment<T extends Nameable> extends Fragment 
 		BackpackListManager.getInstance().loadBackpack();
 		if (pendingDeckShuffleIn) {
 			pendingDeckShuffleIn = false;
-			animateDeckShuffleIn();
+			int position = pendingDeckShuffleInPosition;
+			pendingDeckShuffleInPosition = -1;
+			animateDeckShuffleIn(position);
 		}
 
 		adapter.notifyDataSetChanged();
@@ -556,13 +560,43 @@ public abstract class RecyclerViewFragment<T extends Nameable> extends Fragment 
 	}
 
 	public static void markPendingDeckShuffleIn() {
+		markPendingDeckShuffleIn(-1);
+	}
+
+	public static void markPendingDeckShuffleIn(int position) {
 		pendingDeckShuffleIn = true;
+		pendingDeckShuffleInPosition = position;
 	}
 
 	public static boolean consumePendingDeckShuffleIn() {
 		boolean pending = pendingDeckShuffleIn;
 		pendingDeckShuffleIn = false;
+		pendingDeckShuffleInPosition = -1;
 		return pending;
+	}
+
+	public static void rememberDeckShuffleReturnAnchor(View anchorView, RecyclerView recyclerView) {
+		deckShuffleReturnAnchor = null;
+		if (anchorView == null || recyclerView == null || !anchorView.isAttachedToWindow()) {
+			return;
+		}
+		int[] recyclerLocation = new int[2];
+		int[] viewLocation = new int[2];
+		recyclerView.getLocationInWindow(recyclerLocation);
+		anchorView.getLocationInWindow(viewLocation);
+		deckShuffleReturnAnchor = new PointF(
+				viewLocation[0] - recyclerLocation[0] + anchorView.getWidth() / 2f,
+				viewLocation[1] - recyclerLocation[1] + anchorView.getHeight() / 2f);
+	}
+
+	public static PointF consumeDeckShuffleReturnAnchor() {
+		PointF anchor = deckShuffleReturnAnchor;
+		deckShuffleReturnAnchor = null;
+		return anchor;
+	}
+
+	public static void clearDeckShuffleReturnAnchor() {
+		deckShuffleReturnAnchor = null;
 	}
 
 	public void animateDeckShuffleOut(Runnable then) {
@@ -596,20 +630,56 @@ public abstract class RecyclerViewFragment<T extends Nameable> extends Fragment 
 		});
 	}
 
+	public void animateDeckShuffleOut(PointF anchorPoint, Runnable then) {
+		if (recyclerView == null || recyclerView.getWidth() == 0 || anchorPoint == null) {
+			then.run();
+			return;
+		}
+		if (deckShuffleAnimator == null) {
+			deckShuffleAnimator = new DeckShuffleAnimator(recyclerView);
+		}
+		if (recyclerView.getItemAnimator() != null) {
+			recyclerView.getItemAnimator().endAnimations();
+		}
+		deckShuffleAnimator.animateOut(anchorPoint, () -> {
+			then.run();
+			return kotlin.Unit.INSTANCE;
+		});
+	}
+
 	public void animateDeckShuffleIn() {
+		animateDeckShuffleIn(-1);
+	}
+
+	public void animateDeckShuffleIn(int position) {
 		if (recyclerView == null) {
 			return;
 		}
-		recyclerView.post(() -> recyclerView.post(() -> {
-			if (recyclerView == null || recyclerView.getWidth() == 0 || recyclerView.getChildCount() == 0) {
-				return;
+		recyclerView.post(() -> {
+			if (recyclerView != null && position >= 0
+					&& recyclerView.findViewHolderForAdapterPosition(position) == null) {
+				recyclerView.scrollToPosition(position);
 			}
-			if (deckShuffleAnimator == null) {
-				deckShuffleAnimator = new DeckShuffleAnimator(recyclerView);
-			}
-			PointF anchor = new PointF(recyclerView.getWidth() / 2f, recyclerView.getHeight() / 2f);
-			deckShuffleAnimator.animateIn(anchor, () -> kotlin.Unit.INSTANCE);
-		}));
+			recyclerView.post(() -> {
+				if (recyclerView == null || recyclerView.getWidth() == 0 || recyclerView.getChildCount() == 0) {
+					return;
+				}
+				if (deckShuffleAnimator == null) {
+					deckShuffleAnimator = new DeckShuffleAnimator(recyclerView);
+				}
+				PointF anchor = new PointF(recyclerView.getWidth() / 2f, recyclerView.getHeight() / 2f);
+				if (position >= 0) {
+					RecyclerView.ViewHolder holder =
+							recyclerView.findViewHolderForAdapterPosition(position);
+					if (holder != null) {
+						View itemView = holder.itemView;
+						anchor = new PointF(itemView.getLeft() + itemView.getWidth() / 2f,
+								itemView.getTop() + itemView.getHeight() / 2f);
+					}
+				}
+				deckShuffleAnimator.animateIn(anchor, () -> kotlin.Unit.INSTANCE);
+			});
+		});
 	}
 
 	protected void showMergeDialog(List<T> selectedItems) {

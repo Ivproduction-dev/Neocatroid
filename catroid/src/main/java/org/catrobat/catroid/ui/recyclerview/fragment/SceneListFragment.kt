@@ -161,6 +161,7 @@ class SceneListFragment : RecyclerViewFragment<Scene?>(),
 
     override fun onResume() {
         super.onResume()
+        clearDeckShuffleReturnAnchor()
         val currentProject = projectManager.currentProject ?: return
         val hasMultipleScenes = currentProject.sceneList.size > 1 || currentProject.hasGlobalScene()
         if (!hasMultipleScenes) {
@@ -398,6 +399,7 @@ class SceneListFragment : RecyclerViewFragment<Scene?>(),
                 } else {
                     null
                 }
+                rememberDeckShuffleReturnAnchor(anchorView, recyclerView)
                 markPendingDeckShuffleIn()
                 animateDeckShuffleOut(anchorView) {
                     if (!isAdded) return@animateDeckShuffleOut

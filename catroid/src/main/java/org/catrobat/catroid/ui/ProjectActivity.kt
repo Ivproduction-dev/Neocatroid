@@ -412,9 +412,7 @@ class ProjectActivity : BaseCastActivity() {
         if (currentFragment is SpriteListFragment && multiSceneForBack &&
             supportFragmentManager.backStackEntryCount > 0
         ) {
-            RecyclerViewFragment.markPendingDeckShuffleIn()
-            currentFragment.animateDeckShuffleOut {
-                if (isFinishing || isDestroyed) return@animateDeckShuffleOut
+            animateSceneExit(currentFragment) {
                 supportFragmentManager.popBackStack()
                 showBottomBar(this)
             }
@@ -431,15 +429,43 @@ class ProjectActivity : BaseCastActivity() {
         }
         val multiSceneProject = currentProject.sceneList.size > 1 || currentProject.hasGlobalScene()
         if (currentFragment is SpriteListFragment && multiSceneProject) {
-            RecyclerViewFragment.markPendingDeckShuffleIn()
-            currentFragment.animateDeckShuffleOut {
-                if (isFinishing || isDestroyed) return@animateDeckShuffleOut
+            animateSceneExit(currentFragment) {
                 supportFragmentManager.beginTransaction()
                     .replace(R.id.fragment_container, SceneListFragment(), SceneListFragment.TAG)
                     .commit()
             }
         } else {
             super.onBackPressed()
+        }
+    }
+
+    private fun animateSceneExit(fragment: SpriteListFragment, then: () -> Unit) {
+        val currentProject = projectManager.currentProject
+        val editedScene = projectManager.currentlyEditedScene
+        val scenePosition = when {
+            currentProject == null || editedScene == null -> -1
+            currentProject.hasGlobalScene() && editedScene === currentProject.globalScene -> 0
+            else -> {
+                val index = currentProject.sceneList.indexOfFirst { it === editedScene }
+                if (index < 0) {
+                    -1
+                } else {
+                    index + if (currentProject.hasGlobalScene()) 1 else 0
+                }
+            }
+        }
+        RecyclerViewFragment.markPendingDeckShuffleIn(scenePosition)
+        val returnAnchor = RecyclerViewFragment.consumeDeckShuffleReturnAnchor()
+        if (returnAnchor != null) {
+            fragment.animateDeckShuffleOut(returnAnchor) {
+                if (isFinishing || isDestroyed) return@animateDeckShuffleOut
+                then()
+            }
+        } else {
+            fragment.animateDeckShuffleOut {
+                if (isFinishing || isDestroyed) return@animateDeckShuffleOut
+                then()
+            }
         }
     }
 
