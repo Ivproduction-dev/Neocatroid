@@ -369,6 +369,9 @@ public final class Constants {
 	public static final String LATEST_COLLISION_VERSION = "5_epsilon";
 	public static final int COLLISION_VERTEX_LIMIT = 2048;
 
+	// 1 = soft redrawn brick backgrounds, 0 = legacy brick backgrounds
+	public static final int SOFT_BRICK_BACKGROUNDS = 1;
+
 	private Constants() {
 		throw new AssertionError("No.");
 	}

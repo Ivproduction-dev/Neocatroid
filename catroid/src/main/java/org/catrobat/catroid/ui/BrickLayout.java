@@ -609,6 +609,7 @@ public class BrickLayout extends ViewGroup {
 		} finally {
 			styledAttributes.recycle();
 		}
+		BrickBackgrounds.applySoftBackground(this, context, attributeSet);
 	}
 
 	public void drawDebugInfo(Canvas canvas, View child) {
