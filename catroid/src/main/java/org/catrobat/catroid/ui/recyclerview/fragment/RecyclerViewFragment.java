@@ -615,7 +615,7 @@ public abstract class RecyclerViewFragment<T extends Nameable> extends Fragment 
 	}
 
 	public void animateDeckShuffleOut(Runnable then) {
-		animateDeckShuffleOut(null, then);
+		animateDeckShuffleOut((View) null, then);
 	}
 
 	public void animateDeckShuffleOut(View anchorView, Runnable then) {
