@@ -20,6 +20,8 @@ abstract class ProjectFilesCardDialog(context: Context) :
     private var closing = false
     private var pendingAction: (() -> Unit)? = null
 
+    protected var onOutsideTap: (() -> Unit)? = null
+
     init {
         requestWindowFeature(Window.FEATURE_NO_TITLE)
         setCancelable(true)
@@ -51,7 +53,7 @@ abstract class ProjectFilesCardDialog(context: Context) :
         setContentView(root)
         scrim = root.findViewById(R.id.actions_dialog_scrim)
         card = root.findViewById(R.id.actions_dialog_card)
-        scrim?.setOnClickListener { dismissAnimated() }
+        scrim?.setOnClickListener { onOutsideTap?.invoke() ?: dismissAnimated() }
     }
 
     override fun show() {
@@ -79,7 +81,7 @@ abstract class ProjectFilesCardDialog(context: Context) :
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        dismissAnimated()
+        onOutsideTap?.invoke() ?: dismissAnimated()
     }
 
     fun dismissAnimated(then: (() -> Unit)? = null) {

@@ -61,7 +61,6 @@ import org.catrobat.catroid.content.StartScript
 import org.catrobat.catroid.content.bricks.Brick
 import org.catrobat.catroid.content.bricks.PlaceAtBrick
 import org.catrobat.catroid.databinding.ActivityRecyclerBinding
-import org.catrobat.catroid.databinding.DialogNewActorBinding
 import org.catrobat.catroid.databinding.ProgressBarBinding
 import org.catrobat.catroid.formulaeditor.UserData
 import org.catrobat.catroid.formulaeditor.UserList
@@ -82,14 +81,13 @@ import org.catrobat.catroid.ui.SpriteActivity.LOOK_POCKET_PAINT
 import org.catrobat.catroid.ui.SpriteActivity.SOUND_FILE
 import org.catrobat.catroid.ui.SpriteActivity.SOUND_LIBRARY
 import org.catrobat.catroid.ui.SpriteActivity.SOUND_RECORD
-import org.catrobat.catroid.ui.controller.ActorsAndObjectsManager
 import org.catrobat.catroid.ui.controller.BackpackListManager
+import org.catrobat.catroid.ui.dialogs.CreateObjectDialog
 import org.catrobat.catroid.ui.dialogs.CreateSceneDialog
 import org.catrobat.catroid.ui.dialogs.LegoSensorConfigInfoDialog
 import org.catrobat.catroid.ui.fragment.ProjectFilesFragment
 import org.catrobat.catroid.ui.fragment.ProjectLibsFragment
 import org.catrobat.catroid.ui.fragment.ProjectOptionsFragment
-import org.catrobat.catroid.ui.recyclerview.backpack.ActorAndObjectActivity
 import org.catrobat.catroid.ui.recyclerview.backpack.BackpackActivity
 import org.catrobat.catroid.ui.recyclerview.controller.SceneController
 import org.catrobat.catroid.ui.recyclerview.dialog.NewSpriteDialogFragment
@@ -926,77 +924,27 @@ class ProjectActivity : BaseCastActivity() {
     }
 
     private fun handleAddSpriteButton() {
-        val dialogNewActorBinding = DialogNewActorBinding.inflate(layoutInflater)
-        val alertDialog = AlertDialog.Builder(this)
-            .setTitle(R.string.new_sprite_dialog_title)
-            .setView(dialogNewActorBinding.root)
-            .create()
-
-        dialogNewActorBinding.dialogNewLookPaintroid.setOnClickListener {
-            ImportFromPocketPaintLauncher(this)
-                .startActivityForResult(SPRITE_POCKET_PAINT)
-            alertDialog.dismiss()
-        }
-        dialogNewActorBinding.dialogNewLookMediaLibrary.setOnClickListener {
-            ImportFormMediaLibraryLauncher(this, FlavoredConstants.LIBRARY_LOOKS_URL)
-                .startActivityForResult(SPRITE_LIBRARY)
-            alertDialog.dismiss()
-        }
-
-        dialogNewActorBinding.dialogNewLookObjectLibrary.setOnClickListener {
-            ImportFormMediaLibraryLauncher(this, FlavoredConstants.LIBRARY_OBJECT_URL)
-                .startActivityForResult(SPRITE_OBJECT)
-            alertDialog.dismiss()
-        }
-        dialogNewActorBinding.dialogNewLookGallery.setOnClickListener {
-            ImportFromFileLauncher(this, "image/*", getString(R.string.select_look_from_gallery))
-                .startActivityForResult(SPRITE_FILE)
-            alertDialog.dismiss()
-        }
-        dialogNewActorBinding.dialogNewLookCamera.setOnClickListener {
-            ImportFromCameraLauncher(this)
-                .startActivityForResult(SPRITE_CAMERA)
-            alertDialog.dismiss()
-        }
-        dialogNewActorBinding.dialogNewLookBackpack.setOnClickListener {
-            if (BackpackListManager.getInstance().sprites.isNotEmpty()) {
+        CreateObjectDialog(
+            context = this,
+            backpackEmpty = BackpackListManager.getInstance().sprites.isEmpty(),
+            onDraw = {
+                ImportFromPocketPaintLauncher(this)
+                    .startActivityForResult(SPRITE_POCKET_PAINT)
+            },
+            onGallery = {
+                ImportFromFileLauncher(this, "image/*", getString(R.string.select_look_from_gallery))
+                    .startActivityForResult(SPRITE_FILE)
+            },
+            onEmpty = { addEmptySpriteObject() },
+            onBackpack = {
                 val intent = Intent(this, BackpackActivity::class.java)
                 intent.putExtra(
                     BackpackActivity.EXTRA_FRAGMENT_POSITION,
                     BackpackActivity.FRAGMENT_SPRITES
                 )
                 startActivity(intent)
-            } else {
-                ToastUtil.showError(this, R.string.backpack_empty)
             }
-            alertDialog.dismiss()
-        }
-        dialogNewActorBinding.dialogNewLookFromActorsAndObjects.setOnClickListener {
-            if (ActorsAndObjectsManager.getInstance().sprites.isNotEmpty()) {
-                val intent = Intent(this, ActorAndObjectActivity::class.java)
-                intent.putExtra(
-                    ActorAndObjectActivity.EXTRA_FRAGMENT_POSITION,
-                    ActorAndObjectActivity.FRAGMENT_SPRITES
-                )
-                startActivity(intent)
-            } else {
-                ToastUtil.showError(this, R.string.backpack_empty)
-            }
-            alertDialog.dismiss()
-        }
-        dialogNewActorBinding.dialogNewLookFromLocal.setOnClickListener {
-            ImportFromLocalProjectListLauncher(
-                this,
-                getString(R.string.import_sprite_from_project_launcher)
-            )
-                .startActivityForResult(SPRITE_FROM_LOCAL)
-            alertDialog.dismiss()
-        }
-        dialogNewActorBinding.dialogNewLookEmptyObject.setOnClickListener {
-            addEmptySpriteObject()
-            alertDialog.dismiss()
-        }
-        alertDialog.show()
+        ).show()
     }
 
     private fun handlePlayButton() {

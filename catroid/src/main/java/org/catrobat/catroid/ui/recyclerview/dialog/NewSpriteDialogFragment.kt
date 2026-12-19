@@ -23,20 +23,16 @@
 
 package org.catrobat.catroid.ui.recyclerview.dialog
 
+import android.app.Activity
 import android.app.Dialog
 import android.content.ContentResolver
 import android.content.DialogInterface
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
-import android.preference.PreferenceManager
 import android.util.Log
-import android.view.View
-import android.widget.CompoundButton
-import android.widget.TextView
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.widget.SwitchCompat
 import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.Fragment
 import org.catrobat.catroid.ProjectManager
@@ -46,16 +42,17 @@ import org.catrobat.catroid.common.BrickValues
 import org.catrobat.catroid.common.Constants
 import org.catrobat.catroid.common.Constants.IMAGE_DIRECTORY_NAME
 import org.catrobat.catroid.common.LookData
-import org.catrobat.catroid.common.SharedPreferenceKeys.NEW_SPRITE_VISUAL_PLACEMENT_KEY
 import org.catrobat.catroid.content.Scene
 import org.catrobat.catroid.content.Sprite
+import org.catrobat.catroid.content.StartScript
+import org.catrobat.catroid.content.bricks.PlaceAtBrick
 import org.catrobat.catroid.io.StorageOperations
 import org.catrobat.catroid.merge.ImportProjectHelper
 import org.catrobat.catroid.ui.SpriteActivity.EXTRA_ROTATION
 import org.catrobat.catroid.ui.SpriteActivity.EXTRA_X_TRANSFORM
 import org.catrobat.catroid.ui.SpriteActivity.EXTRA_Y_TRANSFORM
 import org.catrobat.catroid.ui.SpriteActivity.REQUEST_CODE_VISUAL_PLACEMENT
-import org.catrobat.catroid.ui.recyclerview.dialog.textwatcher.DuplicateInputTextWatcher
+import org.catrobat.catroid.ui.dialogs.CreateObjectNameDialog
 import org.catrobat.catroid.ui.recyclerview.fragment.SpriteListFragment
 import org.catrobat.catroid.ui.settingsfragments.SettingsFragment
 import org.catrobat.catroid.utils.Utils
@@ -76,71 +73,116 @@ class NewSpriteDialogFragment(
     constructor(emptySprite: Boolean, lookDataName: String, currentFragment: Fragment) :
         this(emptySprite, lookDataName, "", null, null, currentFragment, false, null)
 
-    private var visuallyPlaceSwitch: SwitchCompat? = null
-    private var placeVisuallyTextView: TextView? = null
-    private var isPlaceVisually = true
     private var sprite: Sprite? = null
+    private var nameDialog: CreateObjectNameDialog? = null
+    private var placementX: Int? = null
+    private var placementY: Int? = null
+    private var previousSprite: Sprite? = null
+    private var placing = false
 
     companion object {
         val TAG: String = NewSpriteDialogFragment::class.java.simpleName
+        private const val REQUEST_PLACE_BEFORE_CREATE = 4711
     }
 
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
-
-        val view = View.inflate(activity, R.layout.dialog_new_sprite, null)
         val currentScene = ProjectManager.getInstance().currentlyEditedScene
-
-        visuallyPlaceSwitch = view.findViewById(R.id.place_visually_sprite_switch)
-        placeVisuallyTextView = view.findViewById(R.id.place_visually_textView)
-
-        if (emptySprite) {
-            visuallyPlaceSwitch?.visibility = View.GONE
-            placeVisuallyTextView?.text = getString(R.string.new_empty_sprite_note)
-            isPlaceVisually = false
-        } else {
-            setupToggleButtonListener()
-        }
-
-        val builder = context?.let { TextInputDialog.Builder(it) }
-        builder?.setHint(getString(R.string.sprite_name_label))
-            ?.setText(lookDataName)
-            ?.setTextWatcher(DuplicateInputTextWatcher(currentScene.spriteList))
-            ?.setPositiveButton(getString(R.string.ok)) { _, textInput: String? ->
-                handlePositiveButton(textInput, currentScene)
-            }
-
-        builder?.setTitle(R.string.new_sprite_dialog_title)
-            ?.setNegativeButton(R.string.cancel) { _, _ ->
-                handleNegativeButton()
-            }
-
-        return builder
-            ?.setView(view)
-            ?.setNegativeButton(R.string.cancel, null)
-            ?.create() as AlertDialog
+        val dialog = CreateObjectNameDialog(
+            context = requireContext(),
+            initialName = lookDataName,
+            existingNames = currentScene.spriteList.map { it.name },
+            showVisualPlace = !emptySprite && hasVisibleImage(),
+            emptyObject = emptySprite,
+            onVisualPlace = { onVisualPlaceClicked() },
+            onCreate = { name, placeVisually -> handleCreate(name, placeVisually, currentScene) },
+            onCancelCreate = { handleCancel() }
+        )
+        nameDialog = dialog
+        return dialog
     }
 
-    private fun handlePositiveButton(textInput: String?, currentScene: Scene) {
+    private fun hasVisibleImage(): Boolean {
+        if (isObject) return true
+        val imageUri = uri ?: return false
+        return try {
+            val options = BitmapFactory.Options().apply { inSampleSize = 4 }
+            val bitmap = contentResolver?.openInputStream(imageUri)?.use {
+                BitmapFactory.decodeStream(it, null, options)
+            } ?: return true
+            if (!bitmap.hasAlpha()) return true
+            val pixels = IntArray(bitmap.width * bitmap.height)
+            bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+            pixels.any { (it ushr 24) != 0 }
+        } catch (e: Exception) {
+            Log.e(TAG, Log.getStackTraceString(e))
+            true
+        }
+    }
+
+    private fun onVisualPlaceClicked() {
+        if (placing) return
+        if (isObject) {
+            nameDialog?.setVisualPlaceChecked(nameDialog?.isVisualPlaceChecked != true)
+            return
+        }
+        placing = true
+        try {
+            val cacheDir = File(requireContext().cacheDir, "neo_object_place")
+            cacheDir.mkdirs()
+            val file = StorageOperations.copyUriToDir(contentResolver, uri, cacheDir, lookFileName)
+            val tempSprite = Sprite(lookDataName)
+            tempSprite.lookList.add(LookData(lookDataName, file))
+            previousSprite = ProjectManager.getInstance().currentSprite
+            ProjectManager.getInstance().currentSprite = tempSprite
+            val intent = Intent(requireContext(), VisualPlacementActivity::class.java)
+            intent.putExtra(EXTRA_X_TRANSFORM, placementX ?: BrickValues.X_POSITION)
+            intent.putExtra(EXTRA_Y_TRANSFORM, placementY ?: BrickValues.Y_POSITION)
+            intent.putExtra(EXTRA_ROTATION, 90f)
+            startActivityForResult(intent, REQUEST_PLACE_BEFORE_CREATE)
+        } catch (e: Exception) {
+            placing = false
+            Log.e(TAG, Log.getStackTraceString(e))
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_PLACE_BEFORE_CREATE) return
+        placing = false
+        ProjectManager.getInstance().currentSprite = previousSprite
+        previousSprite = null
+        if (resultCode == Activity.RESULT_OK && data?.extras != null) {
+            placementX = data.extras?.getInt(VisualPlacementActivity.X_COORDINATE_BUNDLE_ARGUMENT)
+            placementY = data.extras?.getInt(VisualPlacementActivity.Y_COORDINATE_BUNDLE_ARGUMENT)
+            nameDialog?.setVisualPlaceChecked(true)
+        }
+    }
+
+    private fun handleCreate(name: String, placeVisually: Boolean, currentScene: Scene) {
         if (isObject) {
             sprite = importProjectHelper?.addObjectDataToNewSprite(null)
-            sprite?.rename(textInput)
+            sprite?.rename(name)
             currentScene.addSprite(sprite)
         } else {
-            sprite = Sprite(textInput)
+            sprite = Sprite(name)
             currentScene.addSprite(sprite)
             if (!emptySprite) {
-                addLookDataToSprite(currentScene, textInput)
+                addLookDataToSprite(currentScene, name)
             }
         }
-
+        val created = sprite
+        if (created != null && placementX != null && placementY != null) {
+            val startScript = StartScript()
+            created.prependScript(startScript)
+            startScript.addBrick(PlaceAtBrick(placementX!!, placementY!!))
+        }
         if (currentFragment is SpriteListFragment) {
             currentFragment.notifyDataSetChanged()
+            currentFragment.animateSpriteAppearance(name)
         }
-
-        if (isPlaceVisually) {
+        if (placeVisually && placementX == null && isObject) {
             startVisualPlacementActivity()
         }
-
         if (showCastDialog()) {
             CastManager.getInstance().openDeviceSelectorOrDisconnectDialog(activity as? AppCompatActivity)
         }
@@ -151,9 +193,14 @@ class NewSpriteDialogFragment(
         org.catrobat.catroid.collab.PresenceReporter.reportList()
     }
 
-    private fun handleNegativeButton() {        try {
+    private fun handleCancel() {
+        try {
             if (Constants.MEDIA_LIBRARY_CACHE_DIRECTORY.exists()) {
                 StorageOperations.deleteDir(Constants.MEDIA_LIBRARY_CACHE_DIRECTORY)
+            }
+            val placeCache = File(requireContext().cacheDir, "neo_object_place")
+            if (placeCache.exists()) {
+                StorageOperations.deleteDir(placeCache)
             }
         } catch (exception: IOException) {
             Log.e(TAG, Log.getStackTraceString(exception))
@@ -164,7 +211,7 @@ class NewSpriteDialogFragment(
         ProjectManager.getInstance().currentProject.isCastProject &&
         !CastManager.getInstance().isConnected
 
-    private fun addLookDataToSprite(currentScene: Scene?, textInput: String?) {
+    private fun addLookDataToSprite(currentScene: Scene?, name: String?) {
         try {
             val imageDirectory = File(
                 currentScene?.directory,
@@ -176,7 +223,7 @@ class NewSpriteDialogFragment(
                 lookFileName
             )
             Utils.removeExifData(imageDirectory, lookFileName)
-            val lookData = LookData(textInput, file)
+            val lookData = LookData(name, file)
             if (lookData.imageMimeType == null) {
                 imgFormatNotSupportedDialog()
                 currentScene?.removeSprite(sprite)
@@ -189,34 +236,9 @@ class NewSpriteDialogFragment(
         }
     }
 
-    private fun setupToggleButtonListener() {
-        PreferenceManager.getDefaultSharedPreferences(context)
-            .getBoolean(NEW_SPRITE_VISUAL_PLACEMENT_KEY, true).apply {
-                visuallyPlaceSwitch?.isChecked = this
-                visualTextViewVisibility(this)
-            }
-
-        visuallyPlaceSwitch?.setOnCheckedChangeListener { _: CompoundButton?, isChecked: Boolean ->
-            visualTextViewVisibility(isChecked)
-            PreferenceManager.getDefaultSharedPreferences(activity)
-                .edit()
-                .putBoolean(NEW_SPRITE_VISUAL_PLACEMENT_KEY, isPlaceVisually)
-                .apply()
-        }
-    }
-
-    private fun visualTextViewVisibility(isVisible: Boolean) {
-        isPlaceVisually = isVisible
-        placeVisuallyTextView?.visibility = if (isVisible) {
-            View.VISIBLE
-        } else {
-            View.GONE
-        }
-    }
-
     private fun startVisualPlacementActivity() {
         ProjectManager.getInstance().currentSprite = sprite
-        val intent = Intent(requireContext(), VisualPlacementActivity()::class.java)
+        val intent = Intent(requireContext(), VisualPlacementActivity::class.java)
         intent.putExtra(EXTRA_X_TRANSFORM, BrickValues.X_POSITION)
         intent.putExtra(EXTRA_Y_TRANSFORM, BrickValues.Y_POSITION)
         val initialDir = sprite?.look?.motionDirectionInUserInterfaceDimensionUnit ?: 90f
@@ -225,14 +247,12 @@ class NewSpriteDialogFragment(
     }
 
     private fun imgFormatNotSupportedDialog() {
-        val alertDialogBuilder = context?.let {
-            AlertDialog.Builder(it)
-                .setMessage(getString(R.string.Image_format_not_supported))
-                .setPositiveButton(getString(R.string.ok)) { dialog: DialogInterface, which: Int ->
-                    dialog.cancel()
-                }
-        }
-        val alertDialog = alertDialogBuilder?.create()
-        alertDialog?.show()
+        val alertDialog = androidx.appcompat.app.AlertDialog.Builder(requireContext())
+            .setMessage(getString(R.string.Image_format_not_supported))
+            .setPositiveButton(getString(R.string.ok)) { dialog: DialogInterface, _ ->
+                dialog.cancel()
+            }
+            .create()
+        alertDialog.show()
     }
 }

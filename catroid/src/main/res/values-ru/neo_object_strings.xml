@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="create_object_draw">Нарисовать</string>
+    <string name="create_object_gallery">Загрузить из галереи</string>
+    <string name="create_object_backpack">Портфель</string>
+    <string name="creating_object">Создаем ваш объект...</string>
+</resources>

@@ -29,11 +29,17 @@ import android.content.Intent
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.preference.PreferenceManager
 import android.util.Log
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
+import android.view.ViewGroup
+import android.view.animation.AccelerateInterpolator
+import android.view.animation.DecelerateInterpolator
+import android.widget.FrameLayout
 import androidx.annotation.PluralsRes
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.ItemTouchHelper
@@ -56,6 +62,7 @@ import org.catrobat.catroid.ui.SpriteActivity
 import org.catrobat.catroid.ui.UiUtils
 import org.catrobat.catroid.ui.WebViewActivity
 import org.catrobat.catroid.ui.controller.BackpackListManager
+import org.catrobat.catroid.ui.dialogs.NeoShatter
 import org.catrobat.catroid.ui.recyclerview.adapter.MultiViewSpriteAdapter
 import org.catrobat.catroid.ui.recyclerview.adapter.draganddrop.TouchHelperAdapterInterface
 import org.catrobat.catroid.ui.recyclerview.adapter.draganddrop.TouchHelperCallback
@@ -79,6 +86,8 @@ class SpriteListFragment : RecyclerViewFragment<Sprite?>() {
 
     private var currentSprite: Sprite? = null
     private var enteringSprite = false
+    private var particleLayer: FrameLayout? = null
+    private var deletingSprites = false
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -101,6 +110,87 @@ class SpriteListFragment : RecyclerViewFragment<Sprite?>() {
                     outRect.bottom = gap
                 }
             })
+        }
+        val layer = FrameLayout(requireContext()).apply {
+            isClickable = false
+            isFocusable = false
+        }
+        (view as? ViewGroup)?.addView(
+            layer,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        particleLayer = layer
+    }
+
+    override fun onDestroyView() {
+        particleLayer?.removeAllViews()
+        particleLayer = null
+        super.onDestroyView()
+    }
+
+    fun animateSpriteAppearance(spriteName: String) {
+        val list = recyclerView ?: return
+        list.post {
+            val position = adapter.items.indexOfFirst { it?.name == spriteName }
+            if (position < 0) return@post
+            list.scrollToPosition(position)
+            list.post {
+                val itemView = list.findViewHolderForAdapterPosition(position)?.itemView
+                    ?: return@post
+                itemView.alpha = 0f
+                itemView.scaleX = 0.94f
+                itemView.scaleY = 0.94f
+                itemView.animate()
+                    .alpha(1f)
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(240L)
+                    .setInterpolator(DecelerateInterpolator())
+                    .start()
+            }
+        }
+    }
+
+    private fun shatterSprites(selectedItems: List<Sprite?>, then: () -> Unit) {
+        val layer = particleLayer
+        val list = recyclerView
+        var animated = false
+        if (list != null) {
+            for (item in selectedItems) {
+                val position = adapter.items.indexOf(item)
+                val itemView = if (position >= 0) {
+                    list.findViewHolderForAdapterPosition(position)?.itemView
+                } else {
+                    null
+                }
+                if (itemView != null && layer != null) {
+                    animated = true
+                    itemView.animate()
+                        .scaleX(1.02f)
+                        .scaleY(1.02f)
+                        .setDuration(60L)
+                        .setInterpolator(DecelerateInterpolator())
+                        .withEndAction {
+                            NeoShatter.spawn(layer, itemView, 24)
+                            itemView.animate()
+                                .alpha(0f)
+                                .scaleX(0.92f)
+                                .scaleY(0.92f)
+                                .setDuration(140L)
+                                .setInterpolator(AccelerateInterpolator())
+                                .start()
+                        }
+                        .start()
+                }
+            }
+        }
+        if (animated) {
+            Handler(Looper.getMainLooper()).postDelayed(then, 260L)
+        } else {
+            then()
         }
     }
 
@@ -317,7 +407,24 @@ class SpriteListFragment : RecyclerViewFragment<Sprite?>() {
     }
 
     private fun performDelete(selectedItems: List<Sprite?>) {
-        setShowProgressBar(true)
+        if (deletingSprites) return
+        deletingSprites = true
+        finishActionMode()
+        val list = recyclerView
+        if (list != null) {
+            list.post {
+                shatterSprites(selectedItems) {
+                    performDeleteNow(selectedItems)
+                    deletingSprites = false
+                }
+            }
+        } else {
+            performDeleteNow(selectedItems)
+            deletingSprites = false
+        }
+    }
+
+    private fun performDeleteNow(selectedItems: List<Sprite?>) {
         var deletedItemsCount = 0
         for (item in selectedItems) {
             if (item is GroupSprite) {
