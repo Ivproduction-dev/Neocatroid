@@ -72,11 +72,9 @@ class ActionPhysicsFactory : ActionFactory() {
     }
 
     override fun createGlideToAction(sprite: Sprite, sequence: SequenceAction, x: Formula?, y: Formula?, duration: Formula?, easingType: Int): Action {
-        return if (easingType <= 0) {
-            createGlideToAction(sprite, sequence, x, y, duration)
-        } else {
-            super.createGlideToAction(sprite, sequence, x, y, duration, easingType)
-        }
+        val action = createGlideToAction(sprite, sequence, x, y, duration) as GlideToPhysicsAction
+        action.setEasingType(easingType)
+        return action
     }
 
     override fun createSetBounceFactorAction(sprite: Sprite, sequence: SequenceAction, bounceFactor: Formula?): Action {

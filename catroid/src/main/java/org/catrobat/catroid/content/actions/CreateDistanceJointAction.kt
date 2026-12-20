@@ -32,6 +32,9 @@ class CreateDistanceJointAction : TemporalAction() {
         val spriteB: Sprite = scene.getSprite(otherSpriteName)
             ?: return
 
+        if (scene.physicsWorld.getPhysicsObject(spriteA) == null
+            || scene.physicsWorld.getPhysicsObject(spriteB) == null) return
+
         scene.physicsWorld.createDistanceJoint(
             id,
             spriteA,

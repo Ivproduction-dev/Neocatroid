@@ -503,7 +503,7 @@ public class V2PhysicsWorld implements IPhysicsWorld {
             return;
         }
         Vector2 forceB2d = PhysicsWorldConverter.convertCatroidToBox2dVector(force);
-        Vector2 pointB2d = PhysicsWorldConverter.convertCatroidToBox2dVector(point);
+        Vector2 pointB2d = PhysicsWorldConverter.convertCatroidToBox2dVector(worldPoint(object, point));
         Box2D31Bridge.nApplyForce(object.getBodyHandle(), forceB2d.x, forceB2d.y,
                 pointB2d.x, pointB2d.y);
     }
@@ -515,9 +515,20 @@ public class V2PhysicsWorld implements IPhysicsWorld {
             return;
         }
         Vector2 impulseB2d = PhysicsWorldConverter.convertCatroidToBox2dVector(impulse);
-        Vector2 pointB2d = PhysicsWorldConverter.convertCatroidToBox2dVector(point);
+        Vector2 pointB2d = PhysicsWorldConverter.convertCatroidToBox2dVector(worldPoint(object, point));
         Box2D31Bridge.nApplyImpulse(object.getBodyHandle(), impulseB2d.x, impulseB2d.y,
                 pointB2d.x, pointB2d.y);
+    }
+
+
+    private Vector2 worldPoint(V2PhysicsObject object, Vector2 localPoint) {
+        Vector2 position = object.getPosition();
+        double angle = Math.toRadians(90f - object.getDirection());
+        float cos = (float) Math.cos(angle);
+        float sin = (float) Math.sin(angle);
+        return new Vector2(
+                position.x + localPoint.x * cos - localPoint.y * sin,
+                position.y + localPoint.x * sin + localPoint.y * cos);
     }
 
     @Override
@@ -641,9 +652,7 @@ public class V2PhysicsWorld implements IPhysicsWorld {
     public void setGravity(float x, float y) {
         gravity.set(x, y);
         if (alive()) {
-            Vector2 gravityB2d = PhysicsWorldConverter.convertCatroidToBox2dVector(
-                    new Vector2(x, y));
-            Box2D31Bridge.nSetGravity(worldHandle, gravityB2d.x, gravityB2d.y);
+            Box2D31Bridge.nSetGravity(worldHandle, x, y);
         }
     }
 

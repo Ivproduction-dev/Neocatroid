@@ -2177,7 +2177,7 @@ public class Look extends Image {
 			if (getLookData() != null && getLookData().getTextureRegion() != null) {
 				getLookData().getTextureRegion().flip(true, false);
 			}
-			if (lookData2 != null && lookData2.getTextureRegion() != null) {
+			if (lookData2 != null && lookData2 != getLookData() && lookData2.getTextureRegion() != null) {
 				lookData2.getTextureRegion().flip(true, false);
 			}
 		}
@@ -2372,7 +2372,7 @@ public class Look extends Image {
 				if (needsFlipping && lookData != null) {
 					markCollisionDirty();
 					lookData.getTextureRegion().flip(true, false);
-					if(lookData2 != null) {
+					if (lookData2 != null && lookData2 != lookData) {
 						lookData2.getTextureRegion().flip(true, false);
 					}
 				}

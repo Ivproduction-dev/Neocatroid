@@ -37,6 +37,9 @@ class CreatePrismaticJointAction : TemporalAction() {
         val spriteB: Sprite = scene.getSpriteAll(otherSpriteName)
             ?: return
 
+        if (scene.physicsWorld.getPhysicsObject(spriteA) == null
+            || scene.physicsWorld.getPhysicsObject(spriteB) == null) return
+
         scene.physicsWorld.createPrismaticJoint(
             id,
             spriteA,
