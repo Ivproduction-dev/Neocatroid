@@ -129,7 +129,7 @@ jobs:
           set -euo pipefail
           bash ./gradlew :catroid:assembleDebugChatStoreRelease --no-daemon --console=plain --stacktrace -x lint -x test
 
-          mapfile -t apks < <(find . -path './.git' -prune -o -type f -name '*.apk' -print)
+          mapfile -t apks < <(find catroid/build/outputs/apk/debugChat/storeRelease -type f -name '*.apk' 2>/dev/null)
           printf 'APK files found after Gradle completed:\n%s\n' "${apks[@]:-<none>}"
           mkdir -p artifacts
           selected_apk="${apks[0]:-}"
