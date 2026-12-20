@@ -72,7 +72,6 @@ class ReadVariableFromFileAction : Action(), IntentListener {
             activity?.runOnUiThread {
                 request(activity)
             }
-            return true
         }
 
         if (userVariable == null || formula == null) {
