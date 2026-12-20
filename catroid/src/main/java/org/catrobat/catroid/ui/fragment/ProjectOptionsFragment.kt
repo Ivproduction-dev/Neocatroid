@@ -193,7 +193,6 @@ class ProjectOptionsFragment : Fragment() {
         addTags()
         setupProjectAspectRatio()
         setupCustomResolution()
-        setupPreloader()
         setupProjectUpload()
         setupExportMenu()
         setupClearVars()
@@ -798,14 +797,6 @@ class ProjectOptionsFragment : Fragment() {
         ) { checked -> handleCustomResolutionChecked(checked) }
     }
 
-    private fun setupPreloader() {
-        setupYesNo(
-            binding.projectOptionsPreloaderNo,
-            binding.projectOptionsPreloaderYes,
-            project?.xmlHeader?.isPreloaderEnabled == true
-        ) { checked -> project?.xmlHeader?.setPreloaderEnabled(checked) }
-    }
-
     private fun setupYesNo(noView: TextView, yesView: TextView, initial: Boolean, onChange: (Boolean) -> Unit) {
         var selected = initial
         fun render(animate: Boolean) {
@@ -1059,7 +1050,6 @@ class ProjectOptionsFragment : Fragment() {
         setupDescriptionInputLayout()
         setupNotesAndCreditsInputLayout()
 
-        setupPreloader()
 
         addTags()
         hideBottomBar(requireActivity())
