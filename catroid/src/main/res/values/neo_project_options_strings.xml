@@ -7,4 +7,9 @@
     <string name="neo_connect_github">Connect GitHub</string>
     <string name="neo_publish_github">Publish to GitHub</string>
     <string name="neo_change_project_icon">Change project icon</string>
+    <string name="neo_changing_icon">Changing your icon...</string>
+    <string name="neo_done">Done</string>
+    <string name="neo_orientation_title">Orientation</string>
+    <string name="neo_orientation_portrait">Portrait</string>
+    <string name="neo_orientation_landscape">Landscape</string>
 </resources>

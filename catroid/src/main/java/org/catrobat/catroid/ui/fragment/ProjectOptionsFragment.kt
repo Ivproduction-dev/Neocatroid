@@ -1,4 +1,4 @@
-﻿/*
+/*
  * Catroid: An on-device visual programming system for Android devices
  * Copyright (C) 2010-2022 The Catrobat Team
  * (<http://developer.catrobat.org/credits>)
@@ -26,7 +26,6 @@ package org.catrobat.catroid.ui.fragment
 
 import android.Manifest.permission
 import android.app.Activity
-import android.app.ProgressDialog
 import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
@@ -51,7 +50,6 @@ import android.widget.FrameLayout
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.Fragment
 import com.google.android.material.switchmaterial.SwitchMaterial
@@ -104,6 +102,12 @@ import org.catrobat.catroid.apkbuild.BakedApkBuilder
 import org.catrobat.catroid.apkbuild.AlignedApkBuilder
 import org.catrobat.catroid.ui.fragment.ApkBuilderV3ExportDialog
 import org.catrobat.catroid.ui.dialogs.ProjectExportDialog
+import org.catrobat.catroid.ui.dialogs.NeoLaunchOverlay
+import org.catrobat.catroid.ui.dialogs.NeoOptionsDialog
+import org.catrobat.catroid.ui.dialogs.NeoOrientationDialog
+import org.catrobat.catroid.ui.animation.DeckShuffleAnimator
+import android.graphics.PointF
+import androidx.activity.OnBackPressedCallback
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import org.catrobat.catroid.utils.Utils
@@ -142,7 +146,9 @@ class ProjectOptionsFragment : Fragment() {
     private var zipTempDir: File? = null
     private var encFileToSave: File? = null
     private lateinit var gitController: GitController
-    private var progressDialog: AlertDialog? = null
+    private var progressDialog: NeoOptionsDialog? = null
+    private var deckShuffle: DeckShuffleAnimator? = null
+    private var leavingOptions = false
 
     private lateinit var firebaseLauncher: ActivityResultLauncher<Array<String>>
 
@@ -202,7 +208,8 @@ class ProjectOptionsFragment : Fragment() {
         setupGitButtons()
 
 
-        animateCardsIn()
+        animateOptionsIn()
+        setupOptionsExit()
         hideBottomBar(requireActivity())
     }
 
@@ -342,13 +349,11 @@ class ProjectOptionsFragment : Fragment() {
     }
 
     private fun showRebuildConfirmationDialog() {
-        AlertDialog.Builder(requireContext())
-            .setTitle("Обновить кэш физики?")
-            .setMessage("Это может занять некоторое время, но исправит проблемы с хитбоксами в старых проектах. Продолжить?")
-            .setPositiveButton("Да") { _, _ ->
-                startCacheRebuilding()
-            }
-            .setNegativeButton("Отмена", null)
+        NeoOptionsDialog(requireContext())
+            .setTitleText("Обновить кэш физики?")
+            .setMessageText("Это может занять некоторое время, но исправит проблемы с хитбоксами в старых проектах. Продолжить?")
+            .setPositive("Да") { startCacheRebuilding() }
+            .setNegative("Отмена")
             .show()
     }
 
@@ -367,21 +372,18 @@ class ProjectOptionsFragment : Fragment() {
             return
         }
 
-        val progressDialog = ProgressDialog(requireContext()).apply {
-            setTitle("Обновление кэша")
-            setMessage("Обработка образов...")
-            setProgressStyle(ProgressDialog.STYLE_HORIZONTAL)
-            max = allLooks.size
-            progress = 0
-            setCancelable(false)
-            show()
-        }
+        val progressDialog = NeoOptionsDialog(requireContext())
+            .setTitleText("Обновление кэша")
+            .setMessageText("Обработка образов...")
+            .setProgress(allLooks.size, 0)
+            .setOutsideTapCloses(false)
+        progressDialog.show()
 
         lifecycleScope.launch(Dispatchers.IO) {
             var successCount = 0
             allLooks.forEachIndexed { index, lookData ->
                 withContext(Dispatchers.Main) {
-                    progressDialog.setMessage("Обработка: ${lookData.name}")
+                    progressDialog.setMessageText("Обработка: ${lookData.name}")
                 }
 
                 val success = lookData.collisionInformation.forceRecalculateAndSave()
@@ -390,7 +392,7 @@ class ProjectOptionsFragment : Fragment() {
                 }
 
                 withContext(Dispatchers.Main) {
-                    progressDialog.progress = index + 1
+                    progressDialog.setProgress(allLooks.size, index + 1)
                 }
             }
 
@@ -425,27 +427,20 @@ class ProjectOptionsFragment : Fragment() {
     }
 
     private fun showLoginRequiredDialog() {
-        AlertDialog.Builder(requireContext())
-            .setTitle("Требуется вход")
-            .setMessage("Для подключения проекта к Git необходимо войти в свой аккаунт GitHub в настройках приложения.")
-            .setPositiveButton("В настройки") { _, _ ->
+        NeoOptionsDialog(requireContext())
+            .setTitleText("Требуется вход")
+            .setMessageText("Для подключения проекта к Git необходимо войти в свой аккаунт GitHub в настройках приложения.")
+            .setPositive("В настройки") {
                 startActivity(Intent(requireContext(), SettingsActivity::class.java))
             }
-            .setNegativeButton("Отмена", null)
             .show()
     }
 
     private fun showGitConnectDialog() {
-        val options = arrayOf("Создать новый репозиторий", "Подключиться к существующему")
-        AlertDialog.Builder(requireContext())
-            .setTitle("Подключение к Git")
-            .setItems(options) { _, which ->
-                if (which == 0) {
-                    showCreateRepoDialog()
-                } else {
-                    showCloneRepoDialog()
-                }
-            }
+        NeoOptionsDialog(requireContext())
+            .setTitleText("Подключение к Git")
+            .addItem("Создать новый репозиторий") { showCreateRepoDialog() }
+            .addItem("Подключиться к существующему") { showCloneRepoDialog() }
             .show()
     }
 
@@ -454,17 +449,17 @@ class ProjectOptionsFragment : Fragment() {
         val repoNameEditText = dialogView.findViewById<TextInputEditText>(R.id.repo_name_edit_text)
         val privateSwitch = dialogView.findViewById<com.google.android.material.switchmaterial.SwitchMaterial>(R.id.repo_private_switch)
 
-        AlertDialog.Builder(requireContext())
-            .setTitle("Создание нового репозитория")
-            .setView(dialogView)
-            .setPositiveButton("Создать") { _, _ ->
+        NeoOptionsDialog(requireContext())
+            .setTitleText("Создание нового репозитория")
+            .addCustomView(dialogView)
+            .setPositive("Создать") {
                 val repoName = repoNameEditText.text.toString().trim()
                 if (repoName.isEmpty()) {
                     ToastUtil.showError(requireContext(), "Имя репозитория не может быть пустым")
-                    return@setPositiveButton
+                    return@setPositive
                 }
                 val isPrivate = privateSwitch.isChecked
-                val token = TokenManager.getToken(requireContext()) ?: return@setPositiveButton
+                val token = TokenManager.getToken(requireContext()) ?: return@setPositive
 
                 showProgressDialog("Создание репозитория...")
                 lifecycleScope.launch(Dispatchers.IO) {
@@ -484,7 +479,6 @@ class ProjectOptionsFragment : Fragment() {
                     }
                 }
             }
-            .setNegativeButton("Отмена", null)
             .show()
     }
 
@@ -492,18 +486,18 @@ class ProjectOptionsFragment : Fragment() {
         val dialogView = LayoutInflater.from(requireContext()).inflate(R.layout.dialog_clone_repo, null)
         val repoUrlEditText = dialogView.findViewById<TextInputEditText>(R.id.repo_url_edit_text)
 
-        AlertDialog.Builder(requireContext())
-            .setTitle("Подключение к репозиторию")
-            .setView(dialogView)
-            .setMessage("Внимание! Текущие файлы проекта будут ЗАМЕНЕНЫ файлами из удаленного репозитория. Это действие необратимо.")
-            .setPositiveButton("Подключить") { _, _ ->
+        NeoOptionsDialog(requireContext())
+            .setTitleText("Подключение к репозиторию")
+            .setMessageText("Внимание! Текущие файлы проекта будут ЗАМЕНЕНЫ файлами из удаленного репозитория. Это действие необратимо.")
+            .addCustomView(dialogView)
+            .setPositive("Подключить") {
                 val repoUrl = repoUrlEditText.text.toString().trim()
                 if (!repoUrl.startsWith("https://") || !repoUrl.endsWith(".git")) {
                     ToastUtil.showError(requireContext(), "Введите корректный HTTPS URL репозитория")
-                    return@setPositiveButton
+                    return@setPositive
                 }
-                val token = TokenManager.getToken(requireContext()) ?: return@setPositiveButton
-                val originalProjectDir = project?.directory ?: return@setPositiveButton
+                val token = TokenManager.getToken(requireContext()) ?: return@setPositive
+                val originalProjectDir = project?.directory ?: return@setPositive
                 val appContext = requireContext().applicationContext
 
                 val tempDir = File(requireContext().cacheDir, "git_clone_temp_${System.currentTimeMillis()}")
@@ -582,21 +576,19 @@ class ProjectOptionsFragment : Fragment() {
                     }
                 }
             }
-            .setNegativeButton("Отмена", null)
             .show()
     }
 
     private fun showCommitMessageDialog() {
         val editText = TextInputEditText(requireContext())
-        AlertDialog.Builder(requireContext())
-            .setTitle("Синхронизировать")
-            .setMessage("Введите краткое описание сделанных изменений (коммит):")
-            .setView(editText)
-            .setPositiveButton("Начать") { _, _ ->
+        NeoOptionsDialog(requireContext())
+            .setTitleText("Синхронизировать")
+            .setMessageText("Введите краткое описание сделанных изменений (коммит):")
+            .addCustomView(editText)
+            .setPositive("Начать") {
                 val commitMessage = editText.text.toString().ifEmpty { "Update project" }
                 handleGitPublish(commitMessage)
             }
-            .setNegativeButton("Отмена", null)
             .show()
     }
 
@@ -641,12 +633,10 @@ class ProjectOptionsFragment : Fragment() {
 
                         if (result.data.conflicts.isNotEmpty()) {
                             val conflictsString = result.data.conflicts.joinToString("\n") { "- ${it.path}" }
-                            AlertDialog.Builder(requireContext())
-                                .setTitle("Обнаружены конфликты")
-                                .setMessage("Система обнаружила конфликты, думайте сами какой вариант оставить. Конфликты:\n$conflictsString")
-                                .setPositiveButton("OK") { _, _ ->
-                                    showProjectReloadDialog()
-                                }
+                            NeoOptionsDialog(requireContext())
+                                .setTitleText("Обнаружены конфликты")
+                                .setMessageText("Система обнаружила конфликты, думайте сами какой вариант оставить. Конфликты:\n$conflictsString")
+                                .setPositive("OK") { showProjectReloadDialog() }
                                 .show()
                         } else {
                             showProjectReloadDialog()
@@ -655,10 +645,10 @@ class ProjectOptionsFragment : Fragment() {
                     is GitResult.Error -> ToastUtil.showError(requireContext(), "Ошибка: ${result.message}")
                     is GitResult.MergeConflict -> {
                         val conflictsString = result.conflicts.joinToString("\n") { "- ${it.fieldName}" }
-                        AlertDialog.Builder(requireContext())
-                            .setTitle("Конфликты слияния!")
-                            .setMessage("Не удалось автоматически обновить проект. Конфликты:\n$conflictsString")
-                            .setPositiveButton("OK", null)
+                        NeoOptionsDialog(requireContext())
+                            .setTitleText("Конфликты слияния!")
+                            .setMessageText("Не удалось автоматически обновить проект. Конфликты:\n$conflictsString")
+                            .setPositive("OK")
                             .show()
                     }
                 }
@@ -667,11 +657,10 @@ class ProjectOptionsFragment : Fragment() {
     }
 
     private fun showProgressDialog(message: String) {
-        progressDialog = AlertDialog.Builder(requireContext())
-            .setCancelable(false)
-            .setView(R.layout.dialog_progress)
-            .setMessage(message)
-            .show()
+        progressDialog = NeoOptionsDialog(requireContext())
+            .setMessageText(message)
+            .setOutsideTapCloses(false)
+        progressDialog?.show()
     }
 
     private fun hideProgressDialog() {
@@ -679,14 +668,11 @@ class ProjectOptionsFragment : Fragment() {
     }
 
     private fun showProjectReloadDialog() {
-        AlertDialog.Builder(requireContext())
-            .setTitle("Требуется перезагрузка")
-            .setMessage("Проект был изменен. Чтобы увидеть изменения, необходимо его перезапустить.")
-            .setPositiveButton("Перезапустить") { _, _ ->
-
-                requireActivity().finish()
-            }
-            .setCancelable(false)
+        NeoOptionsDialog(requireContext())
+            .setTitleText("Требуется перезагрузка")
+            .setMessageText("Проект был изменен. Чтобы увидеть изменения, необходимо его перезапустить.")
+            .setPositive("Перезапустить") { requireActivity().finish() }
+            .setOutsideTapCloses(false)
             .show()
     }
 
@@ -760,14 +746,11 @@ class ProjectOptionsFragment : Fragment() {
 
         val imageFileNames = imageFiles.map { it.name }.toTypedArray()
 
-        AlertDialog.Builder(requireContext())
-            .setTitle("Вставить изображение")
-            .setItems(imageFileNames) { _, which ->
-                val selectedFileName = imageFileNames[which]
-                insertImageMarkdown(selectedFileName)
-            }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
+        val dialog = NeoOptionsDialog(requireContext()).setTitleText("Вставить изображение")
+        imageFileNames.forEach { name ->
+            dialog.addItem(name) { insertImageMarkdown(name) }
+        }
+        dialog.show()
     }
 
     private fun insertImageMarkdown(fileName: String) {
@@ -857,20 +840,41 @@ class ProjectOptionsFragment : Fragment() {
         }
     }
 
-    private fun animateCardsIn() {
+    private fun animateOptionsIn() {
         val layout = binding.projectOptionsLayout
-        for (index in 0 until layout.childCount) {
-            val child = layout.getChildAt(index)
-            if (child.visibility != View.VISIBLE) continue
-            child.alpha = 0f
-            child.translationY = 24f
-            child.animate()
-                .alpha(1f)
-                .translationY(0f)
-                .setStartDelay(index * 35L)
-                .setDuration(220L)
-                .start()
+        deckShuffle = DeckShuffleAnimator(layout)
+        layout.post {
+            val anchor = PointF(layout.width / 2f, layout.height * 0.42f)
+            deckShuffle?.animateIn(anchor) { }
         }
+    }
+
+    private fun setupOptionsExit() {
+        requireActivity().onBackPressedDispatcher.addCallback(
+            viewLifecycleOwner,
+            object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    if (leavingOptions) return
+                    val layout = _binding?.projectOptionsLayout
+                    if (layout == null || layout.width == 0) {
+                        isEnabled = false
+                        requireActivity().onBackPressedDispatcher.onBackPressed()
+                        return
+                    }
+                    leavingOptions = true
+                    val anchor = PointF(layout.width / 2f, layout.height * 0.42f)
+                    val animator = deckShuffle ?: DeckShuffleAnimator(layout).also {
+                        deckShuffle = it
+                    }
+                    animator.animateOut(anchor) {
+                        isEnabled = false
+                        if (isAdded) {
+                            requireActivity().onBackPressedDispatcher.onBackPressed()
+                        }
+                    }
+                }
+            }
+        )
     }
 
     private fun setupProjectUpload() {
@@ -919,11 +923,10 @@ class ProjectOptionsFragment : Fragment() {
             setPadding(pad, pad, pad, pad)
             setText(R.string.export_exporting)
         }
-        val dialog = androidx.appcompat.app.AlertDialog.Builder(context)
-            .setTitle(R.string.export_project)
-            .setView(status)
-            .setCancelable(false)
-            .create()
+        val dialog = NeoOptionsDialog(context)
+            .setTitleText(R.string.export_project)
+            .addCustomView(status)
+            .setOutsideTapCloses(false)
         dialog.show()
 
         lifecycleScope.launch(Dispatchers.IO) {
@@ -1029,6 +1032,8 @@ class ProjectOptionsFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        deckShuffle?.cancel()
+        deckShuffle = null
         progressDialog?.dismiss()
         progressDialog = null
         _binding = null
@@ -1299,22 +1304,21 @@ class ProjectOptionsFragment : Fragment() {
     }
 
     private fun exportProtectedProject() {
-        AlertDialog.Builder(requireContext())
-            .setTitle(R.string.export_protected_project)
-            .setMessage(R.string.export_protected_warning)
-            .setPositiveButton(android.R.string.ok) { _, _ -> startProtectedExport() }
-            .setNegativeButton(android.R.string.cancel, null)
+        NeoOptionsDialog(requireContext())
+            .setTitleText(R.string.export_protected_project)
+            .setMessageText(R.string.export_protected_warning)
+            .setPositive(android.R.string.ok) { startProtectedExport() }
+            .setNegative(android.R.string.cancel)
             .show()
     }
 
     private fun startProtectedExport() {
         saveProject()
         val proj = project ?: return
-        val progressDialog = androidx.appcompat.app.AlertDialog.Builder(requireContext())
-            .setTitle(R.string.exporting_project)
-            .setMessage(R.string.export_exporting)
-            .setCancelable(false)
-            .create()
+        val progressDialog = NeoOptionsDialog(requireContext())
+            .setTitleText(R.string.exporting_project)
+            .setMessageText(R.string.export_exporting)
+            .setOutsideTapCloses(false)
         progressDialog.show()
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
             val safeFile = java.io.File(requireContext().cacheDir, "${proj.name}_safe${Constants.CATROBAT_EXTENSION}")
@@ -1433,10 +1437,10 @@ class ProjectOptionsFragment : Fragment() {
         layout.addView(audioLabel)
         layout.addView(audioGroup)
 
-        androidx.appcompat.app.AlertDialog.Builder(requireContext())
-            .setTitle(R.string.export_compressed_hard)
-            .setView(layout)
-            .setPositiveButton(R.string.ok) { _, _ ->
+        NeoOptionsDialog(requireContext())
+            .setTitleText(R.string.export_compressed_hard)
+            .addCustomView(layout)
+            .setPositive(R.string.ok) {
                 val imageFormat = when (imageGroup.checkedRadioButtonId) {
                     1 -> org.catrobat.catroid.io.AssetConverter.ImageFormat.WEBP_LOSSY
                     2 -> org.catrobat.catroid.io.AssetConverter.ImageFormat.WEBP_LOSSLESS
@@ -1451,7 +1455,7 @@ class ProjectOptionsFragment : Fragment() {
                 }
                 exportCompressedHard(imageFormat, audioFormat)
             }
-            .setNegativeButton(R.string.cancel, null)
+            .setNegative(R.string.cancel)
             .show()
     }
 
@@ -1595,9 +1599,16 @@ class ProjectOptionsFragment : Fragment() {
         saveProject()
         val width = project?.xmlHeader?.getVirtualScreenWidth() ?: 800
         val height = project?.xmlHeader?.getVirtualScreenHeight() ?: 1080
-        project?.xmlHeader?.setVirtualScreenWidth(height)
-        project?.xmlHeader?.setVirtualScreenHeight(width)
-        showToast(getRandomMessage())
+        NeoOrientationDialog(requireContext(), width < height) { portrait ->
+            val w = project?.xmlHeader?.getVirtualScreenWidth() ?: 800
+            val h = project?.xmlHeader?.getVirtualScreenHeight() ?: 1080
+            if (portrait && w > h || !portrait && w < h) {
+                project?.xmlHeader?.setVirtualScreenWidth(h)
+                project?.xmlHeader?.setVirtualScreenHeight(w)
+            }
+            saveProject()
+            showToast(getString(R.string.neo_done))
+        }.show()
     }
 
     private fun changeIcon() {
@@ -1674,15 +1685,14 @@ class ProjectOptionsFragment : Fragment() {
             text = getString(R.string.build_apk_progress)
             setPadding(60, 30, 60, 10)
         }
-        val buildDialog = AlertDialog.Builder(ctx)
-            .setTitle("APK v2")
-            .setView(android.widget.LinearLayout(ctx).apply {
+        val buildDialog = NeoOptionsDialog(ctx)
+            .setTitleText("APK v2")
+            .addCustomView(android.widget.LinearLayout(ctx).apply {
                 orientation = android.widget.LinearLayout.VERTICAL
                 addView(progressText)
                 addView(android.widget.ProgressBar(ctx).apply { isIndeterminate = true; setPadding(60, 0, 60, 20) })
             })
-            .setCancelable(false)
-            .create()
+            .setOutsideTapCloses(false)
         buildDialog.show()
 
         lifecycleScope.launch(Dispatchers.IO) {
@@ -1740,8 +1750,8 @@ class ProjectOptionsFragment : Fragment() {
     private fun showApkBuildDialog() {
         val project = project ?: return
         val ctx = requireContext()
-        val builder = AlertDialog.Builder(ctx)
-        builder.setTitle(R.string.build_apk_title)
+        val builder = NeoOptionsDialog(ctx)
+        builder.setTitleText(R.string.build_apk_title)
 
         val root = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 16, 24, 16) }
 
@@ -1834,19 +1844,19 @@ class ProjectOptionsFragment : Fragment() {
             override fun onTabReselected(tab: TabLayout.Tab?) {}
         })
 
-        builder.setView(root)
-        builder.setPositiveButton(R.string.build_apk_start) { _, _ ->
+        builder.addCustomView(root)
+        builder.setPositive(R.string.build_apk_start) {
             val rawPkg = pkgInput.text.toString().ifEmpty { "org.danvexteam.newcatroidruntime" }
             val pkg = rawPkg.lowercase()
             if (!pkg.matches(Regex("^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+\$"))) {
                 ToastUtil.showError(ctx, getString(R.string.build_apk_invalid_package))
-                return@setPositiveButton
+                return@setPositive
             }
             val minSdk = minSdkInput.text.toString().toIntOrNull() ?: 21
             val targetSdk = targetSdkInput.text.toString().toIntOrNull() ?: 35
             if (minSdk > targetSdk) {
                 ToastUtil.showError(ctx, getString(R.string.build_apk_invalid_sdk))
-                return@setPositiveButton
+                return@setPositive
             }
             val code = codeInput.text.toString().toIntOrNull() ?: 1
             if (code <= 1) {
@@ -1877,7 +1887,7 @@ class ProjectOptionsFragment : Fragment() {
             )
             startApkBuild(config)
         }
-        builder.setNegativeButton(R.string.cancel, null)
+        builder.setNegative(R.string.cancel)
         builder.show()
     }
 
@@ -1888,15 +1898,14 @@ class ProjectOptionsFragment : Fragment() {
             text = getString(R.string.build_apk_progress)
             setPadding(60, 30, 60, 10)
         }
-        val buildDialog = AlertDialog.Builder(ctx)
-            .setTitle(R.string.build_apk_title)
-            .setView(android.widget.LinearLayout(ctx).apply {
+        val buildDialog = NeoOptionsDialog(ctx)
+            .setTitleText(R.string.build_apk_title)
+            .addCustomView(android.widget.LinearLayout(ctx).apply {
                 orientation = android.widget.LinearLayout.VERTICAL
                 addView(progressText)
                 addView(android.widget.ProgressBar(ctx).apply { isIndeterminate = true; setPadding(60, 0, 60, 20) })
             })
-            .setCancelable(false)
-            .create()
+            .setOutsideTapCloses(false)
         buildDialog.show()
 
         val receiver = object : ResultReceiver(Handler(Looper.getMainLooper())) {
@@ -1996,19 +2005,19 @@ class ProjectOptionsFragment : Fragment() {
         layout.addView(pwdEdit)
         layout.addView(confirmEdit)
 
-        androidx.appcompat.app.AlertDialog.Builder(requireContext())
-            .setTitle(R.string.enter_export_password)
-            .setView(layout)
-            .setPositiveButton(R.string.ok) { _, _ ->
+        NeoOptionsDialog(requireContext())
+            .setTitleText(R.string.enter_export_password)
+            .addCustomView(layout)
+            .setPositive(R.string.ok) {
                 val pwd = pwdEdit.text.toString()
                 val confirm = confirmEdit.text.toString()
                 if (pwd.isEmpty() || pwd != confirm) {
                     ToastUtil.showError(activity, R.string.passwords_dont_match)
-                    return@setPositiveButton
+                    return@setPositive
                 }
                 startEncryptedExport(pwd)
             }
-            .setNegativeButton(R.string.cancel, null)
+            .setNegative(R.string.cancel)
             .show()
     }
 
@@ -2023,11 +2032,10 @@ class ProjectOptionsFragment : Fragment() {
             addView(android.widget.TextView(requireContext()).apply { text = getString(R.string.encrypting_project) })
             addView(progressView)
         }
-        val progressDialog = androidx.appcompat.app.AlertDialog.Builder(requireContext())
-            .setTitle(R.string.exporting_project)
-            .setView(progressLayout)
-            .setCancelable(false)
-            .create()
+        val progressDialog = NeoOptionsDialog(requireContext())
+            .setTitleText(R.string.exporting_project)
+            .addCustomView(progressLayout)
+            .setOutsideTapCloses(false)
         progressDialog.show()
 
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
@@ -2141,7 +2149,16 @@ class ProjectOptionsFragment : Fragment() {
                     inputStream?.close()
                     outputStream.close()
 
-                    showToast(getRandomMessage())
+                    val overlay = NeoLaunchOverlay(
+                        requireContext(),
+                        R.string.neo_changing_icon
+                    )
+                    overlay.show()
+                    view?.postDelayed({
+                        overlay.dismissSequentially {
+                            showToast(getString(R.string.neo_done))
+                        }
+                    }, Random.nextLong(500L, 1001L))
                 } catch (e: Exception) {
                     showToast("Ошибка при сохранении изображения: ${e.message}")
                 }
@@ -2216,11 +2233,10 @@ class ProjectOptionsFragment : Fragment() {
                 addView(statusView)
                 addView(progressBar)
             }
-            val progressDialog = androidx.appcompat.app.AlertDialog.Builder(context)
-                .setTitle(R.string.exporting_project)
-                .setView(layout)
-                .setCancelable(false)
-                .create()
+            val progressDialog = NeoOptionsDialog(context)
+                .setTitleText(R.string.exporting_project)
+                .addCustomView(layout)
+                .setOutsideTapCloses(false)
             progressDialog.show()
             val task = ProjectExportTask(proj.directory, projectDestination, notificationData, context)
             task.setProgressListener(object : ProjectExportTask.ProjectExportProgressListener {

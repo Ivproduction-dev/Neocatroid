@@ -7,4 +7,9 @@
     <string name="neo_connect_github">Подключить Github</string>
     <string name="neo_publish_github">Опубликовать в GitHub</string>
     <string name="neo_change_project_icon">Изменить иконку проекта</string>
+    <string name="neo_changing_icon">Меняем вашу иконку...</string>
+    <string name="neo_done">Готово</string>
+    <string name="neo_orientation_title">Ориентация</string>
+    <string name="neo_orientation_portrait">Вертикальная</string>
+    <string name="neo_orientation_landscape">Горизонтальная</string>
 </resources>

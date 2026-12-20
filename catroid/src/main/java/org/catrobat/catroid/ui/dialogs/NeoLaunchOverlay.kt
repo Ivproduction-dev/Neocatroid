@@ -90,6 +90,39 @@ class NeoLaunchOverlay(
         }
     }
 
+    fun dismissSequentially(then: (() -> Unit)? = null) {
+        if (closing) return
+        closing = true
+        handler.removeCallbacksAndMessages(null)
+        val root = findViewById<View>(R.id.neo_launch_root)
+        val indicator = findViewById<View>(R.id.neo_launch_indicator)
+        val label = findViewById<View>(R.id.neo_launch_label)
+        if (root == null) {
+            super.dismiss()
+            then?.invoke()
+            return
+        }
+        indicator?.animate()?.alpha(0f)?.setDuration(180L)
+            ?.setInterpolator(AccelerateInterpolator())
+            ?.withEndAction {
+                label?.animate()?.alpha(0f)?.setDuration(180L)
+                    ?.setInterpolator(AccelerateInterpolator())?.start()
+                factView.animate().alpha(0f).setDuration(180L)
+                    .setInterpolator(AccelerateInterpolator())
+                    .withEndAction {
+                        root.animate().alpha(0f).setDuration(220L)
+                            .setInterpolator(AccelerateInterpolator())
+                            .withEndAction {
+                                findViewById<LoadingIndicator>(R.id.neo_launch_indicator)?.hide()
+                                if (isShowing) super.dismiss()
+                                then?.invoke()
+                            }
+                            .start()
+                    }
+                    .start()
+            }?.start()
+    }
+
     override fun dismiss() {
         if (closing) return
         closing = true
