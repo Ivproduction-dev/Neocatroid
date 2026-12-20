@@ -29,7 +29,6 @@ import org.catrobat.catroid.paintroid.tools.ToolType
 import org.catrobat.catroid.paintroid.tools.options.ToolOptionsViewController
 import org.catrobat.catroid.paintroid.ui.DrawingSurface
 import org.catrobat.catroid.paintroid.ui.zoomwindow.ZoomWindowController
-import kotlin.collections.ArrayList
 import kotlin.collections.MutableList
 import kotlin.collections.mutableListOf
 import kotlin.math.hypot
@@ -52,6 +51,7 @@ open class DrawingSurfaceListener(
     private var eventY = 0f
     private val canvasTouchPoint: PointF
     private val eventTouchPoint: PointF
+    private val zoomDisplayPoint = PointF()
     private val drawerEdgeSize: Int = (DRAWER_EDGE_SIZE * displayDensity + CONSTANT_1).toInt()
     private var timerStartDraw = 0.toLong()
     private lateinit var zoomController: ZoomWindowController
@@ -146,10 +146,11 @@ open class DrawingSurfaceListener(
     private fun handleZoomWindowOnMove(currentTool: Tool?, event: MotionEvent) {
         if (!this::sharedPreferences.isInitialized || !sharedPreferences.preferenceZoomWindowEnabled) return
         if (currentTool == null) return
+        zoomDisplayPoint.set(event.x, event.y)
         if (!currentTool.toolType.name.equals(ToolType.CURSOR.name)) {
-            zoomController.onMove(canvasTouchPoint, PointF(event.x, event.y))
+            zoomController.onMove(canvasTouchPoint, zoomDisplayPoint)
         } else {
-            zoomController.onMove(currentTool.toolPositionCoordinates(canvasTouchPoint), PointF(event.x, event.y))
+            zoomController.onMove(currentTool.toolPositionCoordinates(canvasTouchPoint), zoomDisplayPoint)
         }
     }
 
@@ -231,12 +232,13 @@ open class DrawingSurfaceListener(
     }
 
     private fun handleZoomWindowOnTouch(currentTool: Tool?, event: MotionEvent) {
+        zoomDisplayPoint.set(event.x, event.y)
         callZoomWindow = if (sharedPreferences.preferenceZoomWindowEnabled) {
             if (!currentTool?.toolType?.name.equals(ToolType.CURSOR.name)) {
-                zoomController.show(canvasTouchPoint, PointF(event.x, event.y))
+                zoomController.show(canvasTouchPoint, zoomDisplayPoint)
             } else {
                 currentTool?.toolPositionCoordinates(canvasTouchPoint)
-                        ?.let { zoomController.show(it, PointF(event.x, event.y)) }
+                        ?.let { zoomController.show(it, zoomDisplayPoint) }
             }
             true
         } else {
@@ -245,15 +247,14 @@ open class DrawingSurfaceListener(
     }
 
     private fun removeObsoleteTouchEventsData(timeStamp: Long) {
-        val obsoleteTouchEventsData: MutableList<TouchEventData> = ArrayList()
-        for (touchEventData in recentTouchEventsData) {
-            if (timeStamp - touchEventData.timeStamp > JITTER_DELAY_THRESHOLD) {
-                obsoleteTouchEventsData.add(touchEventData)
+        val iterator = recentTouchEventsData.iterator()
+        while (iterator.hasNext()) {
+            if (timeStamp - iterator.next().timeStamp > JITTER_DELAY_THRESHOLD) {
+                iterator.remove()
             } else {
                 break
             }
         }
-        recentTouchEventsData.removeAll(obsoleteTouchEventsData)
     }
 
     interface DrawingSurfaceListenerCallback {

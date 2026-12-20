@@ -107,6 +107,9 @@ class DefaultZoomWindowController
         activity.findViewById(R.id.pocketpaint_zoom_window_image)
     private var zoomWindowBitmap: Bitmap? = null
     private var coordinates: PointF? = null
+    private var zoomWindowOnRight: Boolean? = null
+    private val cropCanvas = Canvas()
+    private val cropRectF = RectF()
 
     override fun show(drawingSurfaceCoordinates: PointF, displayCoordinates: PointF) {
         if (checkIfToolCompatibleWithZoomWindow(toolReference.tool) == Constants.COMPATIBLE &&
@@ -149,11 +152,32 @@ class DefaultZoomWindowController
     }
 
     override fun setBitmap(bitmap: Bitmap?) {
-        zoomWindowImage.setImageBitmap(coordinates?.let { cropBitmap(it, bitmap) })
         zoomWindowBitmap = bitmap
+        if (zoomWindow.visibility != View.VISIBLE) {
+            return
+        }
+        zoomWindowImage.setImageBitmap(coordinates?.let { cropBitmap(it, bitmap) })
     }
 
     override fun getBitmap(): Bitmap? = zoomWindowBitmap
+
+    override fun isZoomWindowVisible(): Boolean = zoomWindow.visibility == View.VISIBLE
+
+    override fun getZoomWindowRegion(): Rect? {
+        val coords = coordinates ?: return null
+        val size = getSizeOfZoomWindow()
+        if (size <= 0) {
+            return null
+        }
+        val centerX = coords.x.roundToInt()
+        val centerY = coords.y.roundToInt()
+        return Rect(
+            centerX - size / 2,
+            centerY - size / 2,
+            centerX + size / 2,
+            centerY + size / 2
+        )
+    }
 
     private fun isPointOnCanvas(pointX: Float, pointY: Float): Boolean =
         pointX > 0 && pointX < layerModel.width && pointY > 0 && pointY < layerModel.height
@@ -167,6 +191,10 @@ class DefaultZoomWindowController
     }
 
     private fun setLayoutAlignment(right: Boolean) {
+        if (zoomWindowOnRight == right) {
+            return
+        }
+        zoomWindowOnRight = right
         val params: RelativeLayout.LayoutParams =
             zoomWindowImage.layoutParams as RelativeLayout.LayoutParams
         if (right) {
@@ -190,9 +218,10 @@ class DefaultZoomWindowController
         val bitmap = zoomCropBitmap ?: return null
         bitmap.eraseColor(Color.TRANSPARENT)
 
-        val canvas = Canvas(bitmap)
-        val rectF = RectF(0f, 0f, size.toFloat(), size.toFloat())
-        canvas.drawOval(rectF, circlePaint)
+        val canvas = cropCanvas
+        canvas.setBitmap(bitmap)
+        cropRectF.set(0f, 0f, size.toFloat(), size.toFloat())
+        canvas.drawOval(cropRectF, circlePaint)
 
         val startX = coordinates.x.roundToInt() + zoomWindowDiameter / 2 - size / 2
         val startY = coordinates.y.roundToInt() + zoomWindowDiameter / 2 - size / 2

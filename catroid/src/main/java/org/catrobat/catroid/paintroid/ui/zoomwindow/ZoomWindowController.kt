@@ -2,6 +2,7 @@ package org.catrobat.catroid.paintroid.ui.zoomwindow
 
 import android.graphics.Bitmap
 import android.graphics.PointF
+import android.graphics.Rect
 import org.catrobat.catroid.paintroid.tools.Tool
 
 interface ZoomWindowController {
@@ -16,6 +17,10 @@ interface ZoomWindowController {
     fun setBitmap(bitmap: Bitmap?)
 
     fun getBitmap(): Bitmap?
+
+    fun isZoomWindowVisible(): Boolean
+
+    fun getZoomWindowRegion(): Rect?
 
     fun checkIfToolCompatibleWithZoomWindow(tool: Tool?): DefaultZoomWindowController.Constants
 }

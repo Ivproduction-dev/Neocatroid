@@ -39,6 +39,7 @@ import android.view.SurfaceView
 import androidx.core.content.ContextCompat
 import androidx.test.espresso.idling.CountingIdlingResource
 import androidx.fragment.app.FragmentManager
+import org.catrobat.catroid.BuildConfig
 import org.catrobat.catroid.R
 
 import org.catrobat.catroid.paintroid.UserPreferences
@@ -75,6 +76,9 @@ open class DrawingSurface : SurfaceView, SurfaceHolder.Callback {
     private lateinit var sharedPreferences: UserPreferences
     private var cachedDrawingBoardBitmap: Bitmap? = null
     private var cachedDrawingBoardCanvas: Canvas? = null
+    private var profilerFrames = 0
+    private var profilerTotalNs = 0L
+    private var profilerMaxNs = 0L
 
     constructor(context: Context?, attrSet: AttributeSet?) : super(context, attrSet)
 
@@ -146,6 +150,7 @@ open class DrawingSurface : SurfaceView, SurfaceHolder.Callback {
 
     @Synchronized
     private fun doDraw(surfaceViewCanvas: Canvas) {
+        val startNs = if (BuildConfig.DEBUG) System.nanoTime() else 0L
         synchronized(layerModel) {
             if (surfaceReady) {
                 prepareCanvas(surfaceViewCanvas)
@@ -153,6 +158,31 @@ open class DrawingSurface : SurfaceView, SurfaceHolder.Callback {
                 val currentBitmap = drawLayers(surfaceViewCanvas)
                 handleZoomCompatibility(currentBitmap)
             }
+        }
+        if (BuildConfig.DEBUG) {
+            recordFrameTime(System.nanoTime() - startNs)
+        }
+    }
+
+    private fun recordFrameTime(frameNs: Long) {
+        profilerFrames++
+        profilerTotalNs += frameNs
+        if (frameNs > profilerMaxNs) {
+            profilerMaxNs = frameNs
+        }
+        if (profilerFrames >= 60) {
+            val avgMs = profilerTotalNs / profilerFrames / 1000000.0
+            val maxMs = profilerMaxNs / 1000000.0
+            Log.i(
+                "PAINT_PROFILER",
+                "frames=60 avgMs=$avgMs maxMs=$maxMs " +
+                    "surface=${perspective.surfaceWidth}x${perspective.surfaceHeight} " +
+                    "layer=${layerModel.width}x${layerModel.height} " +
+                    "layers=${layerModel.layerCount}"
+            )
+            profilerFrames = 0
+            profilerTotalNs = 0L
+            profilerMaxNs = 0L
         }
     }
 
@@ -178,14 +208,19 @@ open class DrawingSurface : SurfaceView, SurfaceHolder.Callback {
         val currentTool = toolReference.tool
         val currentLayerIndex = layerModel.currentLayer?.let { layerModel.getLayerIndexOf(it) }
         val zoomWindowEnabled = !::sharedPreferences.isInitialized || sharedPreferences.preferenceZoomWindowEnabled
-        val needDrawingBoard = zoomWindowEnabled && currentTool != null &&
+        val zoomRegion = if (zoomWindowEnabled && currentTool != null &&
+            zoomController.isZoomWindowVisible() &&
             zoomController.checkIfToolCompatibleWithZoomWindow(currentTool) == Constants.COMPATIBLE
+        ) {
+            zoomController.getZoomWindowRegion()
+        } else {
+            null
+        }
 
         if (currentTool?.toolType?.name.equals(ToolType.ERASER.name)) {
             (layerModel as LayerModel).drawLayersOntoCanvas(surfaceViewCanvas)
-            if (needDrawingBoard) {
-                val drawingBoardCanvas = getOrCreateDrawingBoardCanvas()
-                if (drawingBoardCanvas != null) {
+            if (zoomRegion != null) {
+                drawOnDrawingBoard(zoomRegion) { drawingBoardCanvas ->
                     (layerModel as LayerModel).drawLayersOntoCanvasCorrectOrderEraser(
                         drawingBoardCanvas, currentLayerIndex, currentTool
                     )
@@ -197,13 +232,38 @@ open class DrawingSurface : SurfaceView, SurfaceHolder.Callback {
                 )
                 return null
             }
-        } else {
-            val drawingBoardCanvas = if (needDrawingBoard) getOrCreateDrawingBoardCanvas() else null
+        } else if (zoomRegion != null) {
             (layerModel as LayerModel).drawLayersOntoCanvasCorrectOrder(
-                surfaceViewCanvas, currentLayerIndex, drawingBoardCanvas, currentTool
+                surfaceViewCanvas, currentLayerIndex, null, currentTool
             )
-            return if (needDrawingBoard) cachedDrawingBoardBitmap else null
+            drawOnDrawingBoard(zoomRegion) { drawingBoardCanvas ->
+                (layerModel as LayerModel).drawLayersOntoCanvasCorrectOrder(
+                    null, currentLayerIndex, drawingBoardCanvas, currentTool
+                )
+            }
+            return cachedDrawingBoardBitmap
+        } else {
+            (layerModel as LayerModel).drawLayersOntoCanvasCorrectOrder(
+                surfaceViewCanvas, currentLayerIndex, null, currentTool
+            )
+            return null
         }
+    }
+
+    private fun drawOnDrawingBoard(region: Rect, draw: (Canvas) -> Unit) {
+        val drawingBoardCanvas = getOrCreateDrawingBoardCanvas() ?: return
+        val margin = maxOf(region.width(), region.height()) / 2 + 16
+        val clip = Rect(
+            region.left - margin,
+            region.top - margin,
+            region.right + margin,
+            region.bottom + margin
+        )
+        drawingBoardCanvas.save()
+        drawingBoardCanvas.clipRect(clip)
+        drawingBoardCanvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.SRC)
+        draw(drawingBoardCanvas)
+        drawingBoardCanvas.restore()
     }
 
     private fun getOrCreateDrawingBoardCanvas(): Canvas? {
@@ -216,8 +276,6 @@ open class DrawingSurface : SurfaceView, SurfaceHolder.Callback {
                 cached?.recycle()
                 cachedDrawingBoardBitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                 cachedDrawingBoardCanvas = cachedDrawingBoardBitmap?.let { Canvas(it) }
-            } else {
-                cached.eraseColor(Color.TRANSPARENT)
             }
             return cachedDrawingBoardCanvas
         }
@@ -228,7 +286,9 @@ open class DrawingSurface : SurfaceView, SurfaceHolder.Callback {
         if (::sharedPreferences.isInitialized && !sharedPreferences.preferenceZoomWindowEnabled) {
             return
         }
-        if (zoomController.checkIfToolCompatibleWithZoomWindow(currentTool) == Constants.COMPATIBLE) {
+        if (currentBitmap != null && zoomController.isZoomWindowVisible() &&
+            zoomController.checkIfToolCompatibleWithZoomWindow(currentTool) == Constants.COMPATIBLE
+        ) {
             handler.post {
                 zoomController.setBitmap(currentBitmap)
             }
