@@ -353,7 +353,12 @@ public class ScriptFragment extends ListFragment implements
 	@Override
 	public View onCreateView(@NonNull LayoutInflater inflater, ViewGroup container, Bundle savedInstanceState) {
 		View view = View.inflate(getActivity(), R.layout.fragment_script, null);
-		listView = view.findViewById(android.R.id.list);int bottomListPadding;
+		listView = view.findViewById(android.R.id.list);
+		if (Constants.SOFT_BRICK_BACKGROUNDS == 1) {
+			float density = getResources().getDisplayMetrics().density;
+			listView.setDividerHeight((int) (-12 * density));
+		}
+		int bottomListPadding;
         if (BuildConfig.FEATURE_AI_ASSIST_ENABLED) {
             bottomListPadding = (ScreenValues.currentScreenResolution != null)
                     ? (int) (ScreenValues.currentScreenResolution.getHeight() / 2.5)
