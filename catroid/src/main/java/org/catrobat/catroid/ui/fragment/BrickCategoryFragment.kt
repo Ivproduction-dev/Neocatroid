@@ -27,6 +27,7 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.Menu
 import android.view.MenuItem
+import android.graphics.PointF
 import android.view.View
 import android.view.ViewGroup
 import android.widget.AdapterView
@@ -41,6 +42,7 @@ import org.catrobat.catroid.ui.BottomBar.showPlayButton
 import org.catrobat.catroid.ui.SpriteActivity
 import org.catrobat.catroid.ui.ViewSwitchLock
 import org.catrobat.catroid.ui.adapter.BrickCategoryAdapter
+import org.catrobat.catroid.ui.animation.DeckShuffleAnimator
 import org.catrobat.catroid.ui.addTabLayout
 import org.catrobat.catroid.ui.removeTabLayout
 import org.catrobat.catroid.utils.SnackbarUtil
@@ -52,6 +54,8 @@ class BrickCategoryFragment : ListFragment() {
     private var scriptFragment: OnCategorySelectedListener? = null
     private var adapter: BrickCategoryAdapter? = null
     private val viewSwitchLock: Lock = ViewSwitchLock()
+    private var deckShuffleAnimator: DeckShuffleAnimator? = null
+    private var exiting = false
 
     companion object {
         const val BRICK_CATEGORY_FRAGMENT_TAG = "brick_category_fragment"
@@ -105,15 +109,72 @@ class BrickCategoryFragment : ListFragment() {
                 if (!viewSwitchLock.tryLock()) {
                     return@setOnItemClickListener
                 }
-                scriptFragment?.onCategorySelected(adapter?.getItem(position)) ?: return@setOnItemClickListener
+                val category = adapter?.getItem(position)
+                animateExit(view) {
+                    scriptFragment?.onCategorySelected(category)
+                }
             }
     }
 
     override fun onResume() {
         super.onResume()
+        exiting = false
         hideBottomBar(activity)
         setupBrickCategories()
         SnackbarUtil.showHintSnackbar(activity, R.string.hint_category)
+        animateEnter()
+    }
+
+    private fun animateEnter() {
+        val list = listView ?: return
+        list.post {
+            if (!isAdded || list.width == 0 || list.childCount == 0) {
+                return@post
+            }
+            if (deckShuffleAnimator == null) {
+                deckShuffleAnimator = DeckShuffleAnimator(list)
+            }
+            val anchor = PointF(list.width / 2f, list.height.toFloat())
+            deckShuffleAnimator?.animateIn(anchor) {}
+        }
+    }
+
+    fun animateExit(anchorView: View?, then: () -> Unit) {
+        if (exiting) {
+            return
+        }
+        val list = try {
+            listView
+        } catch (exception: IllegalStateException) {
+            null
+        }
+        if (list == null || list.width == 0 || list.childCount == 0) {
+            then()
+            return
+        }
+        exiting = true
+        if (deckShuffleAnimator == null) {
+            deckShuffleAnimator = DeckShuffleAnimator(list)
+        }
+        val anchor = if (anchorView != null && anchorView.isAttachedToWindow) {
+            PointF(
+                anchorView.left + anchorView.width / 2f,
+                anchorView.top + anchorView.height / 2f
+            )
+        } else {
+            PointF(list.width / 2f, list.height.toFloat())
+        }
+        deckShuffleAnimator?.animateOut(anchor) {
+            if (isAdded) {
+                then()
+            }
+        }
+    }
+
+    override fun onDestroyView() {
+        deckShuffleAnimator?.cancel()
+        deckShuffleAnimator = null
+        super.onDestroyView()
     }
 
     override fun onPause() {

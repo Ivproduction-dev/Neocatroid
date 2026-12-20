@@ -31,21 +31,48 @@ import org.catrobat.catroid.R;
 import org.catrobat.catroid.ui.recyclerview.viewholder.CheckableViewHolder;
 import org.catrobat.catroid.ui.recyclerview.viewholder.ExtendedViewHolder;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 public abstract class ExtendedRVAdapter<T> extends RVAdapter<T> {
 
 	public boolean showDetails = false;
 	public boolean projectsSorted = false;
+	private final Set<Integer> animatedPositions = new HashSet<>();
 
 	ExtendedRVAdapter(List<T> items) {
 		super(items);
 	}
 
+	protected int getItemLayoutResource() {
+		return R.layout.view_holder_with_checkbox;
+	}
+
 	@Override
 	public CheckableViewHolder onCreateViewHolder(final ViewGroup parent, int viewType) {
-		View view = LayoutInflater.from(parent.getContext()).inflate(R.layout.view_holder_with_checkbox, parent, false);
+		View view = LayoutInflater.from(parent.getContext()).inflate(getItemLayoutResource(), parent, false);
 		return new ExtendedViewHolder(view);
+	}
+
+	protected void animateCardIn(ExtendedViewHolder holder, int position) {
+		if (position < 0 || position > 24 || !animatedPositions.add(position)) {
+			return;
+		}
+		View itemView = holder.itemView;
+		itemView.animate().cancel();
+		itemView.setAlpha(0f);
+		itemView.setTranslationY(28f);
+		itemView.setScaleX(0.98f);
+		itemView.setScaleY(0.98f);
+		itemView.animate()
+				.alpha(1f)
+				.translationY(0f)
+				.scaleX(1f)
+				.scaleY(1f)
+				.setStartDelay(Math.min(position, 8) * 30L)
+				.setDuration(240L)
+				.start();
 	}
 
 	@Override

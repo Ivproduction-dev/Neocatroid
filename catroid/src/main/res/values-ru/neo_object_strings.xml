@@ -4,4 +4,7 @@
     <string name="create_object_gallery">Из галереи</string>
     <string name="create_object_backpack">Портфель</string>
     <string name="creating_object">Создаём объект...</string>
+    <string name="neo_tab_scripts">Скрипты</string>
+    <string name="neo_tab_looks">Образы</string>
+    <string name="neo_tab_sounds">Звуки</string>
 </resources>

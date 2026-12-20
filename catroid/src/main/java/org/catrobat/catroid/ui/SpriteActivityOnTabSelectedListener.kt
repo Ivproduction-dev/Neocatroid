@@ -27,6 +27,8 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.OvershootInterpolator
+import android.widget.ImageView
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentTransaction
 import com.google.android.material.tabs.TabLayout
@@ -53,7 +55,26 @@ private class SpriteActivityOnTabSelectedListener(val loadFragment: KFunction1<I
     override fun onTabUnselected(tab: Tab?) {}
 
     override fun onTabSelected(tab: Tab?) {
+        animateTabIcon(tab)
         loadFragment(tab?.position ?: FRAGMENT_SCRIPTS)
+    }
+
+    private fun animateTabIcon(tab: Tab?) {
+        val tabView = tab?.view ?: return
+        for (index in 0 until tabView.childCount) {
+            val child = tabView.getChildAt(index)
+            if (child is ImageView) {
+                child.animate().cancel()
+                child.scaleX = 0.78f
+                child.scaleY = 0.78f
+                child.animate()
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(260L)
+                    .setInterpolator(OvershootInterpolator(2.2f))
+                    .start()
+            }
+        }
     }
 }
 
@@ -82,6 +103,12 @@ fun Activity?.addTabLayout(selectedTabPosition: Int) {
         val gv = findViewById<ViewGroup?>(R.id.activity_sprite)
         gv?.addView(tabLayoutView, 1)
         val tabLayout = findViewById<TabLayout?>(R.id.tab_layout)
+        tabLayout?.getTabAt(FRAGMENT_SCRIPTS)?.contentDescription =
+            getString(R.string.neo_tab_scripts)
+        tabLayout?.getTabAt(FRAGMENT_LOOKS)?.contentDescription =
+            getString(R.string.neo_tab_looks)
+        tabLayout?.getTabAt(FRAGMENT_SOUNDS)?.contentDescription =
+            getString(R.string.neo_tab_sounds)
         tabLayout?.getTabAt(selectedTabPosition)?.select()
         tabLayout?.addOnTabSelectedListener(SpriteActivityOnTabSelectedListener(this::loadFragment))
     }
@@ -95,6 +122,17 @@ fun SpriteActivity.loadFragment(fragmentPosition: Int) {
     }
     org.catrobat.catroid.collab.PresenceReporter.reportTab(
         fragmentPosition, FRAGMENT_SCRIPTS, FRAGMENT_LOOKS, FRAGMENT_SOUNDS)
+
+    val previousPosition = currentFragment.getTabPositionInSpriteActivity()
+    if (currentFragment.isFragmentWithTablayout() && previousPosition != fragmentPosition) {
+        if (fragmentPosition > previousPosition) {
+            fragmentTransaction.setCustomAnimations(
+                R.anim.tab_enter_right, R.anim.tab_exit_left)
+        } else {
+            fragmentTransaction.setCustomAnimations(
+                R.anim.tab_enter_left, R.anim.tab_exit_right)
+        }
+    }
 
     when (fragmentPosition) {
         FRAGMENT_SCRIPTS -> showScripts(fragmentTransaction)

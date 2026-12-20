@@ -30,7 +30,10 @@ import org.catrobat.catroid.utils.FileMetaDataExtractor
 import java.util.Locale
 
 class LookAdapter(items: List<LookData?>?) : ExtendedRVAdapter<LookData?>(items) {
+    override fun getItemLayoutResource(): Int = R.layout.view_holder_look_card
+
     override fun onBindViewHolder(holder: ExtendedViewHolder, position: Int) {
+        animateCardIn(holder, position)
         val item = items[position]
         holder.title.text = item?.name
         holder.image.setImageBitmap(item?.thumbnailBitmap)

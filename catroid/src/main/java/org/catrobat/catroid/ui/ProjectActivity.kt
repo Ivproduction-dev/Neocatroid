@@ -43,17 +43,12 @@ import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.Fragment
 import com.danvexteam.lunoscript_annotations.LunoClass
-import org.catrobat.catroid.BuildConfig
 import org.catrobat.catroid.ProjectManager
 import org.catrobat.catroid.R
 import org.catrobat.catroid.common.Constants
 import org.catrobat.catroid.common.Constants.DEFAULT_IMAGE_EXTENSION
 import org.catrobat.catroid.common.Constants.TMP_IMAGE_FILE_NAME
 import org.catrobat.catroid.common.FlavoredConstants
-import org.catrobat.catroid.common.FlavoredConstants.LIBRARY_BACKGROUNDS_URL_LANDSCAPE
-import org.catrobat.catroid.common.FlavoredConstants.LIBRARY_BACKGROUNDS_URL_PORTRAIT
-import org.catrobat.catroid.common.FlavoredConstants.LIBRARY_LOOKS_URL
-import org.catrobat.catroid.common.FlavoredConstants.LIBRARY_SOUNDS_URL
 import org.catrobat.catroid.common.SharedPreferenceKeys
 import org.catrobat.catroid.content.MyActivityManager
 import org.catrobat.catroid.content.Project
@@ -69,21 +64,19 @@ import org.catrobat.catroid.io.StorageOperations
 import org.catrobat.catroid.io.asynctask.ProjectSaver
 import org.catrobat.catroid.libraries.LibraryManager
 import org.catrobat.catroid.merge.ImportProjectHelper
-import org.catrobat.catroid.pocketmusic.PocketMusicActivity
 import org.catrobat.catroid.soundrecorder.SoundRecorderActivity
 import org.catrobat.catroid.stage.StageActivity
 import org.catrobat.catroid.stage.TestResult
 import org.catrobat.catroid.ui.BottomBar.showBottomBar
-import org.catrobat.catroid.ui.SpriteActivity.LOOK_CAMERA
 import org.catrobat.catroid.ui.SpriteActivity.LOOK_FILE
-import org.catrobat.catroid.ui.SpriteActivity.LOOK_LIBRARY
 import org.catrobat.catroid.ui.SpriteActivity.LOOK_POCKET_PAINT
 import org.catrobat.catroid.ui.SpriteActivity.SOUND_FILE
-import org.catrobat.catroid.ui.SpriteActivity.SOUND_LIBRARY
 import org.catrobat.catroid.ui.SpriteActivity.SOUND_RECORD
 import org.catrobat.catroid.ui.controller.BackpackListManager
+import org.catrobat.catroid.ui.dialogs.CreateLookDialog
 import org.catrobat.catroid.ui.dialogs.CreateObjectDialog
 import org.catrobat.catroid.ui.dialogs.CreateSceneDialog
+import org.catrobat.catroid.ui.dialogs.CreateSoundDialog
 import org.catrobat.catroid.ui.dialogs.LegoSensorConfigInfoDialog
 import org.catrobat.catroid.ui.fragment.ProjectFilesFragment
 import org.catrobat.catroid.ui.fragment.ProjectLibsFragment
@@ -702,64 +695,31 @@ class ProjectActivity : BaseCastActivity() {
     }
 
     fun handleAddLookButton() {
-        val root = layoutInflater.inflate(R.layout.dialog_new_look, null)
-        val alertDialog = AlertDialog.Builder(this)
-            .setTitle(R.string.new_look_dialog_title)
-            .setView(root)
-            .create()
-
-        val mediaLibraryUrl = if (projectManager.currentSprite == projectManager.currentlyEditedScene.backgroundSprite) {
-            if (projectManager.isCurrentProjectLandscapeMode) LIBRARY_BACKGROUNDS_URL_LANDSCAPE else LIBRARY_BACKGROUNDS_URL_PORTRAIT
-        } else {
-            LIBRARY_LOOKS_URL
-        }
-
-        root.findViewById<View>(R.id.dialog_new_look_paintroid).setOnClickListener {
-            ImportFromPocketPaintLauncher(this).startActivityForResult(LOOK_POCKET_PAINT)
-            alertDialog.dismiss()
-        }
-        root.findViewById<View>(R.id.dialog_new_look_media_library).setOnClickListener {
-            ImportFormMediaLibraryLauncher(this, mediaLibraryUrl).startActivityForResult(LOOK_LIBRARY)
-            alertDialog.dismiss()
-        }
-        root.findViewById<View>(R.id.dialog_new_look_gallery).setOnClickListener {
-            ImportFromFileLauncher(this, "image/*", getString(R.string.select_look_from_gallery)).startActivityForResult(LOOK_FILE)
-            alertDialog.dismiss()
-        }
-        root.findViewById<View>(R.id.dialog_new_look_camera).setOnClickListener {
-            ImportFromCameraLauncher(this).startActivityForResult(LOOK_CAMERA)
-            alertDialog.dismiss()
-        }
-        alertDialog.show()
+        CreateLookDialog(
+            context = this,
+            onDraw = {
+                ImportFromPocketPaintLauncher(this).startActivityForResult(LOOK_POCKET_PAINT)
+            },
+            onGallery = {
+                ImportFromFileLauncher(
+                    this, "image/*", getString(R.string.select_look_from_gallery)
+                ).startActivityForResult(LOOK_FILE)
+            }
+        ).show()
     }
 
     fun handleAddSoundButton() {
-        val root = layoutInflater.inflate(R.layout.dialog_new_sound, null)
-        val alertDialog = AlertDialog.Builder(this)
-            .setTitle(R.string.new_sound_dialog_title)
-            .setView(root)
-            .create()
-
-        root.findViewById<View>(R.id.dialog_new_sound_recorder).setOnClickListener {
-            startActivityForResult(Intent(this, SoundRecorderActivity::class.java), SOUND_RECORD)
-            alertDialog.dismiss()
-        }
-        root.findViewById<View>(R.id.dialog_new_sound_media_library).setOnClickListener {
-            ImportFormMediaLibraryLauncher(this, LIBRARY_SOUNDS_URL).startActivityForResult(SOUND_LIBRARY)
-            alertDialog.dismiss()
-        }
-        root.findViewById<View>(R.id.dialog_new_sound_gallery).setOnClickListener {
-            ImportFromFileLauncher(this, "audio/*", getString(R.string.sound_select_source)).startActivityForResult(SOUND_FILE)
-            alertDialog.dismiss()
-        }
-        if (BuildConfig.FEATURE_POCKETMUSIC_ENABLED) {
-            root.findViewById<View>(R.id.dialog_new_sound_pocketmusic).visibility = View.VISIBLE
-            root.findViewById<View>(R.id.dialog_new_sound_pocketmusic).setOnClickListener {
-                startActivity(Intent(this, PocketMusicActivity::class.java))
-                alertDialog.dismiss()
+        CreateSoundDialog(
+            context = this,
+            onRecord = {
+                startActivityForResult(Intent(this, SoundRecorderActivity::class.java), SOUND_RECORD)
+            },
+            onFile = {
+                ImportFromFileLauncher(
+                    this, "audio/*", getString(R.string.sound_select_source)
+                ).startActivityForResult(SOUND_FILE)
             }
-        }
-        alertDialog.show()
+        ).show()
     }
 
     fun handleAddUserDataButton() {

@@ -34,6 +34,7 @@ import android.util.Pair;
 import android.view.ActionMode;
 import android.view.Menu;
 import android.view.MenuItem;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.CheckBox;
@@ -42,7 +43,6 @@ import android.widget.RadioButton;
 import com.danvexteam.lunoscript_annotations.LunoClass;
 import com.google.android.material.textfield.TextInputEditText;
 
-import org.catrobat.catroid.BuildConfig;
 import org.catrobat.catroid.ProjectManager;
 import org.catrobat.catroid.R;
 import org.catrobat.catroid.cast.CastManager;
@@ -66,12 +66,13 @@ import org.catrobat.catroid.formulaeditor.UserList;
 import org.catrobat.catroid.formulaeditor.UserVariable;
 import org.catrobat.catroid.io.StorageOperations;
 import org.catrobat.catroid.io.asynctask.ProjectSaver;
-import org.catrobat.catroid.pocketmusic.PocketMusicActivity;
 import org.catrobat.catroid.soundrecorder.SoundRecorderActivity;
 import org.catrobat.catroid.stage.StageActivity;
 import org.catrobat.catroid.stage.TestResult;
 import org.catrobat.catroid.ui.animation.DeckShuffleAnimator;
 import org.catrobat.catroid.ui.controller.RecentBrickListManager;
+import org.catrobat.catroid.ui.dialogs.CreateLookDialog;
+import org.catrobat.catroid.ui.dialogs.CreateSoundDialog;
 import org.catrobat.catroid.ui.fragment.AddBrickFragment;
 import org.catrobat.catroid.ui.fragment.BrickCategoryFragment;
 import org.catrobat.catroid.ui.fragment.FormulaEditorFragment;
@@ -119,7 +120,6 @@ import static org.catrobat.catroid.common.Constants.TMP_IMAGE_FILE_NAME;
 import static org.catrobat.catroid.common.FlavoredConstants.LIBRARY_BACKGROUNDS_URL_LANDSCAPE;
 import static org.catrobat.catroid.common.FlavoredConstants.LIBRARY_BACKGROUNDS_URL_PORTRAIT;
 import static org.catrobat.catroid.common.FlavoredConstants.LIBRARY_LOOKS_URL;
-import static org.catrobat.catroid.common.FlavoredConstants.LIBRARY_SOUNDS_URL;
 import static org.catrobat.catroid.common.SharedPreferenceKeys.INDEXING_VARIABLE_PREFERENCE_KEY;
 import static org.catrobat.catroid.stage.TestResult.TEST_RESULT_MESSAGE;
 import static org.catrobat.catroid.ui.SpriteActivityOnTabSelectedListenerKt.addTabLayout;
@@ -197,6 +197,86 @@ public class SpriteActivity extends BaseActivity {
 
     private WorkspaceLayout workspaceLayout;
     private boolean deckShuffleExiting;
+    private float tabSwipeDownX;
+    private float tabSwipeDownY;
+    private int tabSwipeEdge;
+    private boolean tabSwipeTriggered;
+
+	@Override
+	public boolean dispatchTouchEvent(MotionEvent event) {
+		if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+			tabSwipeDownX = event.getX();
+			tabSwipeDownY = event.getY();
+			tabSwipeTriggered = false;
+			float edge = 28f * getResources().getDisplayMetrics().density;
+			int width = getWindow().getDecorView().getWidth();
+			if (event.getX() <= edge) {
+				tabSwipeEdge = -1;
+			} else if (width > 0 && event.getX() >= width - edge) {
+				tabSwipeEdge = 1;
+			} else {
+				tabSwipeEdge = 0;
+			}
+		} else if (event.getActionMasked() == MotionEvent.ACTION_MOVE
+				&& tabSwipeEdge != 0 && !tabSwipeTriggered) {
+			float dx = event.getX() - tabSwipeDownX;
+			float dy = event.getY() - tabSwipeDownY;
+			float threshold = 64f * getResources().getDisplayMetrics().density;
+			boolean fromRightToLeft = tabSwipeEdge > 0 && dx < -threshold;
+			boolean fromLeftToRight = tabSwipeEdge < 0 && dx > threshold;
+			if ((fromRightToLeft || fromLeftToRight)
+					&& Math.abs(dx) > Math.abs(dy) * 2f
+					&& switchTabBySwipe(fromRightToLeft ? 1 : -1)) {
+				tabSwipeTriggered = true;
+				MotionEvent cancel = MotionEvent.obtain(event);
+				cancel.setAction(MotionEvent.ACTION_CANCEL);
+				super.dispatchTouchEvent(cancel);
+				cancel.recycle();
+				return true;
+			}
+		} else if (tabSwipeTriggered
+				&& (event.getActionMasked() == MotionEvent.ACTION_MOVE
+				|| event.getActionMasked() == MotionEvent.ACTION_UP
+				|| event.getActionMasked() == MotionEvent.ACTION_CANCEL)) {
+			if (event.getActionMasked() != MotionEvent.ACTION_MOVE) {
+				tabSwipeTriggered = false;
+				tabSwipeEdge = 0;
+			}
+			return true;
+		}
+		return super.dispatchTouchEvent(event);
+	}
+
+	private boolean switchTabBySwipe(int direction) {
+		if (workspaceLayout != null && workspaceLayout.getVisibility() == View.VISIBLE) {
+			return false;
+		}
+		Fragment current = getCurrentFragment();
+		int position;
+		if (current instanceof ScriptFragment || current instanceof CatblocksScriptFragment) {
+			position = FRAGMENT_SCRIPTS;
+		} else if (current instanceof LookListFragment) {
+			position = FRAGMENT_LOOKS;
+		} else if (current instanceof SoundListFragment) {
+			position = FRAGMENT_SOUNDS;
+		} else {
+			return false;
+		}
+		if (current instanceof ScriptFragment
+				&& ((ScriptFragment) current).isCurrentlyMoving()) {
+			return false;
+		}
+		int next = position + direction;
+		if (next < FRAGMENT_SCRIPTS || next > FRAGMENT_SOUNDS) {
+			return false;
+		}
+		com.google.android.material.tabs.TabLayout tabLayout = findViewById(R.id.tab_layout);
+		if (tabLayout == null || tabLayout.getTabAt(next) == null) {
+			return false;
+		}
+		tabLayout.getTabAt(next).select();
+		return true;
+	}
 
 	@Override
 	public void onCreate(Bundle savedInstanceState) {
@@ -393,6 +473,13 @@ public class SpriteActivity extends BaseActivity {
 
 			if (currentFragment instanceof BrickCategoryFragment) {
 				SnackbarUtil.showHintSnackbar(this, R.string.hint_scripts);
+				((BrickCategoryFragment) currentFragment).animateExit(null, () -> {
+					if (!isFinishing() && !isDestroyed()) {
+						getSupportFragmentManager().popBackStack();
+					}
+					return kotlin.Unit.INSTANCE;
+				});
+				return;
 			} else if (currentFragment instanceof AddBrickFragment) {
 				SnackbarUtil.showHintSnackbar(this, R.string.hint_category);
 			}
@@ -1067,81 +1154,34 @@ public class SpriteActivity extends BaseActivity {
 	}
 
 	public void handleAddLookButton() {
-		View root = View.inflate(this, R.layout.dialog_new_look, null);
-
-		AlertDialog alertDialog = new AlertDialog.Builder(this)
-				.setTitle(R.string.new_look_dialog_title)
-				.setView(root)
-				.create();
-
-		String mediaLibraryUrl;
-
-		if (currentSprite.equals(currentScene.getBackgroundSprite())) {
-			if (projectManager.isCurrentProjectLandscapeMode()) {
-				mediaLibraryUrl = LIBRARY_BACKGROUNDS_URL_LANDSCAPE;
-			} else {
-				mediaLibraryUrl = LIBRARY_BACKGROUNDS_URL_PORTRAIT;
-			}
-		} else {
-			mediaLibraryUrl = LIBRARY_LOOKS_URL;
-		}
-
-		root.findViewById(R.id.dialog_new_look_paintroid).setOnClickListener(view -> {
-			new ImportFromPocketPaintLauncher(this)
-					.startActivityForResult(LOOK_POCKET_PAINT);
-			alertDialog.dismiss();
-		});
-		root.findViewById(R.id.dialog_new_look_media_library).setOnClickListener(view -> {
-			new ImportFormMediaLibraryLauncher(this, mediaLibraryUrl)
-					.startActivityForResult(LOOK_LIBRARY);
-			alertDialog.dismiss();
-		});
-		root.findViewById(R.id.dialog_new_look_gallery).setOnClickListener(view -> {
-			new ImportFromFileLauncher(this, "image/*", getString(R.string.select_look_from_gallery))
-					.startActivityForResult(LOOK_FILE);
-			alertDialog.dismiss();
-		});
-		root.findViewById(R.id.dialog_new_look_camera).setOnClickListener(view -> {
-			new ImportFromCameraLauncher(this)
-					.startActivityForResult(LOOK_CAMERA);
-			alertDialog.dismiss();
-		});
-
-		alertDialog.show();
+		new CreateLookDialog(
+				this,
+				() -> {
+					new ImportFromPocketPaintLauncher(this)
+							.startActivityForResult(LOOK_POCKET_PAINT);
+					return kotlin.Unit.INSTANCE;
+				},
+				() -> {
+					new ImportFromFileLauncher(this, "image/*",
+							getString(R.string.select_look_from_gallery))
+							.startActivityForResult(LOOK_FILE);
+					return kotlin.Unit.INSTANCE;
+				}).show();
 	}
 
 	public void handleAddSoundButton() {
-		View root = View.inflate(this, R.layout.dialog_new_sound, null);
-
-		AlertDialog alertDialog = new AlertDialog.Builder(this)
-				.setTitle(R.string.new_sound_dialog_title)
-				.setView(root)
-				.create();
-
-		root.findViewById(R.id.dialog_new_sound_recorder).setOnClickListener(view -> {
-			startActivityForResult(new Intent(this, SoundRecorderActivity.class), SOUND_RECORD);
-			alertDialog.dismiss();
-		});
-
-		root.findViewById(R.id.dialog_new_sound_media_library).setOnClickListener(view -> {
-			new ImportFormMediaLibraryLauncher(this, LIBRARY_SOUNDS_URL)
-					.startActivityForResult(SOUND_LIBRARY);
-			alertDialog.dismiss();
-		});
-		root.findViewById(R.id.dialog_new_sound_gallery).setOnClickListener(view -> {
-			new ImportFromFileLauncher(this, "audio/*", getString(R.string.sound_select_source))
-					.startActivityForResult(SOUND_FILE);
-			alertDialog.dismiss();
-		});
-
-		if (BuildConfig.FEATURE_POCKETMUSIC_ENABLED) {
-			root.findViewById(R.id.dialog_new_sound_pocketmusic).setVisibility(View.VISIBLE);
-			root.findViewById(R.id.dialog_new_sound_pocketmusic).setOnClickListener(view -> {
-				startActivity(new Intent(this, PocketMusicActivity.class));
-				alertDialog.dismiss();
-			});
-		}
-		alertDialog.show();
+		new CreateSoundDialog(
+				this,
+				() -> {
+					startActivityForResult(new Intent(this, SoundRecorderActivity.class), SOUND_RECORD);
+					return kotlin.Unit.INSTANCE;
+				},
+				() -> {
+					new ImportFromFileLauncher(this, "audio/*",
+							getString(R.string.sound_select_source))
+							.startActivityForResult(SOUND_FILE);
+					return kotlin.Unit.INSTANCE;
+				}).show();
 	}
 
 	public void handleAddUserDataButton() {

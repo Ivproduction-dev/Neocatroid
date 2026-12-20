@@ -4,4 +4,7 @@
     <string name="create_object_gallery">From gallery</string>
     <string name="create_object_backpack">Backpack</string>
     <string name="creating_object">Creating object...</string>
+    <string name="neo_tab_scripts">Scripts</string>
+    <string name="neo_tab_looks">Looks</string>
+    <string name="neo_tab_sounds">Sounds</string>
 </resources>

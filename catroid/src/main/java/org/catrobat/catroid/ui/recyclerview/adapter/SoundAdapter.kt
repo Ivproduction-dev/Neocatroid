@@ -26,6 +26,8 @@ import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.text.format.DateUtils
 import android.util.Log
+import android.view.View
+import android.view.animation.AccelerateDecelerateInterpolator
 import org.catrobat.catroid.R
 import org.catrobat.catroid.common.SoundInfo
 import org.catrobat.catroid.ui.recyclerview.viewholder.ExtendedViewHolder
@@ -37,19 +39,29 @@ private const val SOUND_DURATION_DIVISOR = 1000
 
 class SoundAdapter(items: List<SoundInfo?>?) : ExtendedRVAdapter<SoundInfo?>(items) {
 
+    override fun getItemLayoutResource(): Int = R.layout.view_holder_sound_card
+
     private var mediaPlayer = MediaPlayer()
     private var currentPlaying: SoundInfo? = null
     private var currentPlayingPosition: Int = 0
 
     override fun onBindViewHolder(holder: ExtendedViewHolder?, position: Int) {
+        if (holder != null) {
+            animateCardIn(holder, position)
+        }
         val item = items[position]
 
         holder?.title?.text = item?.name
-        holder?.image?.setImageResource(R.drawable.ic_media_play_dark)
+        val playing = item != null && item == currentPlaying && mediaPlayer.isPlaying
+        holder?.image?.setImageResource(
+            if (playing) R.drawable.ic_media_pause_dark else R.drawable.ic_media_play_dark
+        )
+        updateWave(holder, playing)
 
         holder?.image?.setOnClickListener {
             if (mediaPlayer.isPlaying) {
                 holder.image.setImageResource(R.drawable.ic_media_play_dark)
+                updateWave(holder, false)
                 stopSound()
                 if (item != currentPlaying) {
                     notifyItemChanged(currentPlayingPosition)
@@ -82,9 +94,35 @@ class SoundAdapter(items: List<SoundInfo?>?) : ExtendedRVAdapter<SoundInfo?>(ite
     private fun setAndPlaySound(holder: ExtendedViewHolder?, position: Int, item: SoundInfo?) {
         holder?.image?.setImageResource(R.drawable.ic_media_pause_dark)
         playSound(item)
-        mediaPlayer.setOnCompletionListener { holder?.image?.setImageResource(R.drawable.ic_media_play_dark) }
+        updateWave(holder, mediaPlayer.isPlaying)
+        mediaPlayer.setOnCompletionListener {
+            holder?.image?.setImageResource(R.drawable.ic_media_play_dark)
+            updateWave(holder, false)
+        }
         currentPlaying = item
         currentPlayingPosition = position
+    }
+
+    private fun updateWave(holder: ExtendedViewHolder?, playing: Boolean) {
+        val wave = holder?.itemView?.findViewById<View>(R.id.sound_wave) ?: return
+        wave.animate().cancel()
+        if (playing) {
+            wave.alpha = 1f
+            wave.scaleY = 0.55f
+            wave.animate()
+                .scaleY(1.25f)
+                .setDuration(340L)
+                .setInterpolator(AccelerateDecelerateInterpolator())
+                .withEndAction {
+                    if (mediaPlayer.isPlaying) {
+                        updateWave(holder, true)
+                    }
+                }
+                .start()
+        } else {
+            wave.alpha = 0.45f
+            wave.scaleY = 1f
+        }
     }
 
     private fun getSoundDuration(sound: SoundInfo): String {

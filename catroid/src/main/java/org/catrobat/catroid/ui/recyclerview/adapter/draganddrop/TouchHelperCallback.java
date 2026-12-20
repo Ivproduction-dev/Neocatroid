@@ -25,6 +25,8 @@ package org.catrobat.catroid.ui.recyclerview.adapter.draganddrop;
 
 import org.catrobat.catroid.R;
 
+import com.google.android.material.card.MaterialCardView;
+
 import androidx.recyclerview.widget.ItemTouchHelper;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -51,17 +53,35 @@ public class TouchHelperCallback extends ItemTouchHelper.Callback {
 
 	@Override
 	public void onSelectedChanged(RecyclerView.ViewHolder viewHolder, int actionState) {
-		switch (actionState) {
-			case ItemTouchHelper.ACTION_STATE_DRAG:
+		if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && viewHolder != null) {
+			if (viewHolder.itemView instanceof MaterialCardView) {
+				viewHolder.itemView.animate().cancel();
+				viewHolder.itemView.animate()
+						.scaleX(1.03f)
+						.scaleY(1.03f)
+						.alpha(0.96f)
+						.setDuration(160L)
+						.start();
+			} else {
 				viewHolder.itemView.setBackgroundResource(R.drawable.button_background_pressed);
-				break;
+			}
 		}
 	}
 
 	@Override
 	public void clearView(RecyclerView recyclerView, RecyclerView.ViewHolder viewHolder) {
 		super.clearView(recyclerView, viewHolder);
-		viewHolder.itemView.setBackgroundResource(R.drawable.button_background_selector);
+		if (viewHolder.itemView instanceof MaterialCardView) {
+			viewHolder.itemView.animate().cancel();
+			viewHolder.itemView.animate()
+					.scaleX(1f)
+					.scaleY(1f)
+					.alpha(1f)
+					.setDuration(160L)
+					.start();
+		} else {
+			viewHolder.itemView.setBackgroundResource(R.drawable.button_background_selector);
+		}
 	}
 
 	@Override
