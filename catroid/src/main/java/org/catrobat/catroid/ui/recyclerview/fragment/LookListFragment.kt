@@ -377,15 +377,14 @@ class LookListFragment : RecyclerViewFragment<LookData?>() {
             R.id.editor3d,
             R.id.edit,
             R.id.from_local,
-            R.id.from_library
+            R.id.from_library,
+            R.id.scene_transition
         )
         val popupMenu = UiUtils.createSettingsPopUpMenu(view, requireContext(), R.menu
             .menu_project_activity, hiddenOptionMenuIds)
 
         val hitboxMenuItem = popupMenu.menu.add(0, HITBOX_EDITOR_MENU_ID, 0, R.string.hitbox_editor_menu)
-        if (item is TilemapLookData) {
-            hitboxMenuItem.isVisible = false
-        }
+        hitboxMenuItem.isVisible = false
 
         popupMenu.setOnMenuItemClickListener { menuItem ->
             when (menuItem.itemId) {

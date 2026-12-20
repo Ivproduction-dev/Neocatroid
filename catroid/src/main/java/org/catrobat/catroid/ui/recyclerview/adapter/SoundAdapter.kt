@@ -127,14 +127,23 @@ class SoundAdapter(items: List<SoundInfo?>?) : ExtendedRVAdapter<SoundInfo?>(ite
 
     private fun getSoundDuration(sound: SoundInfo): String {
         val metadataRetriever = MediaMetadataRetriever()
-        metadataRetriever.setDataSource(sound.file?.absolutePath)
-
-        var duration = metadataRetriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                ?.toLong() ?: 0
-
-        duration =
-            if (duration / SOUND_DURATION_DIVISOR == 0L) 1 else duration / SOUND_DURATION_DIVISOR
-        return DateUtils.formatElapsedTime(duration)
+        return try {
+            metadataRetriever.setDataSource(sound.file?.absolutePath)
+            var duration = metadataRetriever
+                .extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull() ?: 0
+            duration =
+                if (duration / SOUND_DURATION_DIVISOR == 0L) 1 else duration / SOUND_DURATION_DIVISOR
+            DateUtils.formatElapsedTime(duration)
+        } catch (e: Exception) {
+            DateUtils.formatElapsedTime(0)
+        } finally {
+            try {
+                metadataRetriever.release()
+            } catch (e: Exception) {
+                Log.e("[ERROR]", Log.getStackTraceString(e))
+            }
+        }
     }
 
     private fun playSound(sound: SoundInfo?) {
@@ -144,7 +153,7 @@ class SoundAdapter(items: List<SoundInfo?>?) : ExtendedRVAdapter<SoundInfo?>(ite
             mediaPlayer.setDataSource(sound?.file?.absolutePath)
             mediaPlayer.prepare()
             mediaPlayer.start()
-        } catch (e: IOException) {
+        } catch (e: Exception) {
             Log.e("[ERROR]", Log.getStackTraceString(e))
         }
     }

@@ -69,6 +69,7 @@ import org.catrobat.catroid.ui.ProjectActivity;
 import org.catrobat.catroid.ui.recyclerview.controller.SceneController;
 import org.catrobat.catroid.ui.recyclerview.controller.SpriteController;
 import org.catrobat.catroid.ui.SpriteActivity;
+import org.catrobat.catroid.utils.MediaFormatValidator;
 import org.catrobat.catroid.ui.recyclerview.util.UniqueNameProvider;
 import org.catrobat.catroid.ui.SettingsActivity;
 import org.catrobat.catroid.soundrecorder.SoundRecorderActivity;
@@ -1496,8 +1497,9 @@ if (resultCode != RESULT_OK && (requestCode == REQUEST_LOOK_FILE
 			try {
 				Uri uri = requestCode == REQUEST_LOOK_CAMERA
 						? new ImportFromCameraLauncher(this).getCacheCameraUri() : (data != null ? data.getData() : null);
-				addLookFromUri(pendingLookSprite, uri);
-				Toast.makeText(this, "Образ добавлен!", Toast.LENGTH_SHORT).show();
+				if (addLookFromUri(pendingLookSprite, uri)) {
+					Toast.makeText(this, "Образ добавлен!", Toast.LENGTH_SHORT).show();
+				}
 			} catch (Exception e) {
 				Toast.makeText(this, "Не удалось добавить образ", Toast.LENGTH_SHORT).show();
 			} finally {
@@ -1508,8 +1510,9 @@ if (resultCode != RESULT_OK && (requestCode == REQUEST_LOOK_FILE
 		if (resultCode == RESULT_OK && pendingSoundSprite != null
 				&& (requestCode == REQUEST_SOUND_FILE || requestCode == REQUEST_SOUND_RECORD)) {
 			try {
-				addSoundFromUri(pendingSoundSprite, data != null ? data.getData() : null);
-				Toast.makeText(this, "Звук добавлен!", Toast.LENGTH_SHORT).show();
+				if (addSoundFromUri(pendingSoundSprite, data != null ? data.getData() : null)) {
+					Toast.makeText(this, "Звук добавлен!", Toast.LENGTH_SHORT).show();
+				}
 			} catch (Exception e) {
 				Toast.makeText(this, "Не удалось добавить звук", Toast.LENGTH_SHORT).show();
 			} finally {
@@ -1583,8 +1586,12 @@ if (resultCode != RESULT_OK && (requestCode == REQUEST_LOOK_FILE
 		}
 	}
 
-	private void addLookFromUri(Sprite targetSprite, Uri uri) throws IOException {
+	private boolean addLookFromUri(Sprite targetSprite, Uri uri) throws IOException {
 		if (uri == null) throw new IOException("URI изображения отсутствует");
+		if (!MediaFormatValidator.isValidImage(this, uri)) {
+			Toast.makeText(this, R.string.wrong_format, Toast.LENGTH_SHORT).show();
+			return false;
+		}
 		String name = new UniqueNameProvider().getUniqueNameInNameables(
 				targetSprite.getName() + "_look", targetSprite.getLookList());
 		File imageDirectory = new File(scene.getDirectory(), Constants.IMAGE_DIRECTORY_NAME);
@@ -1596,10 +1603,15 @@ if (resultCode != RESULT_OK && (requestCode == REQUEST_LOOK_FILE
 		look.getCollisionInformation().calculate();
 		refreshAfterModelChange();
 		persistProjectAsync();
+		return true;
 	}
 
-	private void addSoundFromUri(Sprite targetSprite, Uri uri) throws IOException {
+	private boolean addSoundFromUri(Sprite targetSprite, Uri uri) throws IOException {
 		if (uri == null) throw new IOException("URI звука отсутствует");
+		if (!MediaFormatValidator.isValidSound(this, uri)) {
+			Toast.makeText(this, R.string.wrong_format, Toast.LENGTH_SHORT).show();
+			return false;
+		}
 		String name = new UniqueNameProvider().getUniqueNameInNameables(
 				targetSprite.getName() + "_sound", targetSprite.getSoundList());
 		File soundDirectory = new File(scene.getDirectory(), Constants.SOUND_DIRECTORY_NAME);
@@ -1609,5 +1621,6 @@ if (resultCode != RESULT_OK && (requestCode == REQUEST_LOOK_FILE
 		targetSprite.getSoundList().add(new SoundInfo(name, file));
 		refreshAfterModelChange();
 		persistProjectAsync();
+		return true;
 	}
 }

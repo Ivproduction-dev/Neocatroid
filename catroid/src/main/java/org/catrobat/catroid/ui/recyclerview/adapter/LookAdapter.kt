@@ -36,9 +36,22 @@ class LookAdapter(items: List<LookData?>?) : ExtendedRVAdapter<LookData?>(items)
         animateCardIn(holder, position)
         val item = items[position]
         holder.title.text = item?.name
-        holder.image.setImageBitmap(item?.thumbnailBitmap)
+        val thumbnail = try {
+            item?.thumbnailBitmap
+        } catch (e: Exception) {
+            null
+        }
+        if (thumbnail != null) {
+            holder.image.setImageBitmap(thumbnail)
+        } else {
+            holder.image.setImageResource(R.drawable.ic_placeholder)
+        }
         if (showDetails) {
-            val measure = item?.measure
+            val measure = try {
+                item?.measure
+            } catch (e: Exception) {
+                null
+            }
             val measureString = measure?.get(0).toString() + " x " + measure?.get(1)
             val context = holder.itemView.context
             holder.details.text = String.format(

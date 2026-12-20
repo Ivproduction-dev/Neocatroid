@@ -89,6 +89,7 @@ import org.catrobat.catroid.ui.recyclerview.fragment.SoundListFragment;
 import org.catrobat.catroid.ui.recyclerview.util.UniqueNameProvider;
 import org.catrobat.catroid.ui.settingsfragments.SettingsFragment;
 import org.catrobat.catroid.ui.workspace.WorkspaceLayout;
+import org.catrobat.catroid.utils.MediaFormatValidator;
 import org.catrobat.catroid.utils.SnackbarUtil;
 import org.catrobat.catroid.utils.ToastUtil;
 import org.catrobat.catroid.utils.Utils;
@@ -943,6 +944,10 @@ public class SpriteActivity extends BaseActivity {
 	}
 
 	private void addSpriteFromUri(final Uri uri, String imageExtension) {
+		if (!MediaFormatValidator.isValidImage(this, uri)) {
+			ToastUtil.showError(this, R.string.wrong_format);
+			return;
+		}
 		final Bundle placementData = visualPlacementResult;
 		visualPlacementResult = null;
 		String resolvedName;
@@ -1028,6 +1033,10 @@ public class SpriteActivity extends BaseActivity {
 	}
 
 	private void addBackgroundFromUri(Uri uri, String imageExtension) {
+		if (!MediaFormatValidator.isValidImage(this, uri)) {
+			ToastUtil.showError(this, R.string.wrong_format);
+			return;
+		}
 		String resolvedFileName = StorageOperations.resolveFileName(getContentResolver(), uri);
 		String lookDataName;
 		String lookFileName;
@@ -1066,6 +1075,10 @@ public class SpriteActivity extends BaseActivity {
 	}
 
 	private void addLookFromUri(Uri uri, String imageExtension) {
+		if (!MediaFormatValidator.isValidImage(this, uri)) {
+			ToastUtil.showError(this, R.string.wrong_format);
+			return;
+		}
 		String resolvedFileName = StorageOperations.resolveFileName(getContentResolver(), uri);
 		String lookDataName;
 		String lookFileName;
@@ -1100,6 +1113,10 @@ public class SpriteActivity extends BaseActivity {
 	}
 
 	private void addSoundFromUri(Uri uri) {
+		if (!MediaFormatValidator.isValidSound(this, uri)) {
+			ToastUtil.showError(this, R.string.wrong_format);
+			return;
+		}
 		String resolvedFileName = StorageOperations.resolveFileName(getContentResolver(), uri);
 		String soundInfoName;
 		String soundFileName;
