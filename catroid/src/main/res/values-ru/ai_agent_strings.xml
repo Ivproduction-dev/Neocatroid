@@ -1,23 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string formatted="false" name="ai_agent_no_model">Нет</string>
-    <string name="ai_agent_choose_provider_title">Выберите Провайдера ИИ</string>
+    <string name="ai_agent_choose_provider_title">Провайдер ИИ</string>
     <string name="ai_agent_enter_api_key_hint">Введите API Key для %1$s...</string>
     <string name="ai_agent_api_key_dialog_title">API Key для %1$s</string>
     <string name="ai_agent_api_key_saved_toast">API Key сохранен для %1$s!</string>
     <string name="ai_agent_fetching_models">Запрос списка моделей из API ключа %1$s...</string>
     <string name="ai_agent_enter_model_manually">Ввести имя модели вручную...</string>
     <string name="ai_agent_models_title">Модели из API-ключа (%1$s)</string>
-    <string name="ai_agent_switch_provider">Сменить Провайдер</string>
+    <string name="ai_agent_switch_provider">Сменить провайдера</string>
     <string name="ai_agent_custom_model_hint">Имя модели (например, gpt-4o, deepseek-chat, claude-3-5-sonnet)...</string>
     <string name="ai_agent_custom_model_title">Ручной ввод модели (%1$s)</string>
     <string name="ai_agent_custom_model_set">Установлена кастомная модель: %1$s</string>
     <string formatted="false" name="ai_agent_pref_title">AI Агент</string>
-    <string formatted="false" name="ai_agent_pref_summary">Интеллектуальный помощник для разработки проектов</string>
+    <string formatted="false" name="ai_agent_pref_summary">AI помощник с локальными моделями</string>
     <string formatted="false" name="ai_agent_enabled_title">Включить AI Агента</string>
-    <string formatted="false" name="ai_agent_enabled_summary">Включить AI Агента для помощи в разработке проектов</string>
+    <string formatted="false" name="ai_agent_enabled_summary">AI помощь внутри проекта</string>
     <string formatted="false" name="ai_agent_chat_title">Открыть чат с AI</string>
-    <string formatted="false" name="ai_agent_chat_summary">Начать разговор с AI Агентом</string>
+    <string formatted="false" name="ai_agent_chat_summary">Чат с AI агентом</string>
     <string formatted="false" name="ai_agent_chat_title_short">AI Чат</string>
     <string formatted="false" name="ai_agent_chat_hint">Спроси меня о своём проекте…</string>
     <string formatted="false" name="ai_agent_send">Отправить</string>
@@ -27,22 +27,22 @@
     <string formatted="false" name="ai_agent_clear_history_message">Удалить все сообщения в текущем разговоре?</string>
     <string formatted="false" name="ai_agent_model_category">Модель</string>
     <string formatted="false" name="ai_agent_model_title">Активная модель</string>
-    <string formatted="false" name="ai_agent_model_summary">Выберите GGUF модель для инференса</string>
+    <string formatted="false" name="ai_agent_model_summary">Выбери GGUF модель</string>
     <string formatted="false" name="ai_agent_download_title">Скачать модель</string>
     <string formatted="false" name="ai_agent_download_summary">Скачать GGUF языковую модель</string>
     <string formatted="false" name="ai_agent_delete_title">Удалить модель</string>
     <string formatted="false" name="ai_agent_delete_summary">Удалить скачанную модель</string>
     <string formatted="false" name="ai_agent_behavior_category">Поведение</string>
     <string formatted="false" name="ai_agent_auto_read_title">Авто-чтение проекта</string>
-    <string formatted="false" name="ai_agent_auto_read_summary">Автоматически анализировать проект перед ответом</string>
+    <string formatted="false" name="ai_agent_auto_read_summary">Читать проект перед каждым ответом</string>
     <string formatted="false" name="ai_agent_auto_modify_title">Авто-изменение проекта</string>
-    <string formatted="false" name="ai_agent_auto_modify_summary">Разрешить AI автоматически применять изменения</string>
+    <string formatted="false" name="ai_agent_auto_modify_summary">AI сам применяет изменения</string>
     <string formatted="false" name="ai_agent_confirm_title">Подтверждение изменений</string>
     <string formatted="false" name="ai_agent_confirm_summary">Спрашивать перед применением изменений в проекте</string>
 
     <!-- Dialog подтверждения изменений -->
     <string formatted="false" name="ai_agent_confirm_changes_title">Применить изменения в проекте?</string>
-    <string formatted="false" name="ai_agent_confirm_changes_message">AI Агент хочет изменить ваш проект:</string>
+    <string formatted="false" name="ai_agent_confirm_changes_message">AI агент хочет изменить проект:</string>
     <string formatted="false" name="ai_agent_apply">Применить</string>
     <string formatted="false" name="ai_agent_cancel">Отмена</string>
     <string formatted="false" name="ai_agent_params_category">Параметры</string>
@@ -51,16 +51,16 @@
     <string formatted="false" name="ai_agent_max_tool_calls_title">Макс. вызовов инструментов</string>
     <string formatted="false" name="ai_agent_max_tool_calls_summary">Максимальное количество вызовов инструментов за цикл</string>
     <string formatted="false" name="ai_agent_reasoning_title">Уровень рассуждения</string>
-    <string formatted="false" name="ai_agent_reasoning_summary">Глубина размышлений для моделей с поддержкой (Gemini thinking, OpenAI reasoning_effort, OpenRouter reasoning, Claude extended thinking). Используется вместе с вашим API-ключом</string>
+    <string formatted="false" name="ai_agent_reasoning_summary">Глубина размышлений у моделей, которые умеют. Нужен твой API ключ</string>
     <string formatted="false" name="ai_agent_memory_category">Память</string>
     <string formatted="false" name="ai_agent_clear_history_title">Очистить историю</string>
     <string formatted="false" name="ai_agent_clear_history_summary">Сбросить историю разговора</string>
     <string formatted="false" name="ai_agent_clear_memory_title">Очистить память</string>
-    <string formatted="false" name="ai_agent_clear_memory_summary">Удалить все сохранённые воспоминания и кэш</string>
+    <string formatted="false" name="ai_agent_clear_memory_summary">Удалить сохранённую память и кэш</string>
     <string formatted="false" name="ai_agent_tool_history_title">История инструментов</string>
-    <string formatted="false" name="ai_agent_tool_history_summary">Просмотреть последние вызовы инструментов</string>
+    <string formatted="false" name="ai_agent_tool_history_summary">Последние вызовы инструментов</string>
     <string formatted="false" name="ai_agent_download_dialog_title">Скачать AI модель</string>
-    <string formatted="false" name="ai_agent_download_dialog_message">Выберите модель для скачивания:</string>
+    <string formatted="false" name="ai_agent_download_dialog_message">Выбери модель:</string>
     <string formatted="false" name="ai_agent_download_started">Скачивание начато: %s</string>
     <string formatted="false" name="ai_agent_download_complete">Скачивание завершено: %s</string>
     <string formatted="false" name="ai_agent_download_failed">Ошибка скачивания: %s</string>
@@ -71,7 +71,7 @@
     <string formatted="false" name="ai_model_none">Нет (выключено)</string>
     <string formatted="false" name="ai_model_qwen_0_5b">Qwen 2.5 0.5B (Быстрый)</string>
     <string formatted="false" name="ai_model_qwen_1b">Qwen 2.5 1B (Сбалансированный)</string>
-    <string formatted="false" name="ai_model_qwen_3b">Qwen 2.5 3B (Мощный)</string>
+    <string formatted="false" name="ai_model_qwen_3b">Qwen 2.5 3B (Сильный)</string>
     <string formatted="false" name="ai_model_qwen_7b">Qwen 2.5 7B (Максимум)</string>
     <string formatted="false" name="ai_agent_avatar_label">AI</string>
     <string formatted="false" name="ai_agent_thinking">AI Агент думает…</string>

@@ -39,7 +39,7 @@
     <string name="physics_warning_message">This project was created in an older version. It is highly recommended to update the physics cache now to prevent crashes and freezes. P.S. recommend to update it in Project Options</string>
     <string name="physics_warning_update_now">Update Now</string>
     <string name="physics_warning_later">Later</string>
-    <string name="physics_warning_updating">Updating physics cache, please wait...</string>
+    <string name="physics_warning_updating">Updating physics cache, wait...</string>
     <string name="physics_warning_success">Physics cache updated successfully!</string>
     <string name="physics_warning_error">Error updating physics cache.</string>
 
@@ -58,13 +58,13 @@
     <string name="menu_enable_indentation">Enable Indentation</string>
     <string name="menu_disable_indentation">Disable Indentation</string>
     <string name="free_window_mode_stage">Windowed player mode</string>
-    <string name="free_window_mode_stage_sum">Run the scene in a floating, resizable window</string>
+    <string name="free_window_mode_stage_sum">Run the scene in a floating window you can resize</string>
 
     <string name="free_window_mode_project">Single window project</string>
-    <string name="free_window_mode_project_sum">Display scenes, sprites, scripts, and looks on one screen</string>
+    <string name="free_window_mode_project_sum">Scenes, sprites, scripts and looks on one screen</string>
 
     <string name="free_window_mode">Free window mode</string>
-    <string name="free_window_mode_sum">Allow to drag-n-drop windows</string>
+    <string name="free_window_mode_sum">Drag windows around</string>
 
     <string name="debug_menu_global_data">GLOBAL DATA</string>
     <string name="debug_menu_sprite">SPRITE</string>
@@ -489,7 +489,7 @@
     <string name="editor_3d_file_name_invalid">Invalid file name</string>
     <string name="editor_3d_scene_saved">Scene saved to %1$s</string>
     <string name="editor_3d_scene_save_failed">Failed to save scene. Check free space.</string>
-    <string name="editor_3d_engine_not_ready">3D engine is starting, please wait…</string>
+    <string name="editor_3d_engine_not_ready">3D engine is starting, wait...</string>
     <string name="editor_3d_no_keyframes">Add at least one keyframe first</string>
     <string name="editor_3d_load_scene">Load Scene</string>
     <string name="editor_3d_no_scenes_found">No saved scenes (.rscene) found.</string>
@@ -515,7 +515,7 @@
     <string name="editor_3d_restart_engine_msg">Applying these settings requires reloading the 3D editor. Unsaved changes might be lost. Continue?</string>
     <string name="editor_3d_restart_btn">Restart</string>
     <string name="editor_3d_engine_restarted">3D Engine restarted with new settings.</string>
-    <string name="editor_3d_invalid_numbers">Please enter valid numbers.</string>
+    <string name="editor_3d_invalid_numbers">Enter valid numbers.</string>
     <string name="editor_3d_cannot_access_files">Cannot access project files.</string>
     <string name="editor_3d_no_textures_found">No suitable image files found in project.</string>
     <string name="editor_3d_select_skybox">Select Skybox Texture</string>
@@ -1751,7 +1751,7 @@
 <string name="brick_run_shell2" formatted="false">and save output to</string>
 <string name="brick_run_shell" formatted="false">Execute command</string>
 <string formatted="false" name="preference_title_old_drag">Old drag and drop mode</string>
-<string formatted="false" name="preference_title_old_dragd">Enables drag and drop mode for blocks from Pocket Code 1.2.4</string>
+<string formatted="false" name="preference_title_old_dragd">Old block drag and drop from Pocket Code 1.2.4</string>
 <string name="brick_when_back_pressed" formatted="false">When back pressed</string>
 <string name="brick_when_project_exits" formatted="false">When project exits</string>
 <string name="brick_when_app_minimized" formatted="false">When app minimized</string>
@@ -2154,8 +2154,8 @@
 <string formatted="false" name="formula_editor_function_distance">levenshtein distance</string>
 <string formatted="false" name="formula_editor_function_distance_parameter">(\'panda\', \'lavanda\')</string>
 <string formatted="false" name="ai_assist">AI assistant</string>
-<string formatted="false" name="preference_description_ai_assistant">AI assistant analyzes your project and suggests blocks every 5 seconds. Enable in bricks editor.</string>
-<string formatted="false" name="ai_assist_no_suggestions">No suggestions at this time. Try adding more blocks to your project.</string>
+<string formatted="false" name="preference_description_ai_assistant">Suggests blocks every 5 seconds. Turn it on in the block editor.</string>
+<string formatted="false" name="ai_assist_no_suggestions">No suggestions yet. Add a few more blocks.</string>
 <string formatted="false" name="delete_web">Delete Native View</string>
 <string formatted="false" name="create_web_url">Create WebView with name</string>
 <string formatted="false" name="create_web_url2">URL</string>
@@ -2451,10 +2451,10 @@
 <string formatted="false" name="preference_description_cast_feature_globally_enabled">Show cast button and enable cast projects</string>
 <string formatted="false" name="preference_title_enable_plot_bricks">Plot extension</string>
 <string formatted="false" name="preference_title_enable_neural_bricks">Neural Network extension</string>
-<string formatted="false" name="preference_description_internet_bricks">It expands the possibilities of interacting with the Internet and allows you to create local servers.</string>
+<string formatted="false" name="preference_description_internet_bricks">Internet blocks and local servers</string>
 <string formatted="false" name="category_internet">Internet</string>
 <string formatted="false" name="category_preload">Preload</string>
-<string formatted="false" name="preference_description_pocketensor_bricks">Adds support for working with tensors and allows you to create AI models.</string>
+<string formatted="false" name="preference_description_pocketensor_bricks">Tensor blocks for AI models</string>
 <string formatted="false" name="pocketensor">PockeTensor</string>
 <string formatted="false" name="pathfinder">Pathfinder</string>
 <string formatted="false" name="preference_description_transition_bricks">Adds blocks for scene transitions (fade, slide, crossfade)</string>
@@ -2463,11 +2463,11 @@
 <string formatted="false" name="preference_description_fast2d_bricks">Adds blocks for the new 2D rendering system (more complex, but optimized)</string>
 <string formatted="false" name="fast2d">Fast 2D</string>
 <string formatted="false" name="preference_title_enable_internet_bricks">Internet Extension</string>
-<string formatted="false" name="preference_description_neural_bricks">allows you to use Gemini models and create yur own neural networks</string>
+<string formatted="false" name="preference_description_neural_bricks">Gemini models and your own neural networks</string>
 <string formatted="false" name="preference_title_enable_threed_bricks">3D Extension</string>
 <string formatted="false" name="preference_title_enable_neo3d_bricks">3D V2 Extension</string>
-<string formatted="false" name="preference_description_neo3d">Allows to create new generation 3D scenes and projects</string>
-<string formatted="false" name="preference_description_threed">Allows to create 3D scenes and projects</string>
+<string formatted="false" name="preference_description_neo3d">3D scenes and projects, new version</string>
+<string formatted="false" name="preference_description_threed">3D scenes and projects</string>
 <string formatted="false" name="preference_title_enable_nfc_bricks">Near Field Communication extension</string>
 <string formatted="false" name="preference_description_nfc_bricks">Allow the app to use NFC tags in projects</string>
 <string formatted="false" name="preference_title_enable_crash_reports">Sending anonymous crash reports</string>
@@ -2485,7 +2485,7 @@
 <string formatted="false" name="preference_raspi_port">Raspberry Pi port</string>
 <string formatted="false" name="preference_title_multiplayer_variables_enabled">Multiplayer extension</string>
 <string formatted="false" name="preference_title_enable_test_bricks">Testing extension</string>
-<string formatted="false" name="preference_description_test_bricks">Allows to create tests</string>
+<string formatted="false" name="preference_description_test_bricks">Blocks for tests</string>
 <string formatted="false" name="beta">BETA</string>
 <string formatted="false" name="error_request_timeout">Whoops! Our server did not respond in time, please try again later.</string>
 <string formatted="false" name="search_failed">Nothing found, please retry later.</string>
@@ -3420,7 +3420,7 @@
 <string formatted="false" name="error_new_project">Something went wrong while creating a new project.</string>
 <string formatted="false" name="error_rename_scene">Something went wrong while renaming the scene.</string>
 <string formatted="false" name="error_load_project">Something went wrong while loading the project.</string>
-<string formatted="false" name="error_no_project_loaded">No active project to launch. Open or create a project first.</string>
+<string formatted="false" name="error_no_project_loaded">No project open. Open or create one first.</string>
 <string formatted="false" name="error_screenshot_failed">Something went wrong while saving the preview image.</string>
 <string formatted="false" name="error_internet_connection">An unknown error occurred. Check your Internet connection.</string>
 <string formatted="false" name="error_project_compatibility">The project is not compatible with this version of the app.</string>
@@ -4394,7 +4394,7 @@
 <string name="add_font_invalid">Only .ttf and .otf fonts are supported</string>
 <string name="help_content_symmetry">Draw with automatic horizontal and vertical mirror symmetry.</string>
 <string name="help_content_color_replace">Replace a targeted color with your current color across the layer.</string>
-<string name="help_content_pattern">Paint with repeating seamless textures like brick, grass, or stone.</string>
+<string name="help_content_pattern">Paint with repeating textures: brick, grass, stone.</string>
 <string name="button_apply">Apply</string>
 <string name="button_checkmark">Checkmark</string>
 <string name="gallery">Gallery</string>
@@ -4568,7 +4568,7 @@ For precise details of the license see the link below.</string>
 <string name="intro_bottom_navigation_tools_description">Switch to the tool you want to use.</string>
 <string name="intro_bottom_navigation_current_description">Shows the currently used tool and opens its options.</string>
 <string name="intro_bottom_navigation_color_description">Shows the currently used color and opens the color picker.</string>
-<string name="intro_bottom_navigation_layers_description">Opens the layer menu and lets you manage your layers.</string>
+<string name="intro_bottom_navigation_layers_description">Opens the layer menu.</string>
 <string name="pocketpaint_tool_icon_description">Current tool icon</string>
 <string name="dialog_scale_title">Image is too big to load</string>
 <string name="dialog_scale_message">The image is too big to load. Tap OK to scale down the image automatically.</string>
@@ -5070,18 +5070,18 @@ needs read and write access to it. You can always change permissions through you
 <string name="formula_crypto_hex_encode" formatted="false">Hex_код</string>
 <string name="formula_crypto_generate_random_bytes_param" formatted="false">(длина)</string>
     <string-array name="loading_facts">
-        <item>Did you know? Catrobat is a visual programming language for creating games, stories and animations.</item>
-        <item>NeoCatroid is a fork of Catrobat/Catroid with built-in 3D support.</item>
-        <item>You can publish your own apps directly from the project options menu.</item>
-        <item>Blocks can be combined into custom procedures to keep your code tidy.</item>
-        <item>The first visual programming languages appeared back in the 1960s with Logo.</item>
-        <item>NeoCatroid can build a standalone Windows player for your project.</item>
-        <item>Sprites can talk to each other using broadcast messages.</item>
-        <item>You can add physics to your objects with just a few blocks.</item>
-        <item>Lists let you store many values under a single variable name.</item>
-        <item>Cloning sprites is a great way to create many similar enemies or particles.</item>
-        <item>Almost any value on the stage can be read by a sensor block.</item>
-        <item>You can back up your projects and restore them later from a zip file.</item>
+        <item>Catrobat is blocks for games, stories and animations.</item>
+        <item>NeoCatroid is a Catrobat fork with 3D built in.</item>
+        <item>You can publish your app from the project menu.</item>
+        <item>Custom blocks keep long scripts shorter.</item>
+        <item>Visual programming started back in the 1960s with Logo.</item>
+        <item>NeoCatroid can build a Windows player for your project.</item>
+        <item>Sprites talk to each other with broadcast messages.</item>
+        <item>Physics is just a few blocks.</item>
+        <item>A list holds many values under one name.</item>
+        <item>Clones are handy for enemies and particles.</item>
+        <item>Sensor blocks read almost anything on stage.</item>
+        <item>Back up a project as zip and restore it later.</item>
     </string-array>
 
     <string name="export_as_apk_v3">APK Builder V4</string>
@@ -5095,7 +5095,7 @@ needs read and write access to it. You can always change permissions through you
     <string name="v3_initializing">Initializing runtime…</string>
     <string name="v3_starting">Starting game…</string>
     <string name="v3_load_failed">Failed to load project</string>
-    <string name="v3_fun_fact_prefix">Fun fact: %s</string>
+    <string name="v3_fun_fact_prefix">Fact: %s</string>
 
     <string name="v3_building_apk">Building APK…</string>
     <string name="v3_current_file">File: %1$s</string>
@@ -5122,7 +5122,7 @@ needs read and write access to it. You can always change permissions through you
     <string name="v3_step_firebase">Firebase</string>
     <string name="v3_step_loading_screen">Loading Screen</string>
     <string name="v3_loading_screen_title">Loading &amp; Compilation</string>
-    <string name="v3_loading_screen_hint">Choose how the loading and compilation screens look when your game starts.</string>
+    <string name="v3_loading_screen_hint">How the loading and compiling screens look at game start.</string>
     <string name="v3_loading_mode_auto">Auto (Theme)</string>
     <string name="v3_loading_mode_none">No UI (Black screen)</string>
     <string name="v3_loading_mode_custom">Custom UI</string>
@@ -5168,14 +5168,14 @@ needs read and write access to it. You can always change permissions through you
     <string name="v3_step4_badge">Build</string>
     <string name="v3_step5_badge">Screen</string>
     <string name="v3_template_full_title">Full Runtime Engine</string>
-    <string name="v3_template_full_sub">Loads entire project at once — all scenes, sprites, sounds. For powerful devices.</string>
+    <string name="v3_template_full_sub">Loads the whole project at once. Needs a fast device.</string>
     <string name="v3_template_light_title">Lite Runtime Engine</string>
     <string name="v3_template_light_sub">Loads scenes on demand, saves memory. For weaker devices.</string>
     <string name="v3_recommended_tag">RECOMMENDED</string>
     <string name="v3_summary_title">Ready to Assemble</string>
     <string name="v3_summary_local_speed">Fast local device compilation in 3–5 seconds without internet</string>
     <string name="v3_perm_detected_count">Auto-detected in project blocks: %1$d</string>
-    <string name="v3_debuggable_sub">Enables Android Studio debugging &amp; detailed runtime logcat</string>
+    <string name="v3_debuggable_sub">Android Studio debugging and logcat output</string>
     <string name="v3_icon_project_sub">Use project screenshot/cover</string>
     <string name="v3_icon_default_sub">Use default NeoCatroid game icon</string>
     <string name="v3_template_light_description">Uses less memory. Other scenes load when needed.</string>

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="create_object_draw">Draw</string>
-    <string name="create_object_gallery">Upload from gallery</string>
+    <string name="create_object_gallery">From gallery</string>
     <string name="create_object_backpack">Backpack</string>
-    <string name="creating_object">Creating your object...</string>
+    <string name="creating_object">Creating object...</string>
 </resources>
