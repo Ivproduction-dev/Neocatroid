@@ -393,6 +393,7 @@ android {
             initWith buildTypes.release
             minifyEnabled false
             shrinkResources false
+            crunchPngs false
             signingConfig rootProject.hasProperty("signingKeystore") ?
                     signingConfigs.signedRelease : signingConfigs.debug
             matchingFallbacks = ["release"]
@@ -493,6 +494,13 @@ android {
             // Python/QEMU блоки скрываются из палитры редактора
             buildConfigField "boolean", "FEATURE_PYQEMU_BRICKS_ENABLED", "false"
 
+            // AI assist выключен, llama не собираем
+            externalNativeBuild {
+                cmake {
+                    arguments "-DNEO_WITH_LLAMA=OFF"
+                }
+            }
+
             ndk {
                 abiFilters 'arm64-v8a'
             }
@@ -505,6 +513,13 @@ android {
 
             // Python/QEMU блоки скрываются из палитры редактора
             buildConfigField "boolean", "FEATURE_PYQEMU_BRICKS_ENABLED", "false"
+
+            // AI assist выключен, llama не собираем
+            externalNativeBuild {
+                cmake {
+                    arguments "-DNEO_WITH_LLAMA=OFF"
+                }
+            }
 
             ndk {
                 abiFilters 'arm64-v8a'
@@ -644,6 +659,7 @@ android.applicationVariants.all { variant ->
                     include '**/libcrypto.so'
                     include '**/libssl.so'
                     include '**/libexpat.so'
+                    include '**/libai_agent_jni.so'
                 })
             }
         }

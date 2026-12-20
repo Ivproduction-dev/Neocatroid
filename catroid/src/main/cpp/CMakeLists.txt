@@ -71,7 +71,12 @@ target_link_libraries(
 
 #
 # llama.cpp + AI Agent JNI
+# chat сборки передают -DNEO_WITH_LLAMA=OFF, там AI assist выключен
 #
+
+option(NEO_WITH_LLAMA "Build llama.cpp and ai_agent_jni" ON)
+
+if(NEO_WITH_LLAMA)
 
 if(ANDROID_ABI STREQUAL "arm64-v8a")
     set(GGML_CPU_ARM_ARCH "armv8-a" CACHE STRING "ARM arch for Android")
@@ -102,6 +107,8 @@ target_link_libraries(ai_agent_jni
     ${log-lib}
     ${dl-lib}
 )
+
+endif()
 
 set(PHYSICS_REPO_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/jolt)
 set(CROSS_PLATFORM_DETERMINISTIC OFF CACHE BOOL "" FORCE)
