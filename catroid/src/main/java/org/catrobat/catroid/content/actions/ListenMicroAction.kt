@@ -21,14 +21,13 @@ class ListenMicroAction : TemporalAction() {
         super.begin()
         Log.d("ListenMicro", "Started")
 
-        val durationSeconds = (time?.interpretFloat(scope) ?: 60f).coerceAtLeast(0.1f)
-        val totalMillis = (durationSeconds * 1000f).toLong()
+        val updateInterval = (time?.interpretFloat(scope)?.toLong() ?: 100L).coerceAtLeast(1L)
         val activity = StageActivity.activeStageActivity.get()
 
         activity?.runOnUiThread {
             audioAnalyzer.start()
 
-            countDownTimer = object : CountDownTimer(totalMillis, 100L) {
+            countDownTimer = object : CountDownTimer(60_000L, updateInterval) {
                 override fun onTick(millisUntilFinished: Long) {
                     VolumeManager.volume = audioAnalyzer.currentVolume
                     VolumeManager.frequency = audioAnalyzer.currentFrequency
