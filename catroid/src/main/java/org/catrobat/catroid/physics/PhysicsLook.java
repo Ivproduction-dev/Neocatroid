@@ -241,7 +241,22 @@ public class PhysicsLook extends Look {
 	@Override
 	public void setRotationMode(int mode) {
 		super.setRotationMode(mode);
+		if (physicsObject != null && !isRagdolled()) {
+			float physicalDirection = (-getMotionDirectionInUserInterfaceDimensionUnit()
+					+ DEGREE_UI_OFFSET) % FULL_CIRCLE_DEGREE;
+			physicsObject.setDirection(physicalDirection);
+			physicsObject.setFixedRotation(mode != ROTATION_STYLE_ALL_AROUND);
+		}
 		updatePhysicsObjectState(true);
+	}
+
+	@Override
+	public void setMotionDirectionInUserInterfaceDimensionUnit(float degrees) {
+		super.setMotionDirectionInUserInterfaceDimensionUnit(degrees);
+		if (physicsObject != null && !isRagdolled()) {
+			float physicalDirection = (-degrees + DEGREE_UI_OFFSET) % FULL_CIRCLE_DEGREE;
+			physicsObject.setDirection(physicalDirection);
+		}
 	}
 
 	@Override
