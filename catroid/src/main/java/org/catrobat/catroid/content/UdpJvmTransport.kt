@@ -127,6 +127,8 @@ class UdpJvmTransport(
             s.broadcast = true
             socket = s
         }
+        boundPort = s.localPort.takeIf { it > 0 }
+        running = true
         if (recvJob?.isActive != true) {
             val current = s
             recvJob = scope.launch { receiveLoop(current) }

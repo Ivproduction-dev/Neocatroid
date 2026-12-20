@@ -391,8 +391,17 @@ jboolean Java_org_catrobat_catroid_content_UdpNative_nativeSendTo(JNIEnv *env, j
         endpoint->boundPort = -1;
     }
     endpoint->recvActive.store(true);
+    endpoint->running.store(true);
     ensureRecvThreadLocked(endpoint);
-    return sendRaw(endpoint->fd, targetIp, port, data) ? JNI_TRUE : JNI_FALSE;
+    bool sent = sendRaw(endpoint->fd, targetIp, port, data);
+    if (endpoint->boundPort < 0) {
+        sockaddr_in boundAddr{};
+        socklen_t boundLen = sizeof(boundAddr);
+        if (getsockname(endpoint->fd, reinterpret_cast<sockaddr *>(&boundAddr), &boundLen) == 0) {
+            endpoint->boundPort = ntohs(boundAddr.sin_port);
+        }
+    }
+    return sent ? JNI_TRUE : JNI_FALSE;
 }
 
 jboolean Java_org_catrobat_catroid_content_UdpNative_nativeSendToPeer(JNIEnv *env, jobject, jlong handle,

@@ -31,6 +31,9 @@ class UdpEndpoint(val name: String) {
     @Volatile private var peerIp: String? = null
     @Volatile private var peerPort: Int? = null
     @Volatile private var listeningPort: Int? = null
+    @Volatile private var requestedPort: Int? = null
+    @Volatile private var lastSenderIp: String? = null
+    @Volatile private var lastSenderPort: Int? = null
     @Volatile private var transport: UdpTransport = createTransport()
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var pollJob: Job? = null
@@ -102,6 +105,23 @@ class UdpEndpoint(val name: String) {
             recordError("udp start failed: invalid port $port")
             return false
         }
+        synchronized(transportLock) {
+            val active = activeTransport(rebindAfterSwap = false)
+            val bound = active.getPort().toIntOrNull()?.takeIf { it > 0 }
+            if (active.isRunning() && bound != null &&
+                (requestedPort == port || (port == 0 && listeningPort != null))) {
+                listeningPort = bound
+                ensurePolling()
+                return true
+            }
+            if (port == 0 && bound != null && listeningPort == null) {
+                requestedPort = 0
+                listeningPort = bound
+                lastError = ""
+                ensurePolling()
+                return true
+            }
+        }
         val ok = synchronized(transportLock) {
             val active = activeTransport(rebindAfterSwap = false)
             active.stop()
@@ -111,6 +131,9 @@ class UdpEndpoint(val name: String) {
                     ?: port.takeIf { it > 0 }
             } else {
                 null
+            }
+            if (started) {
+                requestedPort = port
             }
             started
         }
@@ -132,6 +155,11 @@ class UdpEndpoint(val name: String) {
         sendGeneration++
         pollingWanted = false
         listeningPort = null
+        requestedPort = null
+        peerIp = null
+        peerPort = null
+        lastSenderIp = null
+        lastSenderPort = null
         synchronized(jobLock) {
             pollJob?.cancel()
             pollJob = null
@@ -145,6 +173,7 @@ class UdpEndpoint(val name: String) {
         }
         synchronized(transportLock) {
             transport.stop()
+            transport.disconnectPeer()
         }
     }
 
@@ -186,11 +215,13 @@ class UdpEndpoint(val name: String) {
     fun disconnectPeer() {
         peerIp = null
         peerPort = null
+        lastSenderIp = null
+        lastSenderPort = null
         transport.disconnectPeer()
     }
 
-    fun getPeerIp(): String = peerIp ?: ""
-    fun getPeerPort(): Int = peerPort ?: -1
+    fun getPeerIp(): String = peerIp ?: lastSenderIp ?: ""
+    fun getPeerPort(): Int = peerPort ?: lastSenderPort ?: -1
 
     fun sendTo(ip: String, port: Int, text: String): Boolean {
         val host = ip.trim()
@@ -455,6 +486,10 @@ class UdpEndpoint(val name: String) {
             }
         }
         for (m in fresh) {
+            if (m.fromIp.isNotEmpty() && m.fromPort > 0) {
+                lastSenderIp = m.fromIp
+                lastSenderPort = m.fromPort
+            }
             try {
                 UdpManager.fireUdpMessageEvent(m.text, m.fromIp, m.fromPort, name)
             } catch (e: CancellationException) {

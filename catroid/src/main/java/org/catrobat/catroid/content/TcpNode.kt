@@ -64,6 +64,7 @@ class TcpNode(val name: String) {
     private var lastMessageAt = 0L
     @Volatile private var lastActivityAt = 0L
     @Volatile private var pendingTarget: String? = null
+    @Volatile private var lastSenderSocket: Socket? = null
     @Volatile private var lastError: String = ""
 
     private var serverJob: Job? = null
@@ -177,6 +178,7 @@ class TcpNode(val name: String) {
         if (values.isEmpty()) {
             return
         }
+        lastActivityAt = System.currentTimeMillis()
         val datas = values.map { (it + "\n").toByteArray(Charsets.UTF_8) }
         synchronized(sendLock) {
             val targets: List<ClientConnection>
@@ -268,6 +270,7 @@ class TcpNode(val name: String) {
             connectedPort = null
             clientSocket = null
             pendingTarget = null
+            lastSenderSocket = null
         }
     }
 
@@ -352,6 +355,17 @@ class TcpNode(val name: String) {
     }
 
     fun getPeer(): String {
+        val sender = lastSenderSocket
+        if (sender != null && !sender.isClosed) {
+            synchronized(clients) {
+                if (clients.containsKey(sender)) {
+                    val address = sender.remoteSocketAddress as? InetSocketAddress
+                    if (address != null) {
+                        return address.hostString + ":" + address.port
+                    }
+                }
+            }
+        }
         val client = clientSocket
         if (client != null && !client.isClosed) {
             val ip = connectedIP
@@ -365,8 +379,8 @@ class TcpNode(val name: String) {
             }
         }
         synchronized(clients) {
-            for (socket in clients.keys) {
-                if (!socket.isClosed) {
+            for ((socket, connection) in clients) {
+                if (!socket.isClosed && !connection.pingOnly) {
                     val address = socket.remoteSocketAddress as? InetSocketAddress
                     if (address != null) {
                         return address.hostString + ":" + address.port
@@ -414,6 +428,7 @@ class TcpNode(val name: String) {
         @Volatile var suppressDisconnectEvent = false
         @Volatile var pingOnly = false
         @Volatile var sawRegularMessage = false
+        @Volatile var disconnectEventFired = false
 
         fun enqueue(data: ByteArray) {
             if (queue.trySend(data).isFailure) {
@@ -672,8 +687,12 @@ class TcpNode(val name: String) {
 
     private fun acceptClient(socket: Socket, respectLimit: Boolean): ClientConnection? {
         synchronized(clients) {
-            if (respectLimit && clients.size >= clientLimit.coerceAtLeast(1)) {
-                return null
+            if (respectLimit) {
+                val counted = clients.values.count { it.serverSide && !it.pingOnly }
+                if (counted >= clientLimit.coerceAtLeast(1) ||
+                    clients.size >= clientLimit.coerceAtLeast(1) + MAX_PING_CONNECTIONS) {
+                    return null
+                }
             }
             return try {
                 try {
@@ -702,6 +721,9 @@ class TcpNode(val name: String) {
         val connection: ClientConnection?
         synchronized(clients) {
             connection = clients.remove(socket)
+        }
+        if (lastSenderSocket === socket) {
+            lastSenderSocket = null
         }
         if (connection != null) {
             connection.close(suppressDisconnectEvent)
@@ -773,21 +795,16 @@ class TcpNode(val name: String) {
                     isBroadcast -> message.removePrefix(ALL_PREFIX)
                     else -> message
                 }
-                val isDuplicate: Boolean
+                lastSenderSocket = socket
                 synchronized(recentMessages) {
-                    val now = System.currentTimeMillis()
-                    isDuplicate = recentMessages.lastOrNull()?.text == cleanMessage &&
-                            now - lastMessageAt < DUPLICATE_WINDOW_MS
-                    if (!isDuplicate) {
-                        messageCount++
-                        recentMessages.addLast(StoredMessage(messageCount, cleanMessage))
-                        while (recentMessages.size > MAX_MESSAGES) {
-                            recentMessages.removeFirst()
-                        }
-                        lastMessageAt = now
+                    messageCount++
+                    recentMessages.addLast(StoredMessage(messageCount, cleanMessage))
+                    while (recentMessages.size > MAX_MESSAGES) {
+                        recentMessages.removeFirst()
                     }
+                    lastMessageAt = System.currentTimeMillis()
                 }
-                if (!isDuplicate) {
+                run {
                     LocalServer.fireTcpMessageEvent(cleanMessage, name)
                     if (isBroadcast && serverSocket != null) {
                         val data = (cleanMessage + "\n").toByteArray(Charsets.UTF_8)
@@ -807,12 +824,15 @@ class TcpNode(val name: String) {
                     }
                 }
             }
-            if (sawEof && isRunning && !socket.isClosed && !connection.pingOnly) {
+            if (sawEof && isRunning && !socket.isClosed && !connection.pingOnly &&
+                !connection.disconnectEventFired) {
+                connection.disconnectEventFired = true
                 LocalServer.fireTcpDisconnectedEvent("eof", name)
             }
         } catch (e: Exception) {
-            if (isRunning && !connection.pingOnly &&
+            if (isRunning && !connection.pingOnly && !connection.disconnectEventFired &&
                 (!socket.isClosed || !connection.suppressDisconnectEvent)) {
+                connection.disconnectEventFired = true
                 if (e is java.net.SocketTimeoutException) {
                     LocalServer.fireTcpDisconnectedEvent("timeout", name)
                 } else {
@@ -963,6 +983,7 @@ class TcpNode(val name: String) {
         const val PENDING_SEND_CAPACITY = 256
         const val SEND_WAIT_MS = 2000L
         const val ACCEPT_POLL_MS = 1000L
+        const val MAX_PING_CONNECTIONS = 8
 
         private val generationCounter = AtomicLong(0)
 
