@@ -874,7 +874,6 @@ public class Look extends Image {
 	private boolean drawCropped(Batch batch, TextureRegion region) {
 		if (region == null || lookData == null || lookData instanceof TilemapLookData
 				|| gifPlaying || spritesheetPlaying || hasCornerOffsets
-				|| (batch.getShader() != null && batch.getShader() != sharedShader)
 				|| (useCustomShader && batch.getShader() != sharedShader)
 				|| batch.getBlendSrcFunc() != GL20.GL_SRC_ALPHA
 				|| batch.getBlendDstFunc() != GL20.GL_ONE_MINUS_SRC_ALPHA
