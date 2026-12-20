@@ -165,10 +165,16 @@ class BrickCategoryFragment : ListFragment() {
             PointF(list.width / 2f, list.height.toFloat())
         }
         deckShuffleAnimator?.animateOut(anchor) {
+            exiting = false
             if (isAdded) {
                 then()
             }
         }
+    }
+
+    fun restoreAfterReturn() {
+        exiting = false
+        animateEnter()
     }
 
     override fun onDestroyView() {

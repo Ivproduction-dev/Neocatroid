@@ -519,6 +519,11 @@ public class SpriteActivity extends BaseActivity {
 			return true;
 		}
 
+		if (item.getItemId() == android.R.id.home) {
+			onBackPressed();
+			return true;
+		}
+
 		if (item.getItemId() == R.id.menu_undo && getCurrentFragment() instanceof LookListFragment) {
 			setUndoMenuItemVisibility(false);
 			showUndo(isUndoMenuItemVisible);
@@ -596,6 +601,11 @@ public class SpriteActivity extends BaseActivity {
 			}
 
 			getSupportFragmentManager().popBackStack();
+			Fragment categoryFragment = getSupportFragmentManager()
+					.findFragmentByTag(BrickCategoryFragment.BRICK_CATEGORY_FRAGMENT_TAG);
+			if (categoryFragment instanceof BrickCategoryFragment) {
+				((BrickCategoryFragment) categoryFragment).restoreAfterReturn();
+			}
 			return;
 		}
 		ViewGroup deckList = null;
