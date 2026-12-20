@@ -261,6 +261,9 @@ public class StageActivity extends AndroidApplication implements ContextProvider
 
 	private Map<String, WebViewCallback> webViewCallbacks = new HashMap<>();
 
+	private static final int FILE_CHOOSER_REQUEST_CODE = 1001;
+	private android.webkit.ValueCallback<Uri[]> webViewFilePathCallback;
+
 	private static final int EXPORT_FILE_REQUEST_CODE = 42;
 	private String sourceFileToExportPath;
 
@@ -885,21 +888,40 @@ public class StageActivity extends AndroidApplication implements ContextProvider
 
 
 	public void createWebViewWithUrl(String viewId, String url, int x, int y, int width, int height, float zIndex) {
-		if (url == null || !url.startsWith("https://")) {
-			Log.w(TAG, "Blocked WebView load: URL must start with https://: " + url);
-			return;
-		}
-
 		WebView webView = new WebView(this);
 		webView.getSettings().setJavaScriptEnabled(true);
-		webView.getSettings().setAllowFileAccess(false);
+		webView.getSettings().setDomStorageEnabled(true);
 		webView.addJavascriptInterface(new WebAppInterface(viewId), "Android");
 
 		webView.setBackgroundColor(Color.TRANSPARENT);
 		webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
 		webView.setWebViewClient(new WebViewClient());
+		webView.setWebChromeClient(new android.webkit.WebChromeClient() {
+			@Override
+			public void onPermissionRequest(final android.webkit.PermissionRequest request) {
+				runOnUiThread(() -> request.grant(request.getResources()));
+			}
+
+			@Override
+			public boolean onShowFileChooser(WebView webView, android.webkit.ValueCallback<Uri[]> filePathCallback, FileChooserParams fileChooserParams) {
+				if (webViewFilePathCallback != null) {
+					webViewFilePathCallback.onReceiveValue(null);
+				}
+				webViewFilePathCallback = filePathCallback;
+
+				Intent intent = fileChooserParams.createIntent();
+				try {
+					startActivityForResult(intent, FILE_CHOOSER_REQUEST_CODE);
+				} catch (android.content.ActivityNotFoundException e) {
+					webViewFilePathCallback = null;
+					return false;
+				}
+				return true;
+			}
+		});
 		webView.loadUrl(url);
 
+		webView.setVisibility(org.catrobat.catroid.common.NativeViewBindingManager.getDefaultVisibility());
 		webView.setZ(zIndex);
 
 		FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(width, height);
@@ -1064,11 +1086,34 @@ public class StageActivity extends AndroidApplication implements ContextProvider
 
 		WebView webView = new WebView(this);
 		webView.getSettings().setJavaScriptEnabled(true);
-		webView.getSettings().setAllowFileAccess(false);
 		webView.addJavascriptInterface(new WebAppInterface(viewId), "Android");
 		webView.getSettings().setDomStorageEnabled(true);
 		webView.setBackgroundColor(Color.TRANSPARENT);
 		webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+		webView.setWebChromeClient(new android.webkit.WebChromeClient() {
+			@Override
+			public void onPermissionRequest(final android.webkit.PermissionRequest request) {
+				runOnUiThread(() -> request.grant(request.getResources()));
+			}
+
+			@Override
+			public boolean onShowFileChooser(WebView webView, android.webkit.ValueCallback<Uri[]> filePathCallback, FileChooserParams fileChooserParams) {
+				if (webViewFilePathCallback != null) {
+					webViewFilePathCallback.onReceiveValue(null);
+				}
+				webViewFilePathCallback = filePathCallback;
+
+				Intent intent = fileChooserParams.createIntent();
+				try {
+					startActivityForResult(intent, FILE_CHOOSER_REQUEST_CODE);
+				} catch (android.content.ActivityNotFoundException e) {
+					webViewFilePathCallback = null;
+					return false;
+				}
+				return true;
+			}
+		});
+		webView.setVisibility(org.catrobat.catroid.common.NativeViewBindingManager.getDefaultVisibility());
 		webView.setZ(zIndex);
 
 
@@ -2255,6 +2300,25 @@ public class StageActivity extends AndroidApplication implements ContextProvider
 	@Override
 	public void onActivityResult(int requestCode, int resultCode, Intent data) {
 		super.onActivityResult(requestCode, resultCode, data);
+
+		if (requestCode == FILE_CHOOSER_REQUEST_CODE) {
+			if (webViewFilePathCallback != null) {
+				Uri[] results = null;
+				if (resultCode == Activity.RESULT_OK && data != null) {
+					if (data.getClipData() != null) {
+						results = new Uri[data.getClipData().getItemCount()];
+						for (int i = 0; i < data.getClipData().getItemCount(); i++) {
+							results[i] = data.getClipData().getItemAt(i).getUri();
+						}
+					} else if (data.getData() != null) {
+						results = new Uri[]{data.getData()};
+					}
+				}
+				webViewFilePathCallback.onReceiveValue(results);
+				webViewFilePathCallback = null;
+			}
+			return;
+		}
 
 		if (requestCode == EXPORT_FILE_REQUEST_CODE) {
 
