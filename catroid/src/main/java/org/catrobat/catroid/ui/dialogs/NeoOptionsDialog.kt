@@ -79,7 +79,7 @@ class NeoOptionsDialog(context: Context) : ProjectFilesCardDialog(context) {
             setOnClickListener { dismissAnimated { action() } }
         }
         val label = TextView(context).apply {
-            text = text
+            this.text = text
             textSize = 16f
             setTextColor(context.getColor(R.color.solid_white))
             typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
