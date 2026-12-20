@@ -44,6 +44,7 @@ import androidx.core.view.WindowInsetsCompat
 import com.danvexteam.lunoscript_annotations.LunoClass
 import com.google.firebase.analytics.FirebaseAnalytics
 import org.catrobat.catroid.CatroidApplication
+import org.catrobat.catroid.FirebaseAvailability
 import org.catrobat.catroid.cast.CastManager
 import org.catrobat.catroid.content.MyActivityManager
 import org.catrobat.catroid.ui.MainMenuActivity.Companion.surveyCampaign
@@ -201,6 +202,9 @@ abstract class BaseActivity : AppCompatActivity(), PermissionHandlingActivity {
     }
 
     protected fun googleAnalyticsTrackScreenResume() {
+        if (!FirebaseAvailability.isAvailable) {
+            return
+        }
         try {
             FirebaseAnalytics.getInstance(this).logEvent(
                 FirebaseAnalytics.Event.SCREEN_VIEW,

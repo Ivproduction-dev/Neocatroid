@@ -11,6 +11,7 @@ import com.google.firebase.FirebaseOptions
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
 import org.catrobat.catroid.BuildConfig
+import org.catrobat.catroid.FirebaseAvailability
 import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.time.ZoneId
@@ -44,6 +45,9 @@ object TelemetryManager {
 
     @JvmStatic
     fun onLaunchCompleted(context: Context) {
+        if (!FirebaseAvailability.isAvailable) {
+            return
+        }
         if (!sentForProcess.compareAndSet(false, true)) {
             return
         }
@@ -153,6 +157,9 @@ object TelemetryManager {
     }
 
     private fun sendTelemetry(context: Context, launchDurationMs: Long) {
+        if (!FirebaseAvailability.isAvailable) {
+            return
+        }
         try {
             val firestore = getTelemetryFirestore(context) ?: return
             val deviceKey = deviceKey(context)
@@ -176,11 +183,22 @@ object TelemetryManager {
     }
 
     internal fun getTelemetryFirestore(context: Context): FirebaseFirestore? {
-        val app = getTelemetryApp(context) ?: return null
-        return FirebaseFirestore.getInstance(app)
+        if (!FirebaseAvailability.isAvailable) {
+            return null
+        }
+        return try {
+            val app = getTelemetryApp(context) ?: return null
+            FirebaseFirestore.getInstance(app)
+        } catch (e: Exception) {
+            Log.w(TAG, "telemetry firestore unavailable", e)
+            null
+        }
     }
 
     internal fun getTelemetryApp(context: Context): FirebaseApp? {
+        if (!FirebaseAvailability.isAvailable) {
+            return null
+        }
         return try {
             FirebaseApp.getApps(context).firstOrNull { it.name == TELEMETRY_APP_NAME }?.let { return it }
             val options = FirebaseOptions.Builder()

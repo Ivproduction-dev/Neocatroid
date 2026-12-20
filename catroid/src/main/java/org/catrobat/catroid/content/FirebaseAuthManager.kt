@@ -24,27 +24,13 @@
 package org.catrobat.catroid.content
 
 import android.util.Log
-import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
-import org.catrobat.catroid.CatroidApplication
+import org.catrobat.catroid.FirebaseAvailability
 
 object FirebaseAuthManager {
     private const val TAG = "FirebaseAuthManager"
 
-    private val isInitialized by lazy {
-        try {
-            if (FirebaseApp.getApps(CatroidApplication.getAppContext()).isEmpty()) {
-                FirebaseApp.initializeApp(CatroidApplication.getAppContext())
-            }
-            true
-        } catch (e: Exception) {
-            Log.e(TAG, "Firebase init failed", e)
-            false
-        }
-    }
-
-    private val auth: FirebaseAuth? by lazy {
-        if (!isInitialized) return@lazy null
+    private val authInstance: FirebaseAuth? by lazy {
         try {
             FirebaseAuth.getInstance()
         } catch (e: Exception) {
@@ -53,8 +39,15 @@ object FirebaseAuthManager {
         }
     }
 
+    private fun auth(): FirebaseAuth? {
+        if (!FirebaseAvailability.isAvailable) {
+            return null
+        }
+        return authInstance
+    }
+
     fun signInAnonymously(callback: (Boolean) -> Unit = {}) {
-        val a = auth
+        val a = auth()
         if (a == null) {
             callback(false)
             return
@@ -68,7 +61,7 @@ object FirebaseAuthManager {
     }
 
     fun signInWithEmail(email: String, password: String, callback: (Boolean) -> Unit = {}) {
-        val a = auth
+        val a = auth()
         if (a == null || email.isBlank() || password.isBlank()) {
             callback(false)
             return
@@ -82,14 +75,14 @@ object FirebaseAuthManager {
     }
 
     fun signOut() {
-        auth?.signOut()
+        auth()?.signOut()
     }
 
     fun getUserId(): String {
-        return auth?.currentUser?.uid ?: ""
+        return auth()?.currentUser?.uid ?: ""
     }
 
     fun isSignedIn(): Boolean {
-        return auth?.currentUser != null
+        return auth()?.currentUser != null
     }
 }

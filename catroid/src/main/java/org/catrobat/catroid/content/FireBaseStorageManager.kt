@@ -1,6 +1,7 @@
 package org.catrobat.catroid.content
 
 import android.util.Log
+import org.catrobat.catroid.FirebaseAvailability
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
@@ -12,6 +13,7 @@ object FireBaseStorageManager {
     private const val STORAGE_API = "https://firebasestorage.googleapis.com/v0/b"
 
     fun uploadFile(bucket: String, path: String, localFile: File): Boolean {
+        if (!FirebaseAvailability.isAvailable) return false
         val encodedPath = URLEncoder.encode(path, "UTF-8")
         val url = URL("$STORAGE_API/$bucket/o?name=$encodedPath")
         return try {
@@ -39,6 +41,7 @@ object FireBaseStorageManager {
     }
 
     fun downloadFile(bucket: String, path: String, destFile: File): Boolean {
+        if (!FirebaseAvailability.isAvailable) return false
         val encodedPath = URLEncoder.encode(path, "UTF-8")
         val url = URL("$STORAGE_API/$bucket/o/$encodedPath?alt=media")
         return try {
@@ -64,6 +67,7 @@ object FireBaseStorageManager {
     }
 
     fun listFiles(bucket: String, prefix: String): List<String> {
+        if (!FirebaseAvailability.isAvailable) return emptyList()
         val encodedPrefix = URLEncoder.encode(prefix, "UTF-8")
         val url = URL("$STORAGE_API/$bucket/o?prefix=$encodedPrefix")
         return try {
@@ -84,6 +88,7 @@ object FireBaseStorageManager {
     }
 
     fun deleteFile(bucket: String, path: String): Boolean {
+        if (!FirebaseAvailability.isAvailable) return false
         val encodedPath = URLEncoder.encode(path, "UTF-8")
         val url = URL("$STORAGE_API/$bucket/o/$encodedPath")
         return try {

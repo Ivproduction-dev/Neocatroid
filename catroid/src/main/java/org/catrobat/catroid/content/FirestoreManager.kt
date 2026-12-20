@@ -34,26 +34,15 @@ import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
 import org.catrobat.catroid.CatroidApplication
+import org.catrobat.catroid.FirebaseAvailability
 import org.json.JSONArray
 import org.json.JSONObject
 
 object FirestoreManager {
     private const val TAG = "FirestoreManager"
 
-    private val isInitialized by lazy {
-        try {
-            if (FirebaseApp.getApps(CatroidApplication.getAppContext()).isEmpty()) {
-                FirebaseApp.initializeApp(CatroidApplication.getAppContext())
-            }
-            true
-        } catch (e: Exception) {
-            Log.e(TAG, "Firebase init failed", e)
-            false
-        }
-    }
-
     private val db: FirebaseFirestore? by lazy {
-        if (!isInitialized) return@lazy null
+        if (!FirebaseAvailability.isAvailable) return@lazy null
         try {
             FirebaseFirestore.getInstance()
         } catch (e: Exception) {
@@ -80,7 +69,7 @@ object FirestoreManager {
      * FirebaseApp initialized with the default options under that name.
      */
     private fun getFirestore(baseId: String): FirebaseFirestore? {
-        if (!isInitialized) return null
+        if (!FirebaseAvailability.isAvailable) return null
         if (baseId.isBlank()) return db
         return try {
             val apps = FirebaseApp.getApps(CatroidApplication.getAppContext())
@@ -103,7 +92,7 @@ object FirestoreManager {
      * Returns the document reference for the given path, or null if invalid/offline.
      */
     private fun getDocumentRef(baseId: String, path: String): DocumentReference? {
-        if (!isInitialized || !hasInternet() || path.isBlank()) return null
+        if (!FirebaseAvailability.isAvailable || !hasInternet() || path.isBlank()) return null
         val segments = path.split("/").filter { it.isNotBlank() }
         if (segments.size % 2 != 0) {
             Log.e(TAG, "Path '$path' does not end with a document id")
@@ -220,7 +209,7 @@ object FirestoreManager {
     }
 
     fun addDocument(baseId: String, collection: String, value: String, callback: (String?) -> Unit) {
-        if (!isInitialized || !hasInternet() || collection.isBlank()) {
+        if (!FirebaseAvailability.isAvailable || !hasInternet() || collection.isBlank()) {
             callback(null)
             return
         }
@@ -272,7 +261,7 @@ object FirestoreManager {
 
     fun queryDocuments(baseId: String, collection: String, field: String, operator: String, value: String, limit: Int,
                        callback: (String?) -> Unit) {
-        if (!isInitialized || !hasInternet() || collection.isBlank()) {
+        if (!FirebaseAvailability.isAvailable || !hasInternet() || collection.isBlank()) {
             callback(null)
             return
         }
@@ -325,7 +314,7 @@ object FirestoreManager {
     }
 
     fun observeCollection(baseId: String, collection: String, listener: com.google.firebase.firestore.EventListener<QuerySnapshot>): ListenerRegistration? {
-        if (!isInitialized || !hasInternet() || collection.isBlank()) return null
+        if (!FirebaseAvailability.isAvailable || !hasInternet() || collection.isBlank()) return null
         val firestore = getFirestore(baseId) ?: return null
         return try {
             firestore.collection(collection).addSnapshotListener(listener)

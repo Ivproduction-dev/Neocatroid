@@ -39,6 +39,19 @@ object CrashReporter {
             .getBoolean(SETTINGS_CRASH_REPORTS, true)
     }
 
+    fun buildMinimalReport(thread: Thread, throwable: Throwable): String {
+        val now = System.currentTimeMillis()
+        val writer = StringWriter()
+        val print = PrintWriter(writer)
+        print.println("TIME_MS: " + now)
+        print.println("THREAD: " + thread.name)
+        print.println("EXCEPTION: " + throwable.javaClass.name + ": " + (throwable.message ?: "").take(MAX_MESSAGE_CHARS))
+        print.println("===== STACK TRACE =====")
+        throwable.printStackTrace(print)
+        print.flush()
+        return writer.toString().take(MAX_REPORT_CHARS)
+    }
+
     fun collectLogcat(): String {
         return try {
             val process = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-v", "threadtime", "*:E"))

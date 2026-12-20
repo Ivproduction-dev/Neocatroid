@@ -6,6 +6,7 @@ import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import org.catrobat.catroid.CatroidApplication
+import org.catrobat.catroid.FirebaseAvailability
 
 object CollabFirebase {
     private const val TAG = "CollabFirebase"
@@ -19,6 +20,7 @@ object CollabFirebase {
     @Volatile private var app: FirebaseApp? = null
 
     fun app(): FirebaseApp? {
+        if (!FirebaseAvailability.isAvailable) return null
         app?.let { return it }
         return try {
             val context = CatroidApplication.getAppContext()

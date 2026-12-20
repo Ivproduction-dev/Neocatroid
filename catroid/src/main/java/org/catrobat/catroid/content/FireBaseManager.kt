@@ -4,24 +4,12 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.util.Log
-import com.google.firebase.FirebaseApp
 import com.google.firebase.database.*
 import org.catrobat.catroid.CatroidApplication
+import org.catrobat.catroid.FirebaseAvailability
 import org.json.JSONObject
 
 object FireBaseManager {
-    private val isInitialized by lazy {
-        try {
-            if (FirebaseApp.getApps(CatroidApplication.getAppContext()).isEmpty()) {
-                FirebaseApp.initializeApp(CatroidApplication.getAppContext())
-            }
-            true
-        } catch (e: Exception) {
-            Log.e("FireBaseManager", "Firebase init failed", e)
-            false
-        }
-    }
-
     private fun hasInternet(): Boolean {
         return try {
             val cm = CatroidApplication.getAppContext().getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -34,7 +22,7 @@ object FireBaseManager {
     }
 
     private fun getDbRef(url: String, key: String): DatabaseReference? {
-        if (!isInitialized || !hasInternet() || url.isBlank()) return null
+        if (!FirebaseAvailability.isAvailable || !hasInternet() || url.isBlank()) return null
         return try {
             FirebaseDatabase.getInstance(url).reference.child(key)
         } catch (e: Exception) {

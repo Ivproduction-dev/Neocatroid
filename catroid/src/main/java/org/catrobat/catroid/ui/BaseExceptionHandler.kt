@@ -40,30 +40,59 @@ open class BaseExceptionHandler(context: Context) : Thread.UncaughtExceptionHand
 
     override fun uncaughtException(thread: Thread, exception: Throwable) {
         Log.e(TAG, "uncaughtException: ", exception)
+
+        val lastCrashFile = File(appContext.cacheDir, LAST_CRASH_LOG_FILE)
+        var reportFile: File? = null
+        var lastCrashWritten = false
+
         try {
-            val logcat = CrashReporter.collectLogcat()
-            val report = CrashReporter.buildReport(appContext, thread, exception, logcat)
-            val reportFile = CrashReporter.saveReport(appContext, report)
-            try {
-                val crashFile = File(appContext.cacheDir, LAST_CRASH_LOG_FILE)
-                crashFile.writeText(report)
-            } catch (e: Exception) {
-                Log.e(TAG, "failed to write last_crash_log.txt", e)
-            }
+            val minimalReport = CrashReporter.buildMinimalReport(thread, exception)
+            reportFile = CrashReporter.saveReport(appContext, minimalReport)
+            lastCrashWritten = writeLastCrashLog(lastCrashFile, minimalReport)
+        } catch (e: Throwable) {
+            Log.e(TAG, "Failed to save minimal crash info", e)
+        }
+
+        try {
             preferences.edit()
                 .putBoolean(RECOVERED_FROM_CRASH, true)
                 .apply()
-            if (reportFile != null) {
+        } catch (e: Throwable) {
+            Log.e(TAG, "Failed to persist crash recovery flag", e)
+        }
+
+        try {
+            val logcat = CrashReporter.collectLogcat()
+            val report = CrashReporter.buildReport(appContext, thread, exception, logcat)
+            val savedReportFile = reportFile
+            if (savedReportFile != null) {
+                savedReportFile.writeText(report)
+            } else {
+                reportFile = CrashReporter.saveReport(appContext, report)
+            }
+            lastCrashWritten = writeLastCrashLog(lastCrashFile, report) || lastCrashWritten
+            val fileForSync = reportFile
+            if (fileForSync != null) {
                 try {
-                    CrashReporter.sendToFirestoreSync(appContext, reportFile, 4000)
-                } catch (e: Exception) {
+                    CrashReporter.sendToFirestoreSync(appContext, fileForSync, 4000)
+                } catch (e: Throwable) {
                     Log.w(TAG, "sync send failed", e)
                 }
             }
-            launchCrashActivity(reportFile)
         } catch (e: Throwable) {
-            Log.e(TAG, "Crash recovery failed, falling back to exit", e)
-            exit()
+            Log.e(TAG, "Failed to build full crash report, keeping minimal report", e)
+        }
+
+        launchCrashActivity(reportFile ?: lastCrashFile.takeIf { lastCrashWritten })
+    }
+
+    private fun writeLastCrashLog(file: File, report: String): Boolean {
+        return try {
+            file.writeText(report)
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "failed to write last_crash_log.txt", e)
+            false
         }
     }
 

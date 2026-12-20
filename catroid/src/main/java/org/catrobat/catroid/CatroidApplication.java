@@ -94,6 +94,7 @@ public class CatroidApplication extends Application {
 		}
 
 		super.onCreate();
+		FirebaseAvailability.initialize(this);
 
 		org.catrobat.catroid.ui.theme.ThemeManager.INSTANCE.init(this);
 
