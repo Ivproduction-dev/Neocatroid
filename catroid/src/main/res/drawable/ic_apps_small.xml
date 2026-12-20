@@ -22,13 +22,11 @@
   -->
 
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="56dp"
+    android:width="24dp"
     android:height="24dp"
-    android:viewportWidth="56"
+    android:viewportWidth="24"
     android:viewportHeight="24">
-  <group>
-    <clip-path
-        android:pathData="M0,0h56v24h-56z"/>
+  <group android:translateX="-16">
     <path
         android:pathData="M20,8L24,8L24,4L20,4L20,8ZM26,20L30,20L30,16L26,16L26,20ZM20,20L24,20L24,16L20,16L20,20ZM20,14L24,14L24,10L20,10L20,14ZM26,14L30,14L30,10L26,10L26,14ZM32,4L32,8L36,8L36,4L32,4ZM26,8L30,8L30,4L26,4L26,8ZM32,14L36,14L36,10L32,10L32,14ZM32,20L36,20L36,16L32,16L32,20Z"
         android:fillColor="#FFFFFF"/>

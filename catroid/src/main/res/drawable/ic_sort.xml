@@ -21,13 +21,11 @@
   ~ along with this program.  If not, see <http://www.gnu.org/licenses/>.
   -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="56dp"
+    android:width="24dp"
     android:height="24dp"
-    android:viewportWidth="56"
+    android:viewportWidth="24"
     android:viewportHeight="24">
-  <group>
-    <clip-path
-        android:pathData="M0,0h56v24h-56z"/>
+  <group android:translateX="-16">
     <path
         android:pathData="M19,18L25,18L25,16L19,16L19,18ZM19,6L19,8L37,8L37,6L19,6ZM19,13L31,13L31,11L19,11L19,13Z"
         android:fillColor="#FFFFFF"/>

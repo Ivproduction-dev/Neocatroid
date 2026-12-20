@@ -21,13 +21,11 @@
   ~ along with this program.  If not, see <http://www.gnu.org/licenses/>.
   -->
 <vector android:autoMirrored="true" xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="56dp"
+    android:width="24dp"
     android:height="24dp"
-    android:viewportWidth="56"
+    android:viewportWidth="24"
     android:viewportHeight="24">
-  <group>
-    <clip-path
-        android:pathData="M0,0h56v24h-56z"/>
+  <group android:translateX="-16">
     <path
         android:pathData="M33,7L31.59,8.41L34.17,11L24,11L24,13L34.17,13L31.59,15.58L33,17L38,12L33,7ZM20,5L28,5L28,3L20,3C18.9,3 18,3.9 18,5L18,19C18,20.1 18.9,21 20,21L28,21L28,19L20,19L20,5Z"
         android:fillColor="#FFFFFF"/>
