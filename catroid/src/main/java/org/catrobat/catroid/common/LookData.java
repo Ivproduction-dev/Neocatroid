@@ -282,8 +282,13 @@ public class LookData implements Cloneable, Nameable, Serializable {
 		private final int maxY;
 		private final int opaqueCellCount;
 		private final long[] bits;
+		private final int cropMinX;
+		private final int cropMinY;
+		private final int cropMaxX;
+		private final int cropMaxY;
 		private volatile int[] drawSpans;
 		private volatile boolean drawSpansBuilt;
+		private volatile boolean drawSpanDenseReject;
 		private long drawSpanArea;
 
 		private AlphaMask(int imageWidth, int imageHeight, int maskWidth, int maskHeight,
@@ -298,6 +303,10 @@ public class LookData implements Cloneable, Nameable, Serializable {
 			this.maxY = maxY;
 			this.opaqueCellCount = opaqueCellCount;
 			this.bits = bits;
+			this.cropMinX = Math.max(0, minX - 1);
+			this.cropMinY = Math.max(0, minY - 1);
+			this.cropMaxX = Math.min(imageWidth, maxX + 1);
+			this.cropMaxY = Math.min(imageHeight, maxY + 1);
 		}
 
 		public int getImageWidth() {
@@ -334,6 +343,30 @@ public class LookData implements Cloneable, Nameable, Serializable {
 
 		public int getOpaqueCellCount() {
 			return opaqueCellCount;
+		}
+
+		public int getCropMinX() {
+			return cropMinX;
+		}
+
+		public int getCropMinY() {
+			return cropMinY;
+		}
+
+		public int getCropMaxX() {
+			return cropMaxX;
+		}
+
+		public int getCropMaxY() {
+			return cropMaxY;
+		}
+
+		public boolean isDrawSpanDenseReject() {
+			return drawSpanDenseReject;
+		}
+
+		public void markDrawSpanDenseReject() {
+			drawSpanDenseReject = true;
 		}
 
 		public boolean isEmpty() {
@@ -459,6 +492,8 @@ public class LookData implements Cloneable, Nameable, Serializable {
 				return null;
 			}
 			drawSpanArea = area;
+			long cropArea = (long) (cropMaxX - cropMinX) * (cropMaxY - cropMinY);
+			drawSpanDenseReject = area * 4L > cropArea * 3L;
 			return spans;
 		}
 

@@ -117,6 +117,7 @@ public class Look extends Image {
 
 
 	private static int globalFrameTicker = 0;
+	private static int currentUpdateBucket = 0;
 	private static int updateBucketCounter = 0;
 	private static final int UPDATE_BUCKETS = 4;
 	private int myUpdateBucket = -1;
@@ -221,6 +222,38 @@ public class Look extends Image {
 
     private final transient float[] hitboxVertices = new float[8];
     private final transient float[] spanVertices = new float[20];
+	private transient LookData.AlphaMask cachedCropMask;
+	private transient boolean cachedCropFlipX;
+	private transient boolean cachedCropFlipY;
+	private transient float cachedCropImageWidth;
+	private transient float cachedCropImageHeight;
+	private transient float cachedCropOffsetX;
+	private transient float cachedCropOffsetY;
+	private transient float cachedCropWidth;
+	private transient float cachedCropHeight;
+
+	private void updateCropCache(LookData.AlphaMask mask, boolean flipX, boolean flipY,
+			float imageWidth, float imageHeight) {
+		if (cachedCropMask == mask && cachedCropFlipX == flipX && cachedCropFlipY == flipY
+				&& cachedCropImageWidth == imageWidth && cachedCropImageHeight == imageHeight) {
+			return;
+		}
+		int srcMinX = mask.getCropMinX();
+		int srcMinY = mask.getCropMinY();
+		int srcMaxX = mask.getCropMaxX();
+		int srcMaxY = mask.getCropMaxY();
+		cachedCropOffsetX = (flipX ? mask.getImageWidth() - srcMaxX : srcMinX)
+				* imageWidth / mask.getImageWidth();
+		cachedCropOffsetY = (flipY ? srcMinY : mask.getImageHeight() - srcMaxY)
+				* imageHeight / mask.getImageHeight();
+		cachedCropWidth = (srcMaxX - srcMinX) * imageWidth / mask.getImageWidth();
+		cachedCropHeight = (srcMaxY - srcMinY) * imageHeight / mask.getImageHeight();
+		cachedCropMask = mask;
+		cachedCropFlipX = flipX;
+		cachedCropFlipY = flipY;
+		cachedCropImageWidth = imageWidth;
+		cachedCropImageHeight = imageHeight;
+	}
     private transient boolean cameraCullRectValid;
     private transient Batch cameraCullBatch;
     private transient float cameraCullMinX;
@@ -788,8 +821,9 @@ public class Look extends Image {
 			return;
 		}
 
+		boolean lookVisibleNow = isLookVisible();
 		if (lookData instanceof TilemapLookData) {
-			if (isLookVisible() && alpha != 0.0f) {
+			if (lookVisibleNow && alpha != 0.0f) {
 				lastDrawValid = false;
 				drawTilemap(batch, (TilemapLookData) lookData);
 			}
@@ -803,9 +837,9 @@ public class Look extends Image {
 		}
 
 		Drawable currentDrawable = getDrawable();
-		if (!isLookVisible() || currentDrawable == null) {
+		if (!lookVisibleNow || currentDrawable == null) {
 			if (shouldLog) {
-				Log.w("ShaderDebug", "    [Draw] Look is NOT drawn. isLookVisible: " + isLookVisible() + ", getDrawable() is null: " + (currentDrawable == null));
+				Log.w("ShaderDebug", "    [Draw] Look is NOT drawn. isLookVisible: " + lookVisibleNow + ", getDrawable() is null: " + (currentDrawable == null));
 			}
 			return;
 		}
@@ -830,15 +864,14 @@ public class Look extends Image {
 		if (!useShader && renderRegion != null && lookData != null
 				&& alpha >= 1f && getColor().a >= 1f
 				&& lookData.hasMostlyBinaryAlpha()) {
-			if (isDuplicateDraw(batch, renderRegion)) {
+			if (checkAndRememberDuplicateDraw(batch, renderRegion)) {
 				return;
 			}
-			rememberDraw(batch, renderRegion);
 		} else {
 			lastDrawValid = false;
 		}
 		boolean foreignShader = useShader && applyEffectShader(batch);
-		if (isLookVisible() && currentDrawable != null) {
+		if (lookVisibleNow) {
 			if (!drawCropped(batch, renderRegion)) {
 				if (PerformanceTracker.enabled) {
 					PerformanceTracker.fullQuadDraws++;
@@ -884,7 +917,7 @@ public class Look extends Image {
 			}
 			return false;
 		}
-		if (region != lookData.getTextureRegion()) {
+		if (region != lookData.peekTextureRegion()) {
 			if (PerformanceTracker.enabled) {
 				PerformanceTracker.cropRejectIdentity++;
 			}
@@ -925,12 +958,10 @@ public class Look extends Image {
 			}
 			return true;
 		}
-		int srcMinX = Math.max(0, mask.getMinX() - 1);
-		int srcMinY = Math.max(0, mask.getMinY() - 1);
-		int srcMaxX = Math.min(mask.getImageWidth(), mask.getMaxX() + 1);
-		int srcMaxY = Math.min(mask.getImageHeight(), mask.getMaxY() + 1);
-		int srcWidth = srcMaxX - srcMinX;
-		int srcHeight = srcMaxY - srcMinY;
+		int srcMinX = mask.getCropMinX();
+		int srcMinY = mask.getCropMinY();
+		int srcWidth = mask.getCropMaxX() - srcMinX;
+		int srcHeight = mask.getCropMaxY() - srcMinY;
 		if (srcWidth <= 0 || srcHeight <= 0) {
 			if (PerformanceTracker.enabled) {
 				PerformanceTracker.cropRejectEarly++;
@@ -939,19 +970,22 @@ public class Look extends Image {
 		}
 		boolean flipX = region.isFlipX();
 		boolean flipY = region.isFlipY();
-		if (batch instanceof SpriteBatch && drawSpans(batch, region, mask,
+		if (mask.isDrawSpanDenseReject()) {
+			if (PerformanceTracker.enabled) {
+				PerformanceTracker.spanRejectDense++;
+			}
+		} else if (batch instanceof SpriteBatch && drawSpans(batch, region, mask,
 				imageWidth, imageHeight, srcWidth, srcHeight, flipX, flipY)) {
 			if (PerformanceTracker.enabled) {
 				PerformanceTracker.spanDraws++;
 			}
 			return true;
 		}
-		float offsetX = (flipX ? mask.getImageWidth() - srcMaxX : srcMinX)
-				* imageWidth / mask.getImageWidth();
-		float offsetY = (flipY ? srcMinY : mask.getImageHeight() - srcMaxY)
-				* imageHeight / mask.getImageHeight();
-		float width = srcWidth * imageWidth / mask.getImageWidth();
-		float height = srcHeight * imageHeight / mask.getImageHeight();
+		updateCropCache(mask, flipX, flipY, imageWidth, imageHeight);
+		float offsetX = cachedCropOffsetX;
+		float offsetY = cachedCropOffsetY;
+		float width = cachedCropWidth;
+		float height = cachedCropHeight;
 		batch.setColor(getColor().r, getColor().g, getColor().b, getColor().a * alpha);
 		batch.draw(region.getTexture(),
 				getX() + getImageX() + offsetX,
@@ -992,6 +1026,9 @@ public class Look extends Image {
 		long bboxArea = (long) srcWidth * srcHeight;
 		long spanArea = mask.getDrawSpanArea();
 		if (spanArea <= 0L || spanArea * 4L > bboxArea * 3L) {
+			if (spanArea > 0L) {
+				mask.markDrawSpanDenseReject();
+			}
 			if (PerformanceTracker.enabled) {
 				PerformanceTracker.spanRejectDense++;
 			}
@@ -1103,7 +1140,7 @@ public class Look extends Image {
 		spanVertices[index + 4] = (region.getRegionY() + pixelY) * invTexHeight;
 	}
 
-	private boolean isDuplicateDraw(Batch batch, TextureRegion region) {
+	private boolean checkAndRememberDuplicateDraw(Batch batch, TextureRegion region) {
 		if (globalFrameTicker != lastDrawFrame) {
 			lastDrawFrame = globalFrameTicker;
 			lastDrawValid = false;
@@ -1112,29 +1149,14 @@ public class Look extends Image {
 			lastDrawBatch = batch;
 			lastDrawValid = false;
 		}
-		if (!isDedupStateSupported(batch, region)) {
-			lastDrawValid = false;
-			return false;
-		}
-		if (!lastDrawValid || lastDrawTexture == null || region.getTexture() == null) {
-			return false;
-		}
-		float r = getColor().r;
-		float g = getColor().g;
-		float b = getColor().b;
-		float a = getColor().a;
-		Matrix4 projection = batch.getProjectionMatrix();
-		Matrix4 transform = batch.getTransformMatrix();
-		return lastDrawBlendSrc == batch.getBlendSrcFunc()
-				&& lastDrawBlendDst == batch.getBlendDstFunc()
-				&& lastDrawShader == batch.getShader()
+		if (lastDrawValid && lastDrawTexture != null
+				&& lastDrawX == getX()
+				&& lastDrawY == getY()
 				&& lastDrawTexture == region.getTexture()
 				&& lastDrawU == region.getU()
 				&& lastDrawV == region.getV()
 				&& lastDrawU2 == region.getU2()
 				&& lastDrawV2 == region.getV2()
-				&& lastDrawX == getX()
-				&& lastDrawY == getY()
 				&& lastDrawWidth == getWidth()
 				&& lastDrawHeight == getHeight()
 				&& lastDrawImageX == getImageX()
@@ -1146,13 +1168,21 @@ public class Look extends Image {
 				&& lastDrawScaleX == getScaleX()
 				&& lastDrawScaleY == getScaleY()
 				&& lastDrawRotation == getRotation()
-				&& lastDrawColorR == r
-				&& lastDrawColorG == g
-				&& lastDrawColorB == b
-				&& lastDrawColorA == a
+				&& lastDrawColorR == getColor().r
+				&& lastDrawColorG == getColor().g
+				&& lastDrawColorB == getColor().b
+				&& lastDrawColorA == getColor().a
 				&& lastDrawAlpha == alpha
-				&& matchesMatrix(projection, lastDrawProjection)
-				&& matchesMatrix(transform, lastDrawTransform);
+				&& lastDrawBlendSrc == batch.getBlendSrcFunc()
+				&& lastDrawBlendDst == batch.getBlendDstFunc()
+				&& lastDrawShader == batch.getShader()
+				&& isDedupStateSupported(batch, region)
+				&& matchesMatrix(batch.getProjectionMatrix(), lastDrawProjection)
+				&& matchesMatrix(batch.getTransformMatrix(), lastDrawTransform)) {
+			return true;
+		}
+		rememberDraw(batch, region);
+		return false;
 	}
 
 	private static boolean isDedupStateSupported(Batch batch, TextureRegion region) {
@@ -1160,7 +1190,7 @@ public class Look extends Image {
 			return false;
 		}
 		Texture texture = region.getTexture();
-		if (texture == null || batch.getShader() != null) {
+		if (texture == null) {
 			return false;
 		}
 		if (texture.getMinFilter() != Texture.TextureFilter.Nearest
@@ -1180,16 +1210,13 @@ public class Look extends Image {
 	}
 
 	private static void rememberMatrix(Matrix4 matrix, float[] snapshot) {
-		if (matrix != null && matrix.val != null && matrix.val.length == 16) {
+		if (matrix != null && matrix.val != null && matrix.val.length == 16
+				&& !Arrays.equals(matrix.val, snapshot)) {
 			System.arraycopy(matrix.val, 0, snapshot, 0, 16);
 		}
 	}
 
 	private void rememberDraw(Batch batch, TextureRegion region) {
-		if (!isDedupStateSupported(batch, region)) {
-			lastDrawValid = false;
-			return;
-		}
 		lastDrawFrame = globalFrameTicker;
 		lastDrawBatch = batch;
 		lastDrawTexture = region.getTexture();
@@ -1438,20 +1465,20 @@ public class Look extends Image {
 						&& region == lookData.peekTextureRegion()
 						&& region.getRegionWidth() == mask.getImageWidth()
 						&& region.getRegionHeight() == mask.getImageHeight()) {
-					int srcMinX = Math.max(0, mask.getMinX() - 1);
-					int srcMinY = Math.max(0, mask.getMinY() - 1);
-					int srcMaxX = Math.min(mask.getImageWidth(), mask.getMaxX() + 1);
-					int srcMaxY = Math.min(mask.getImageHeight(), mask.getMaxY() + 1);
+					int srcMinX = mask.getCropMinX();
+					int srcMinY = mask.getCropMinY();
+					int srcMaxX = mask.getCropMaxX();
+					int srcMaxY = mask.getCropMaxY();
 					if (srcMaxX > srcMinX && srcMaxY > srcMinY
 							&& (srcMinX > 0 || srcMinY > 0
 									|| srcMaxX < mask.getImageWidth()
 									|| srcMaxY < mask.getImageHeight())) {
-						float offsetX = (region.isFlipX() ? mask.getImageWidth() - srcMaxX : srcMinX)
-								* imageWidth / mask.getImageWidth();
-						float offsetY = (region.isFlipY() ? srcMinY : mask.getImageHeight() - srcMaxY)
-								* imageHeight / mask.getImageHeight();
-						float opaqueWidth = (srcMaxX - srcMinX) * imageWidth / mask.getImageWidth();
-						float opaqueHeight = (srcMaxY - srcMinY) * imageHeight / mask.getImageHeight();
+						updateCropCache(mask, region.isFlipX(), region.isFlipY(),
+								imageWidth, imageHeight);
+						float offsetX = cachedCropOffsetX;
+						float offsetY = cachedCropOffsetY;
+						float opaqueWidth = cachedCropWidth;
+						float opaqueHeight = cachedCropHeight;
 						point0X = imageX + offsetX;
 						point0Y = imageY + offsetY;
 						point1X = point0X + opaqueWidth;
@@ -1467,14 +1494,34 @@ public class Look extends Image {
 		if (!Float.isFinite(originX) || !Float.isFinite(originY)) {
 			return false;
 		}
-		float cos = MathUtils.cosDeg(rotation);
-		float sin = MathUtils.sinDeg(rotation);
 		float centerX = x + originX;
 		float centerY = y + originY;
 		float minX = Float.POSITIVE_INFINITY;
 		float minY = Float.POSITIVE_INFINITY;
 		float maxX = Float.NEGATIVE_INFINITY;
 		float maxY = Float.NEGATIVE_INFINITY;
+		if (rotation == 0f) {
+			float world0X = centerX + (point0X - originX) * scaleX;
+			float world0Y = centerY + (point0Y - originY) * scaleY;
+			float world1X = centerX + (point1X - originX) * scaleX;
+			float world1Y = centerY + (point1Y - originY) * scaleY;
+			float world2X = centerX + (point2X - originX) * scaleX;
+			float world2Y = centerY + (point2Y - originY) * scaleY;
+			float world3X = centerX + (point3X - originX) * scaleX;
+			float world3Y = centerY + (point3Y - originY) * scaleY;
+			if (!Float.isFinite(world0X) || !Float.isFinite(world0Y)
+					|| !Float.isFinite(world1X) || !Float.isFinite(world1Y)
+					|| !Float.isFinite(world2X) || !Float.isFinite(world2Y)
+					|| !Float.isFinite(world3X) || !Float.isFinite(world3Y)) {
+				return false;
+			}
+			minX = Math.min(Math.min(world0X, world1X), Math.min(world2X, world3X));
+			minY = Math.min(Math.min(world0Y, world1Y), Math.min(world2Y, world3Y));
+			maxX = Math.max(Math.max(world0X, world1X), Math.max(world2X, world3X));
+			maxY = Math.max(Math.max(world0Y, world1Y), Math.max(world2Y, world3Y));
+		} else {
+		float cos = MathUtils.cosDeg(rotation);
+		float sin = MathUtils.sinDeg(rotation);
 		for (int corner = 0; corner < 4; corner++) {
 			float localX = corner == 0 ? point0X : corner == 1 ? point1X
 					: corner == 2 ? point2X : point3X;
@@ -1491,6 +1538,7 @@ public class Look extends Image {
 			minY = Math.min(minY, worldY);
 			maxX = Math.max(maxX, worldX);
 			maxY = Math.max(maxY, worldY);
+		}
 		}
 		cameraCullMinX = cullCacheMinX;
 		cameraCullMinY = cullCacheMinY;
@@ -1675,6 +1723,7 @@ public class Look extends Image {
 
 	public static void tickGlobalFrame() {
 		globalFrameTicker++;
+		currentUpdateBucket = Math.floorMod(globalFrameTicker, UPDATE_BUCKETS);
 	}
 
 	public static int getGlobalFrameTicker() {
@@ -1688,7 +1737,7 @@ public class Look extends Image {
 			swipeController.update(delta);
 		}
 		if (sprite != null) {
-			if (myUpdateBucket == Math.floorMod(globalFrameTicker, UPDATE_BUCKETS)
+			if (myUpdateBucket == currentUpdateBucket
 					&& lastTriggerFrame != globalFrameTicker) {
 				lastTriggerFrame = globalFrameTicker;
 				sprite.runningStitch.update();
