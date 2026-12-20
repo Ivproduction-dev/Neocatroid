@@ -98,7 +98,7 @@ public class Project implements Serializable {
 	public static final int PHYSICS_BOX2D_3X = 1;
 
 	@XStreamAlias("physicsVersion")
-	private int physicsVersion = PHYSICS_BOX2D_2X;
+	private int physicsVersion = PHYSICS_BOX2D_3X;
 
 	private transient File directory;
 
@@ -219,11 +219,11 @@ public class Project implements Serializable {
 	}
 
 	public int getPhysicsVersion() {
-		return physicsVersion;
+		return PHYSICS_BOX2D_3X;
 	}
 
 	public void setPhysicsVersion(int physicsVersion) {
-		this.physicsVersion = physicsVersion;
+		this.physicsVersion = PHYSICS_BOX2D_3X;
 	}
 
 	public Scene getGlobalSceneForMigration() {

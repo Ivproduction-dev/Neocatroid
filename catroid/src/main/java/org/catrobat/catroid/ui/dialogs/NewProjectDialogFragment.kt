@@ -170,11 +170,7 @@ class NewProjectDialogFragment : DialogFragment() {
         val projectName = binding.inputEditText.text.toString().trim()
         val landscapeMode = binding.orientationToggleGroup.checkedButtonId == R.id.btn_landscape
         val projectCreatorType = DefaultProjectHandler.ProjectCreatorType.PROJECT_CREATOR_DEFAULT
-        val physicsVersion = if (binding.physicsToggleGroup.checkedButtonId == R.id.btn_physics_v2) {
-            Project.PHYSICS_BOX2D_3X
-        } else {
-            Project.PHYSICS_BOX2D_2X
-        }
+        val physicsVersion = Project.PHYSICS_BOX2D_3X
 
         try {
             when (binding.exampleProjectSwitch.isChecked) {

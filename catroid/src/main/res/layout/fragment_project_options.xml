@@ -1,506 +1,672 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  ~ Catroid: An on-device visual programming system for Android devices
-  ~ Copyright (C) 2010-2022 The Catrobat Team
-  ~ (<http://developer.catrobat.org/credits>)
-  ~
-  ~ This program is free software: you can redistribute it and/or modify
-  ~ it under the terms of the GNU Affero General Public License as
-  ~ published by the Free Software Foundation, either version 3 of the
-  ~ License, or (at your option) any later version.
-  ~
-  ~ An additional term exception under section 7 of the GNU Affero
-  ~ General Public License, version 3, is available at
-  ~ http://developer.catrobat.org/license_additional_term
-  ~
-  ~ This program is distributed in the hope that it will be useful,
-  ~ but WITHOUT ANY WARRANTY; without even the implied warranty of
-  ~ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
-  ~ GNU Affero General Public License for more details.
-  ~
-  ~ You should have received a copy of the GNU Affero General Public License
-  ~ along with this program.  If not, see <http://www.gnu.org/licenses/>.
-  -->
-
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:background="@color/app_background"
+    android:fillViewport="true">
 
     <LinearLayout
         android:id="@+id/project_options_layout"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical">
-
-       <LinearLayout
-           android:layout_width="match_parent"
-           android:layout_height="wrap_content"
-           android:divider="@drawable/divider"
-           android:orientation="vertical"
-           android:showDividers="end">
-
-            <com.google.android.material.textfield.TextInputLayout
-                android:id="@+id/project_options_name_layout"
+        android:orientation="vertical"
+        android:paddingTop="6dp"
+        android:paddingBottom="18dp">
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="12dp"
+            android:layout_marginVertical="6dp"
+            app:cardBackgroundColor="@color/surface_card"
+            app:cardCornerRadius="12dp"
+            app:cardElevation="2dp">
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:hint="@string/project_name_label"
-                android:paddingEnd="@dimen/dialog_content_area_padding"
-                android:paddingStart="@dimen/dialog_content_area_padding"
-                android:paddingTop="@dimen/dialog_content_area_padding_top"
-                app:errorEnabled="true"
-                app:hintEnabled="true">
-
-                <com.google.android.material.textfield.TextInputEditText
-                    android:id="@+id/project_options_name"
+                android:orientation="vertical"
+                android:padding="12dp">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="@string/neo_project_name_title"
+                    android:textColor="@color/solid_white"
+                    android:textSize="16sp" />
+                <com.google.android.material.card.MaterialCardView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:selectAllOnFocus="true" />
-
-            </com.google.android.material.textfield.TextInputLayout>
-
-       </LinearLayout>
-
-        <LinearLayout
+                    android:layout_marginTop="8dp"
+                    app:cardBackgroundColor="@color/surface_card_pressed"
+                    app:cardCornerRadius="10dp"
+                    app:cardElevation="0dp">
+                    <com.google.android.material.textfield.TextInputLayout
+                        android:id="@+id/project_options_name_layout"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:boxBackgroundMode="none"
+                        app:errorEnabled="true"
+                        app:hintEnabled="false">
+                        <com.google.android.material.textfield.TextInputEditText
+                            android:id="@+id/project_options_name"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="@android:color/transparent"
+                            android:paddingHorizontal="12dp"
+                            android:paddingVertical="10dp"
+                            android:selectAllOnFocus="true"
+                            android:textColor="@color/solid_white"
+                            android:textSize="16sp" />
+                    </com.google.android.material.textfield.TextInputLayout>
+                </com.google.android.material.card.MaterialCardView>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+        <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:divider="@drawable/divider"
-            android:orientation="vertical"
-            android:showDividers="end">
-
-            <com.google.android.material.textfield.TextInputLayout
-                android:id="@+id/project_options_description_layout"
+            android:layout_marginHorizontal="12dp"
+            android:layout_marginVertical="6dp"
+            app:cardBackgroundColor="@color/surface_card"
+            app:cardCornerRadius="12dp"
+            app:cardElevation="2dp">
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:hint="@string/project_options_description"
-                android:paddingEnd="@dimen/dialog_content_area_padding"
-                android:paddingStart="@dimen/dialog_content_area_padding"
-                android:paddingTop="@dimen/dialog_content_area_padding_top"
-                app:errorEnabled="true"
-                app:hintEnabled="true"
-                app:endIconMode="custom"
-                app:endIconDrawable="@drawable/landscape_2_24px"
-                app:endIconContentDescription="@string/insert_image">
-
-                <com.google.android.material.textfield.TextInputEditText
-                    android:id="@+id/project_options_description"
+                android:orientation="vertical"
+                android:padding="12dp">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="@string/project_options_description"
+                    android:textColor="@color/solid_white"
+                    android:textSize="16sp" />
+                <com.google.android.material.card.MaterialCardView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:gravity="top"
-                    android:inputType="textMultiLine"
-                    android:minLines="4"
-                    android:selectAllOnFocus="true" />
-
-            </com.google.android.material.textfield.TextInputLayout>
-
-       </LinearLayout>
-
-       <LinearLayout
-           android:layout_width="match_parent"
-           android:layout_height="wrap_content"
-           android:divider="@drawable/divider"
-           android:orientation="vertical"
-           android:showDividers="end">
-
-           <com.google.android.material.textfield.TextInputLayout
-               android:id="@+id/project_options_notes_and_credits_layout"
-               android:layout_width="match_parent"
-               android:layout_height="wrap_content"
-               android:hint="@string/project_options_notes_and_credits"
-               android:paddingEnd="@dimen/dialog_content_area_padding"
-               android:paddingStart="@dimen/dialog_content_area_padding"
-               android:paddingTop="@dimen/dialog_content_area_padding_top"
-               app:errorEnabled="true"
-               app:hintEnabled="true">
-
-               <com.google.android.material.textfield.TextInputEditText
-                   android:id="@+id/project_options_notes_and_credits"
-                   android:layout_width="match_parent"
-                   android:layout_height="wrap_content"
-                   android:selectAllOnFocus="true" />
-
-           </com.google.android.material.textfield.TextInputLayout>
-
-       </LinearLayout>
-
-       <LinearLayout
-           android:id="@+id/tags"
-           android:layout_width="match_parent"
-           android:layout_height="wrap_content"
-           android:divider="@drawable/divider"
-           android:orientation="vertical"
-           android:showDividers="end">
-
-           <TextView
-               android:layout_width="match_parent"
-               android:layout_height="wrap_content"
-               android:paddingStart="@dimen/dialog_content_area_padding"
-               android:paddingEnd="@dimen/dialog_content_area_padding"
-               android:paddingTop="@dimen/dialog_content_area_padding_top"
-               android:hint="@string/project_options_tags" />
-
-           <com.google.android.material.chip.ChipGroup
-               android:id="@+id/chip_group_tags"
-               android:layout_width="match_parent"
-               android:layout_height="wrap_content"
-               android:paddingBottom="@dimen/dialog_content_area_padding_input"
-               android:paddingStart="@dimen/dialog_content_area_padding"
-               android:paddingEnd="@dimen/dialog_content_area_padding"/>
-       </LinearLayout>
-
-       <LinearLayout
-           android:layout_width="match_parent"
-           android:layout_height="wrap_content"
-           android:divider="@drawable/divider"
-           android:orientation="vertical"
-           android:showDividers="end">
-
-           <com.google.android.material.switchmaterial.SwitchMaterial
-               android:id="@+id/project_options_aspect_ratio"
-               android:layout_width="match_parent"
-               android:layout_height="wrap_content"
-               android:checked="true"
-               android:paddingBottom="@dimen/material_design_spacing_x_large"
-               android:paddingEnd="@dimen/material_design_spacing_x_large"
-               android:paddingStart="@dimen/material_design_spacing_x_large"
-               android:paddingTop="@dimen/material_design_spacing_x_large"
-               android:textColor="#B2FFFFFF"
-               android:text="@string/project_options_aspect_ratio"/>
-
-       </LinearLayout>
-
-        <LinearLayout
+                    android:layout_marginTop="8dp"
+                    app:cardBackgroundColor="@color/surface_card_pressed"
+                    app:cardCornerRadius="10dp"
+                    app:cardElevation="0dp">
+                    <com.google.android.material.textfield.TextInputLayout
+                        android:id="@+id/project_options_description_layout"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:boxBackgroundMode="none"
+                        app:errorEnabled="true"
+                        app:hintEnabled="false"
+                        app:endIconMode="custom"
+                        app:endIconDrawable="@drawable/landscape_2_24px"
+                        app:endIconContentDescription="@string/insert_image">
+                        <com.google.android.material.textfield.TextInputEditText
+                            android:id="@+id/project_options_description"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="@android:color/transparent"
+                            android:paddingHorizontal="12dp"
+                            android:paddingVertical="10dp"
+                            android:selectAllOnFocus="true"
+                            android:textColor="@color/solid_white"
+                            android:textSize="16sp"
+                            android:gravity="top"
+                            android:inputType="textMultiLine"
+                            android:minLines="4" />
+                    </com.google.android.material.textfield.TextInputLayout>
+                </com.google.android.material.card.MaterialCardView>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+        <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:divider="@drawable/divider"
-            android:orientation="vertical"
-            android:showDividers="end">
-
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                android:id="@+id/project_options_custom_resolution"
+            android:layout_marginHorizontal="12dp"
+            android:layout_marginVertical="6dp"
+            app:cardBackgroundColor="@color/surface_card"
+            app:cardCornerRadius="12dp"
+            app:cardElevation="2dp">
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:checked="false"
-                android:paddingBottom="@dimen/material_design_spacing_x_large"
-                android:paddingEnd="@dimen/material_design_spacing_x_large"
-                android:paddingStart="@dimen/material_design_spacing_x_large"
-                android:paddingTop="@dimen/material_design_spacing_x_large"
-                android:textColor="#B2FFFFFF"
-                android:text="@string/project_options_custom_resolution"/>
-
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:divider="@drawable/divider"
-            android:orientation="vertical"
-            android:showDividers="end">
-
-            <com.google.android.material.switchmaterial.SwitchMaterial
-                android:id="@+id/project_options_preloader"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:checked="false"
-                android:paddingBottom="@dimen/material_design_spacing_x_large"
-                android:paddingEnd="@dimen/material_design_spacing_x_large"
-                android:paddingStart="@dimen/material_design_spacing_x_large"
-                android:paddingTop="@dimen/material_design_spacing_x_large"
-                android:textColor="#B2FFFFFF"
-                android:text="@string/project_options_preloader"/>
-
-        </LinearLayout>
-
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:divider="@drawable/divider"
-            android:orientation="vertical"
-            android:showDividers="end">
-
-            <com.google.android.material.textfield.TextInputLayout
-                android:id="@+id/project_options_physics_width_layout"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:hint="@string/project_physics_width"
-                android:paddingEnd="@dimen/dialog_content_area_padding"
-                android:paddingStart="@dimen/dialog_content_area_padding"
-                android:paddingTop="@dimen/dialog_content_area_padding_top"
-                app:errorEnabled="true"
-                app:hintEnabled="true">
-
-                <com.google.android.material.textfield.TextInputEditText
-                    android:id="@+id/project_options_physics_width"
+                android:orientation="vertical"
+                android:padding="12dp">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="@string/neo_project_authors"
+                    android:textColor="@color/solid_white"
+                    android:textSize="16sp" />
+                <com.google.android.material.card.MaterialCardView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:selectAllOnFocus="true" />
-
-            </com.google.android.material.textfield.TextInputLayout>
-
-        </LinearLayout>
-
-        <LinearLayout
+                    android:layout_marginTop="8dp"
+                    app:cardBackgroundColor="@color/surface_card_pressed"
+                    app:cardCornerRadius="10dp"
+                    app:cardElevation="0dp">
+                    <com.google.android.material.textfield.TextInputLayout
+                        android:id="@+id/project_options_notes_and_credits_layout"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:boxBackgroundMode="none"
+                        app:errorEnabled="true"
+                        app:hintEnabled="false">
+                        <com.google.android.material.textfield.TextInputEditText
+                            android:id="@+id/project_options_notes_and_credits"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="@android:color/transparent"
+                            android:paddingHorizontal="12dp"
+                            android:paddingVertical="10dp"
+                            android:selectAllOnFocus="true"
+                            android:textColor="@color/solid_white"
+                            android:textSize="16sp" />
+                    </com.google.android.material.textfield.TextInputLayout>
+                </com.google.android.material.card.MaterialCardView>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/tags"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:divider="@drawable/divider"
-            android:orientation="vertical"
-            android:showDividers="end">
-
-            <TextView
+            android:layout_marginHorizontal="12dp"
+            android:layout_marginVertical="6dp"
+            app:cardBackgroundColor="@color/surface_card"
+            app:cardCornerRadius="12dp"
+            app:cardElevation="2dp">
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:paddingEnd="@dimen/dialog_content_area_padding"
-                android:paddingStart="@dimen/dialog_content_area_padding"
-                android:paddingTop="@dimen/dialog_content_area_padding_top"
-                android:text="@string/project_physics_engine_label"
-                android:textColor="#B2FFFFFF"
-                android:textSize="14sp" />
-
-            <Spinner
-                android:id="@+id/project_options_physics_engine"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingEnd="@dimen/dialog_content_area_padding"
-                android:paddingStart="@dimen/dialog_content_area_padding"
-                android:paddingBottom="@dimen/dialog_content_area_padding" />
-
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:divider="@drawable/divider"
-            android:orientation="vertical"
-            android:showDividers="end">
-
-            <com.google.android.material.textfield.TextInputLayout
-                android:id="@+id/project_options_physics_height_layout"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:hint="@string/project_physics_height"
-                android:paddingEnd="@dimen/dialog_content_area_padding"
-                android:paddingStart="@dimen/dialog_content_area_padding"
-                android:paddingTop="@dimen/dialog_content_area_padding_top"
-                app:errorEnabled="true"
-                app:hintEnabled="true">
-
-                <com.google.android.material.textfield.TextInputEditText
-                    android:id="@+id/project_options_physics_height"
+                android:orientation="vertical"
+                android:padding="12dp">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="@string/project_options_tags"
+                    android:textColor="@color/solid_white"
+                    android:textSize="16sp" />
+                <com.google.android.material.chip.ChipGroup
+                    android:id="@+id/chip_group_tags"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:selectAllOnFocus="true" />
-
-            </com.google.android.material.textfield.TextInputLayout>
-
-        </LinearLayout>
-
-       <LinearLayout
-           android:layout_width="match_parent"
-           android:layout_height="wrap_content"
-           android:divider="@drawable/divider"
-           android:orientation="vertical"
-           android:visibility="gone"
-           android:showDividers="end">
-
-           <TextView
-               android:id="@+id/project_options_upload"
-               android:layout_width="match_parent"
-               android:layout_height="wrap_content"
-               android:paddingBottom="@dimen/material_design_spacing_x_large"
-               android:paddingEnd="@dimen/material_design_spacing_x_large"
-               android:paddingStart="@dimen/material_design_spacing_x_large"
-               android:paddingTop="@dimen/material_design_spacing_x_large"
-               android:background="@drawable/button_background_selector_dark"
-               android:text="Экспорт для сервера" />
-
-       </LinearLayout>
-
-        <LinearLayout
+                    android:layout_marginTop="8dp" />
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+        <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:divider="@drawable/divider"
-            android:orientation="vertical"
-            android:showDividers="end">
-
-            <TextView
-                android:id="@+id/project_options_export"
+            android:layout_marginHorizontal="12dp"
+            android:layout_marginVertical="6dp"
+            app:cardBackgroundColor="@color/surface_card"
+            app:cardCornerRadius="12dp"
+            app:cardElevation="2dp">
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:paddingBottom="@dimen/material_design_spacing_x_large"
-                android:paddingEnd="@dimen/material_design_spacing_x_large"
-                android:paddingStart="@dimen/material_design_spacing_x_large"
-                android:paddingTop="@dimen/material_design_spacing_x_large"
-                android:background="@drawable/button_background_selector_dark"
-                android:text="@string/export_project" />
-
-        </LinearLayout>
-
-
-        <LinearLayout
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:padding="12dp">
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="@string/neo_project_aspect_ratio_question"
+                    android:textColor="@color/solid_white"
+                    android:textSize="16sp" />
+                <LinearLayout
+                    android:id="@+id/project_options_aspect_ratio"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_neo_yes_no"
+                    android:orientation="horizontal"
+                    android:padding="3dp">
+                    <TextView
+                        android:id="@+id/project_options_aspect_ratio_no"
+                        android:layout_width="64dp"
+                        android:layout_height="wrap_content"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:fontFamily="sans-serif-medium"
+                        android:gravity="center"
+                        android:paddingVertical="8dp"
+                        android:text="@string/no"
+                        android:textColor="@color/solid_white"
+                        android:textSize="15sp" />
+                    <TextView
+                        android:id="@+id/project_options_aspect_ratio_yes"
+                        android:layout_width="64dp"
+                        android:layout_height="wrap_content"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:fontFamily="sans-serif-medium"
+                        android:gravity="center"
+                        android:paddingVertical="8dp"
+                        android:text="@string/yes"
+                        android:textColor="@color/solid_white"
+                        android:textSize="15sp" />
+                </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+        <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:divider="@drawable/divider"
-            android:orientation="vertical"
-            android:showDividers="end">
-
-            <TextView
-                android:id="@+id/gitConnectButton"
+            android:layout_marginHorizontal="12dp"
+            android:layout_marginVertical="6dp"
+            app:cardBackgroundColor="@color/surface_card"
+            app:cardCornerRadius="12dp"
+            app:cardElevation="2dp">
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:paddingBottom="@dimen/material_design_spacing_x_large"
-                android:paddingEnd="@dimen/material_design_spacing_x_large"
-                android:paddingStart="@dimen/material_design_spacing_x_large"
-                android:paddingTop="@dimen/material_design_spacing_x_large"
-                android:background="@drawable/button_background_selector_dark"
-                android:text="Подключить GitHub" />
-
-            <TextView
-                android:id="@+id/gitPublishButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingBottom="@dimen/material_design_spacing_x_large"
-                android:paddingEnd="@dimen/material_design_spacing_x_large"
-                android:paddingStart="@dimen/material_design_spacing_x_large"
-                android:paddingTop="@dimen/material_design_spacing_x_large"
-                android:background="@drawable/button_background_selector_dark"
-                android:text="Опубликовать в GitHub" />
-
-        </LinearLayout>
-
-
-
-        <LinearLayout
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:padding="12dp">
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="@string/project_options_custom_resolution"
+                    android:textColor="@color/solid_white"
+                    android:textSize="16sp" />
+                <LinearLayout
+                    android:id="@+id/project_options_custom_resolution"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_neo_yes_no"
+                    android:orientation="horizontal"
+                    android:padding="3dp">
+                    <TextView
+                        android:id="@+id/project_options_custom_resolution_no"
+                        android:layout_width="64dp"
+                        android:layout_height="wrap_content"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:fontFamily="sans-serif-medium"
+                        android:gravity="center"
+                        android:paddingVertical="8dp"
+                        android:text="@string/no"
+                        android:textColor="@color/solid_white"
+                        android:textSize="15sp" />
+                    <TextView
+                        android:id="@+id/project_options_custom_resolution_yes"
+                        android:layout_width="64dp"
+                        android:layout_height="wrap_content"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:fontFamily="sans-serif-medium"
+                        android:gravity="center"
+                        android:paddingVertical="8dp"
+                        android:text="@string/yes"
+                        android:textColor="@color/solid_white"
+                        android:textSize="15sp" />
+                </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+        <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:divider="@drawable/divider"
-            android:orientation="vertical"
-            android:showDividers="end">
-
-            <TextView
-                android:id="@+id/project_options_clear_vars"
+            android:layout_marginHorizontal="12dp"
+            android:layout_marginVertical="6dp"
+            app:cardBackgroundColor="@color/surface_card"
+            app:cardCornerRadius="12dp"
+            app:cardElevation="2dp">
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:paddingBottom="@dimen/material_design_spacing_x_large"
-                android:paddingEnd="@dimen/material_design_spacing_x_large"
-                android:paddingStart="@dimen/material_design_spacing_x_large"
-                android:paddingTop="@dimen/material_design_spacing_x_large"
-                android:background="@drawable/button_background_selector_dark"
-                android:text="@string/clear_vars_button" />
-
-        </LinearLayout>
-
-        <LinearLayout
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:padding="12dp">
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="@string/project_options_preloader"
+                    android:textColor="@color/solid_white"
+                    android:textSize="16sp" />
+                <LinearLayout
+                    android:id="@+id/project_options_preloader"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/bg_neo_yes_no"
+                    android:orientation="horizontal"
+                    android:padding="3dp">
+                    <TextView
+                        android:id="@+id/project_options_preloader_no"
+                        android:layout_width="64dp"
+                        android:layout_height="wrap_content"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:fontFamily="sans-serif-medium"
+                        android:gravity="center"
+                        android:paddingVertical="8dp"
+                        android:text="@string/no"
+                        android:textColor="@color/solid_white"
+                        android:textSize="15sp" />
+                    <TextView
+                        android:id="@+id/project_options_preloader_yes"
+                        android:layout_width="64dp"
+                        android:layout_height="wrap_content"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:fontFamily="sans-serif-medium"
+                        android:gravity="center"
+                        android:paddingVertical="8dp"
+                        android:text="@string/yes"
+                        android:textColor="@color/solid_white"
+                        android:textSize="15sp" />
+                </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+        <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:divider="@drawable/divider"
-            android:orientation="vertical"
-            android:showDividers="end">
-
-            <TextView
-                android:id="@+id/project_options_change_icon"
+            android:layout_marginHorizontal="12dp"
+            android:layout_marginVertical="6dp"
+            app:cardBackgroundColor="@color/surface_card"
+            app:cardCornerRadius="12dp"
+            app:cardElevation="2dp">
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:paddingBottom="@dimen/material_design_spacing_x_large"
-                android:paddingEnd="@dimen/material_design_spacing_x_large"
-                android:paddingStart="@dimen/material_design_spacing_x_large"
-                android:paddingTop="@dimen/material_design_spacing_x_large"
-                android:background="@drawable/button_background_selector_dark"
-                android:text="@string/change_icon_button" />
-
-        </LinearLayout>
-
-
-        <LinearLayout
+                android:orientation="vertical"
+                android:padding="12dp">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="@string/project_physics_height"
+                    android:textColor="@color/solid_white"
+                    android:textSize="16sp" />
+                <com.google.android.material.card.MaterialCardView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    app:cardBackgroundColor="@color/surface_card_pressed"
+                    app:cardCornerRadius="10dp"
+                    app:cardElevation="0dp">
+                    <com.google.android.material.textfield.TextInputLayout
+                        android:id="@+id/project_options_physics_height_layout"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:boxBackgroundMode="none"
+                        app:errorEnabled="true"
+                        app:hintEnabled="false">
+                        <com.google.android.material.textfield.TextInputEditText
+                            android:id="@+id/project_options_physics_height"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="@android:color/transparent"
+                            android:paddingHorizontal="12dp"
+                            android:paddingVertical="10dp"
+                            android:selectAllOnFocus="true"
+                            android:textColor="@color/solid_white"
+                            android:textSize="16sp"
+                            android:inputType="numberDecimal" />
+                    </com.google.android.material.textfield.TextInputLayout>
+                </com.google.android.material.card.MaterialCardView>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+        <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:divider="@drawable/divider"
-            android:orientation="vertical"
-            android:showDividers="end">
-
-            <TextView
-                android:id="@+id/project_options_change_orientation"
+            android:layout_marginHorizontal="12dp"
+            android:layout_marginVertical="6dp"
+            app:cardBackgroundColor="@color/surface_card"
+            app:cardCornerRadius="12dp"
+            app:cardElevation="2dp">
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:paddingBottom="@dimen/material_design_spacing_x_large"
-                android:paddingEnd="@dimen/material_design_spacing_x_large"
-                android:paddingStart="@dimen/material_design_spacing_x_large"
-                android:paddingTop="@dimen/material_design_spacing_x_large"
-                android:background="@drawable/button_background_selector_dark"
-                android:text="@string/change_orientation_button" />
-
-        </LinearLayout>
-
-        <LinearLayout
+                android:orientation="vertical"
+                android:padding="12dp">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-medium"
+                    android:text="@string/project_physics_width"
+                    android:textColor="@color/solid_white"
+                    android:textSize="16sp" />
+                <com.google.android.material.card.MaterialCardView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    app:cardBackgroundColor="@color/surface_card_pressed"
+                    app:cardCornerRadius="10dp"
+                    app:cardElevation="0dp">
+                    <com.google.android.material.textfield.TextInputLayout
+                        android:id="@+id/project_options_physics_width_layout"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:boxBackgroundMode="none"
+                        app:errorEnabled="true"
+                        app:hintEnabled="false">
+                        <com.google.android.material.textfield.TextInputEditText
+                            android:id="@+id/project_options_physics_width"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="@android:color/transparent"
+                            android:paddingHorizontal="12dp"
+                            android:paddingVertical="10dp"
+                            android:selectAllOnFocus="true"
+                            android:textColor="@color/solid_white"
+                            android:textSize="16sp"
+                            android:inputType="numberDecimal" />
+                    </com.google.android.material.textfield.TextInputLayout>
+                </com.google.android.material.card.MaterialCardView>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/project_options_upload"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:divider="@drawable/divider"
-            android:orientation="vertical"
-            android:showDividers="end">
-
+            android:layout_marginHorizontal="12dp"
+            android:layout_marginVertical="6dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:foreground="?attr/selectableItemBackground"
+            android:visibility="gone"
+            app:cardBackgroundColor="@color/surface_card"
+            app:cardCornerRadius="12dp"
+            app:cardElevation="2dp">
             <TextView
-                android:id="@+id/project_options_rebuild_cache"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:paddingBottom="@dimen/material_design_spacing_x_large"
-                android:paddingEnd="@dimen/material_design_spacing_x_large"
-                android:paddingStart="@dimen/material_design_spacing_x_large"
-                android:paddingTop="@dimen/material_design_spacing_x_large"
-                android:background="@drawable/button_background_selector_dark"
-                android:text="@string/rebuild_cache_button" />
-
-        </LinearLayout>
-
-       <LinearLayout
-           android:layout_width="match_parent"
-           android:layout_height="wrap_content"
-           android:divider="@drawable/divider"
-           android:orientation="vertical"
-           android:showDividers="end">
-
-           <TextView
-               android:id="@+id/project_options_more_details"
-               android:layout_width="match_parent"
-               android:layout_height="wrap_content"
-               android:paddingBottom="@dimen/material_design_spacing_x_large"
-               android:paddingEnd="@dimen/material_design_spacing_x_large"
-               android:paddingStart="@dimen/material_design_spacing_x_large"
-               android:paddingTop="@dimen/material_design_spacing_x_large"
-               android:background="@drawable/button_background_selector_dark"
-               android:text="@string/project_options_more_details" />
-
-       </LinearLayout>
-
-        <!--<LinearLayout
+                android:fontFamily="sans-serif-medium"
+                android:padding="16dp"
+                android:text="Экспорт для сервера"
+                android:textColor="@color/solid_white"
+                android:textSize="16sp" />
+        </com.google.android.material.card.MaterialCardView>
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/project_options_export"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:divider="@drawable/divider"
-            android:orientation="vertical"
-            android:showDividers="end">
-
+            android:layout_marginHorizontal="12dp"
+            android:layout_marginVertical="6dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:foreground="?attr/selectableItemBackground"
+            app:cardBackgroundColor="@color/surface_card"
+            app:cardCornerRadius="12dp"
+            app:cardElevation="2dp">
             <TextView
-                android:id="@+id/project_options_mishk_frede"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:paddingBottom="@dimen/material_design_spacing_x_large"
-                android:paddingEnd="@dimen/material_design_spacing_x_large"
-                android:paddingStart="@dimen/material_design_spacing_x_large"
-                android:paddingTop="@dimen/material_design_spacing_x_large"
-                android:background="@drawable/button_background_selector_dark"
-                android:text="@string/ogurec" />
-
-        </LinearLayout>-->
-
-        <Button
+                android:fontFamily="sans-serif-medium"
+                android:padding="16dp"
+                android:text="@string/export_project"
+                android:textColor="@color/solid_white"
+                android:textSize="16sp" />
+        </com.google.android.material.card.MaterialCardView>
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/gitConnectButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="12dp"
+            android:layout_marginVertical="6dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:foreground="?attr/selectableItemBackground"
+            app:cardBackgroundColor="@color/surface_card"
+            app:cardCornerRadius="12dp"
+            app:cardElevation="2dp">
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:padding="16dp"
+                android:text="@string/neo_connect_github"
+                android:textColor="@color/solid_white"
+                android:textSize="16sp" />
+        </com.google.android.material.card.MaterialCardView>
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/gitPublishButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="12dp"
+            android:layout_marginVertical="6dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:foreground="?attr/selectableItemBackground"
+            app:cardBackgroundColor="@color/surface_card"
+            app:cardCornerRadius="12dp"
+            app:cardElevation="2dp">
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:padding="16dp"
+                android:text="@string/neo_publish_github"
+                android:textColor="@color/solid_white"
+                android:textSize="16sp" />
+        </com.google.android.material.card.MaterialCardView>
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/project_options_clear_vars"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="12dp"
+            android:layout_marginVertical="6dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:foreground="?attr/selectableItemBackground"
+            app:cardBackgroundColor="@color/surface_card"
+            app:cardCornerRadius="12dp"
+            app:cardElevation="2dp">
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:padding="16dp"
+                android:text="@string/clear_vars_button"
+                android:textColor="@color/solid_white"
+                android:textSize="16sp" />
+        </com.google.android.material.card.MaterialCardView>
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/project_options_change_orientation"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="12dp"
+            android:layout_marginVertical="6dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:foreground="?attr/selectableItemBackground"
+            app:cardBackgroundColor="@color/surface_card"
+            app:cardCornerRadius="12dp"
+            app:cardElevation="2dp">
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:padding="16dp"
+                android:text="@string/change_orientation_button"
+                android:textColor="@color/solid_white"
+                android:textSize="16sp" />
+        </com.google.android.material.card.MaterialCardView>
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/project_options_rebuild_cache"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="12dp"
+            android:layout_marginVertical="6dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:foreground="?attr/selectableItemBackground"
+            app:cardBackgroundColor="@color/surface_card"
+            app:cardCornerRadius="12dp"
+            app:cardElevation="2dp">
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:padding="16dp"
+                android:text="@string/rebuild_cache_button"
+                android:textColor="@color/solid_white"
+                android:textSize="16sp" />
+        </com.google.android.material.card.MaterialCardView>
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/project_options_more_details"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="12dp"
+            android:layout_marginVertical="6dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:foreground="?attr/selectableItemBackground"
+            app:cardBackgroundColor="@color/surface_card"
+            app:cardCornerRadius="12dp"
+            app:cardElevation="2dp">
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:padding="16dp"
+                android:text="@string/project_options_more_details"
+                android:textColor="@color/solid_white"
+                android:textSize="16sp" />
+        </com.google.android.material.card.MaterialCardView>
+        <com.google.android.material.card.MaterialCardView
             android:id="@+id/project_options_delete"
-            android:layout_width="220dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_gravity="center"
-            android:layout_marginBottom="@dimen/material_design_spacing_x_large"
-            android:layout_marginTop="@dimen/material_design_spacing_x_large"
-            android:backgroundTint="@color/red"
-            android:text="@string/project_options_delete_project"
-            android:textAllCaps="true" />
-
+            android:layout_marginHorizontal="12dp"
+            android:layout_marginVertical="6dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:foreground="?attr/selectableItemBackground"
+            app:cardBackgroundColor="@color/surface_card"
+            app:cardCornerRadius="12dp"
+            app:cardElevation="2dp">
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:padding="16dp"
+                android:text="@string/project_options_delete_project"
+                android:textColor="@color/red"
+                android:textSize="16sp" />
+        </com.google.android.material.card.MaterialCardView>
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/project_options_change_icon"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="12dp"
+            android:layout_marginVertical="6dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:foreground="?attr/selectableItemBackground"
+            app:cardBackgroundColor="@color/surface_card"
+            app:cardCornerRadius="12dp"
+            app:cardElevation="2dp">
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:padding="16dp"
+                android:text="@string/neo_change_project_icon"
+                android:textColor="@color/solid_white"
+                android:textSize="16sp" />
+        </com.google.android.material.card.MaterialCardView>
     </LinearLayout>
 </ScrollView>

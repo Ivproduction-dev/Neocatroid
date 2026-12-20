@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="neo_project_name_title">Project name</string>
+    <string name="neo_project_authors">Authors</string>
+    <string name="neo_project_aspect_ratio_question">Keep original aspect ratio?</string>
+    <string name="neo_export_project_title">Export project</string>
+    <string name="neo_connect_github">Connect GitHub</string>
+    <string name="neo_publish_github">Publish to GitHub</string>
+    <string name="neo_change_project_icon">Change project icon</string>
+</resources>

@@ -8,7 +8,7 @@ public final class PhysicsWorldFactory {
     }
 
     public static IPhysicsWorld create(int width, int height, Project project) {
-        int version = project == null ? Project.PHYSICS_BOX2D_2X : project.getPhysicsVersion();
+        int version = project == null ? Project.PHYSICS_BOX2D_3X : project.getPhysicsVersion();
         if (version == Project.PHYSICS_BOX2D_3X) {
             return new org.catrobat.catroid.physics.v2.V2PhysicsWorld(
                     PhysicsWorld.DEFAULT_GRAVITY.x, PhysicsWorld.DEFAULT_GRAVITY.y,

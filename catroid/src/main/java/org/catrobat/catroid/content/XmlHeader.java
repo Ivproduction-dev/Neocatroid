@@ -55,10 +55,10 @@ public class XmlHeader implements Serializable {
 	public int virtualScreenHeight = 0;
 
 	@XStreamAlias("physicsWidthArea")
-	public float physicsWidthArea = 3.0f;
+	public float physicsWidthArea = 2.0f;
 
 	@XStreamAlias("physicsHeightArea")
-	public float physicsHeightArea = 2.0f;
+	public float physicsHeightArea = 3.0f;
 
 	public ScreenModes screenMode = ScreenModes.STRETCH;
 

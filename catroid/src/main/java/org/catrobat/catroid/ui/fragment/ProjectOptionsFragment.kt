@@ -103,6 +103,7 @@ import org.catrobat.catroid.apkbuild.ApkBuildService
 import org.catrobat.catroid.apkbuild.BakedApkBuilder
 import org.catrobat.catroid.apkbuild.AlignedApkBuilder
 import org.catrobat.catroid.ui.fragment.ApkBuilderV3ExportDialog
+import org.catrobat.catroid.ui.dialogs.ProjectExportDialog
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import org.catrobat.catroid.utils.Utils
@@ -181,7 +182,6 @@ class ProjectOptionsFragment : Fragment() {
 
         setupNameInputLayout()
         setupPhysicsInputLayout()
-        setupPhysicsEngineSelector()
         setupDescriptionInputLayout()
         setupNotesAndCreditsInputLayout()
         addTags()
@@ -202,31 +202,21 @@ class ProjectOptionsFragment : Fragment() {
         setupGitButtons()
 
 
+        animateCardsIn()
         hideBottomBar(requireActivity())
     }
 
     private fun setupExportMenu() {
-        val exportBtn = view?.findViewById<android.widget.TextView>(R.id.project_options_export)
-        exportBtn?.setOnClickListener {
-            val items = arrayOf(
-                getString(R.string.export_bake),
-                getString(R.string.export_project),
-                getString(R.string.export_with_password),
-                getString(R.string.export_as_apk_v3),
-                getString(R.string.export_protected_project)
-            )
-            androidx.appcompat.app.AlertDialog.Builder(requireContext())
-                .setTitle(R.string.export_project)
-                .setItems(items) { _, which ->
+        binding.projectOptionsExport.setOnClickListener {
+            ProjectExportDialog(requireContext()) { which ->
                 when (which) {
-                    0 -> runExportWalkthrough { exportBakedProject() }
-                    1 -> runExportWalkthrough { exportProject() }
+                    0 -> runExportWalkthrough { exportProject() }
+                    1 -> runExportWalkthrough { exportBakedProject() }
                     2 -> runExportWalkthrough { exportWithPassword() }
                     3 -> buildApkV3()
                     4 -> runExportWalkthrough { exportProtectedProject() }
                 }
-            }
-            .show()
+            }.show()
         }
     }
 
@@ -749,34 +739,6 @@ class ProjectOptionsFragment : Fragment() {
         }
     }
 
-    private fun setupPhysicsEngineSelector() {
-        val spinner = binding.projectOptionsPhysicsEngine ?: return
-        val adapter = android.widget.ArrayAdapter.createFromResource(
-            requireContext(),
-            R.array.project_physics_engine_options,
-            android.R.layout.simple_spinner_item
-        )
-        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        spinner.adapter = adapter
-        spinner.setSelection(project?.physicsVersion ?: Project.PHYSICS_BOX2D_2X)
-        spinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(
-                parent: android.widget.AdapterView<*>?,
-                view: android.view.View?,
-                position: Int,
-                id: Long
-            ) {
-                if (project?.physicsVersion != position) {
-                    project?.physicsVersion = position
-                    saveProject()
-                }
-            }
-
-            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {
-            }
-        }
-    }
-
     private fun setupDescriptionInputLayout() {
         binding.projectOptionsDescriptionLayout.editText?.setText(project?.description)
 
@@ -838,29 +800,76 @@ class ProjectOptionsFragment : Fragment() {
     }
 
     private fun setupProjectAspectRatio() {
-        binding.projectOptionsAspectRatio.apply {
-            isChecked = project?.screenMode == ScreenModes.MAXIMIZE
-            setOnCheckedChangeListener { _, isChecked ->
-                handleAspectRatioChecked(isChecked)
-            }
-        }
+        setupYesNo(
+            binding.projectOptionsAspectRatioNo,
+            binding.projectOptionsAspectRatioYes,
+            project?.screenMode == ScreenModes.MAXIMIZE
+        ) { checked -> handleAspectRatioChecked(checked) }
     }
 
     private fun setupCustomResolution() {
-        binding.projectOptionsCustomResolution.apply {
-            isChecked = project?.xmlHeader?.customResolution == true
-            setOnCheckedChangeListener { _, isChecked ->
-                handleCustomResolutionChecked(isChecked)
+        setupYesNo(
+            binding.projectOptionsCustomResolutionNo,
+            binding.projectOptionsCustomResolutionYes,
+            project?.xmlHeader?.customResolution == true
+        ) { checked -> handleCustomResolutionChecked(checked) }
+    }
+
+    private fun setupPreloader() {
+        setupYesNo(
+            binding.projectOptionsPreloaderNo,
+            binding.projectOptionsPreloaderYes,
+            project?.xmlHeader?.isPreloaderEnabled == true
+        ) { checked -> project?.xmlHeader?.setPreloaderEnabled(checked) }
+    }
+
+    private fun setupYesNo(noView: TextView, yesView: TextView, initial: Boolean, onChange: (Boolean) -> Unit) {
+        var selected = initial
+        fun render(animate: Boolean) {
+            val on = if (selected) yesView else noView
+            val off = if (selected) noView else yesView
+            on.setBackgroundResource(R.drawable.bg_neo_yes_no_selected)
+            on.setTextColor(android.graphics.Color.parseColor("#1C1C1E"))
+            off.background = null
+            off.setTextColor(ContextCompat.getColor(requireContext(), R.color.solid_white))
+            if (animate) {
+                on.animate().cancel()
+                on.scaleX = 0.92f
+                on.scaleY = 0.92f
+                on.alpha = 0.6f
+                on.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(180L).start()
+            }
+        }
+        render(false)
+        noView.setOnClickListener {
+            if (selected) {
+                selected = false
+                render(true)
+                onChange(false)
+            }
+        }
+        yesView.setOnClickListener {
+            if (!selected) {
+                selected = true
+                render(true)
+                onChange(true)
             }
         }
     }
 
-    private fun setupPreloader() {
-        binding.projectOptionsPreloader.apply {
-            isChecked = project?.xmlHeader?.isPreloaderEnabled == true
-            setOnCheckedChangeListener { _, isChecked ->
-                project?.xmlHeader?.setPreloaderEnabled(isChecked)
-            }
+    private fun animateCardsIn() {
+        val layout = binding.projectOptionsLayout
+        for (index in 0 until layout.childCount) {
+            val child = layout.getChildAt(index)
+            if (child.visibility != View.VISIBLE) continue
+            child.alpha = 0f
+            child.translationY = 24f
+            child.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setStartDelay(index * 35L)
+                .setDuration(220L)
+                .start()
         }
     }
 

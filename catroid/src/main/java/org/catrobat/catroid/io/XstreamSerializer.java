@@ -1201,6 +1201,7 @@ public final class XstreamSerializer {
 					}
 				}
 			}
+			project.setPhysicsVersion(Project.PHYSICS_BOX2D_3X);
 			removeNullBricks(project);
 			project.checkForInvisibleSprites();
 			project.setDirectory(projectDir);

@@ -2369,8 +2369,8 @@
     <string formatted="false" name="hitbox_hint_deleted">Хитбокс удалён</string>
     <string formatted="false" name="hitbox_editor_menu">Редактор хитбоксов</string>
     <string formatted="false" name="only_numbers">Здесь разрешены только дробные и обычные числа</string>
-    <string formatted="false" name="project_physics_height">Область ширины физики</string>
-    <string formatted="false" name="project_physics_width">Область высоты физики</string>
+    <string formatted="false" name="project_physics_height">Область высоты физики</string>
+    <string formatted="false" name="project_physics_width">Область ширины физики</string>
     <string formatted="false" name="brick_play_files_wait">Воспроизвести звук из проекта</string>
     <string formatted="false" name="brick_play_files_wait2">и ждать</string>
     <string formatted="false" name="brick_clear_scene">Очистить кэш сцены</string>
