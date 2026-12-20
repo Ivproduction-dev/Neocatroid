@@ -318,10 +318,13 @@ public class SpriteActivity extends BaseActivity {
 				|| !isPointInsideView(container, event.getX(), event.getY())) {
 			return false;
 		}
-		View bottomBar = findViewById(R.id.bottom_bar);
-		if (bottomBar != null && bottomBar.getVisibility() == View.VISIBLE
-				&& isPointInsideView(bottomBar, event.getX(), event.getY())) {
-			return false;
+		int[] bottomButtons = {R.id.button_play, R.id.button_add};
+		for (int buttonId : bottomButtons) {
+			View button = findViewById(buttonId);
+			if (button != null && button.getVisibility() == View.VISIBLE
+					&& isPointInsideView(button, event.getX(), event.getY())) {
+				return false;
+			}
 		}
 		return !isPointOnInteractiveView(container, event.getX(), event.getY(), true);
 	}
