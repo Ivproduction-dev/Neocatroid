@@ -12,7 +12,6 @@ import org.catrobat.catroid.physics.IPhysicsObject;
 import org.catrobat.catroid.physics.IPhysicsWorld;
 import org.catrobat.catroid.physics.PhysicalCollision;
 import org.catrobat.catroid.physics.PhysicsBoundaryBox;
-import org.catrobat.catroid.physics.PhysicsObject;
 import org.catrobat.catroid.physics.PhysicsWorld;
 import org.catrobat.catroid.physics.PhysicsWorldConverter;
 import org.catrobat.catroid.physics.shapebuilder.PhysicsShapeBuilder;
@@ -366,11 +365,6 @@ public class V2PhysicsWorld implements IPhysicsWorld {
     public void render(Matrix4 perspectiveMatrix) {
     }
 
-    private V2PhysicsObject findObject(Sprite spriteA) {
-        IPhysicsObject object = physicsObjects.get(spriteA);
-        return object instanceof V2PhysicsObject ? (V2PhysicsObject) object : null;
-    }
-
     private float[] readTransform(long bodyHandle) {
         float[] out = new float[3];
         Box2D31Bridge.nGetTransform(bodyHandle, out);
@@ -401,13 +395,17 @@ public class V2PhysicsWorld implements IPhysicsWorld {
     @Override
     public boolean createPrismaticJoint(String jointId, Sprite spriteA, Sprite spriteB,
             Vector2 worldAnchor, Vector2 worldAxis) {
-        V2PhysicsObject objA = findObject(spriteA);
-        V2PhysicsObject objB = findObject(spriteB);
+        V2PhysicsObject objA = (V2PhysicsObject) getPhysicsObject(spriteA);
+        V2PhysicsObject objB = (V2PhysicsObject) getPhysicsObject(spriteB);
         if (!alive() || objA == null || objB == null) {
             return false;
         }
         Vector2 anchor = PhysicsWorldConverter.convertCatroidToBox2dVector(worldAnchor);
-        Vector2 axis = PhysicsWorldConverter.convertCatroidToBox2dVector(worldAxis);
+        float[] transformA = readTransform(objA.getBodyHandle());
+        float axisCos = (float) Math.cos(-transformA[2]);
+        float axisSin = (float) Math.sin(-transformA[2]);
+        Vector2 axis = new Vector2(worldAxis.x * axisCos - worldAxis.y * axisSin,
+                worldAxis.x * axisSin + worldAxis.y * axisCos);
         float[] localA = toLocal(objA.getBodyHandle(), anchor.x, anchor.y);
         float[] localB = toLocal(objB.getBodyHandle(), anchor.x, anchor.y);
         return createJoint(jointId, Box2D31Bridge.nCreatePrismaticJoint(worldHandle,
@@ -418,8 +416,8 @@ public class V2PhysicsWorld implements IPhysicsWorld {
     @Override
     public boolean createRevoluteJoint(String jointId, Sprite spriteA, Sprite spriteB,
             Vector2 worldAnchorPoint) {
-        V2PhysicsObject objA = findObject(spriteA);
-        V2PhysicsObject objB = findObject(spriteB);
+        V2PhysicsObject objA = (V2PhysicsObject) getPhysicsObject(spriteA);
+        V2PhysicsObject objB = (V2PhysicsObject) getPhysicsObject(spriteB);
         if (!alive() || objA == null || objB == null) {
             return false;
         }
@@ -434,8 +432,8 @@ public class V2PhysicsWorld implements IPhysicsWorld {
     @Override
     public boolean createDistanceJoint(String jointId, Sprite spriteA, Sprite spriteB,
             Float length, Float frequency, Float damping) {
-        V2PhysicsObject objA = findObject(spriteA);
-        V2PhysicsObject objB = findObject(spriteB);
+        V2PhysicsObject objA = (V2PhysicsObject) getPhysicsObject(spriteA);
+        V2PhysicsObject objB = (V2PhysicsObject) getPhysicsObject(spriteB);
         if (!alive() || objA == null || objB == null) {
             return false;
         }
@@ -443,8 +441,7 @@ public class V2PhysicsWorld implements IPhysicsWorld {
         float[] posB = readTransform(objB.getBodyHandle());
         float jointLength = length != null
                 ? PhysicsWorldConverter.convertNormalToBox2dCoordinate(length)
-                : PhysicsWorldConverter.convertNormalToBox2dCoordinate(
-                        new Vector2(posB[0] - posA[0], posB[1] - posA[1]).len());
+                : new Vector2(posB[0] - posA[0], posB[1] - posA[1]).len();
         float hertz = frequency != null ? frequency : 0f;
         float dampingRatio = damping != null ? damping : 0f;
         return createJoint(jointId, Box2D31Bridge.nCreateDistanceJoint(worldHandle,
@@ -455,8 +452,8 @@ public class V2PhysicsWorld implements IPhysicsWorld {
     @Override
     public boolean createWeldJoint(String jointId, Sprite spriteA, Sprite spriteB,
             Vector2 worldAnchorPoint) {
-        V2PhysicsObject objA = findObject(spriteA);
-        V2PhysicsObject objB = findObject(spriteB);
+        V2PhysicsObject objA = (V2PhysicsObject) getPhysicsObject(spriteA);
+        V2PhysicsObject objB = (V2PhysicsObject) getPhysicsObject(spriteB);
         if (!alive() || objA == null || objB == null) {
             return false;
         }
@@ -498,32 +495,30 @@ public class V2PhysicsWorld implements IPhysicsWorld {
 
     @Override
     public void applyForce(Sprite sprite, Vector2 force, Vector2 point) {
-        V2PhysicsObject object = findObject(sprite);
+        V2PhysicsObject object = (V2PhysicsObject) getPhysicsObject(sprite);
         if (!alive() || object == null) {
             return;
         }
-        Vector2 forceB2d = PhysicsWorldConverter.convertCatroidToBox2dVector(force);
         Vector2 pointB2d = PhysicsWorldConverter.convertCatroidToBox2dVector(worldPoint(object, point));
-        Box2D31Bridge.nApplyForce(object.getBodyHandle(), forceB2d.x, forceB2d.y,
+        Box2D31Bridge.nApplyForce(object.getBodyHandle(), force.x, force.y,
                 pointB2d.x, pointB2d.y);
     }
 
     @Override
     public void applyImpulse(Sprite sprite, Vector2 impulse, Vector2 point) {
-        V2PhysicsObject object = findObject(sprite);
+        V2PhysicsObject object = (V2PhysicsObject) getPhysicsObject(sprite);
         if (!alive() || object == null) {
             return;
         }
-        Vector2 impulseB2d = PhysicsWorldConverter.convertCatroidToBox2dVector(impulse);
         Vector2 pointB2d = PhysicsWorldConverter.convertCatroidToBox2dVector(worldPoint(object, point));
-        Box2D31Bridge.nApplyImpulse(object.getBodyHandle(), impulseB2d.x, impulseB2d.y,
+        Box2D31Bridge.nApplyImpulse(object.getBodyHandle(), impulse.x, impulse.y,
                 pointB2d.x, pointB2d.y);
     }
 
 
     private Vector2 worldPoint(V2PhysicsObject object, Vector2 localPoint) {
         Vector2 position = object.getPosition();
-        double angle = Math.toRadians(90f - object.getDirection());
+        double angle = Math.toRadians(object.getDirection());
         float cos = (float) Math.cos(angle);
         float sin = (float) Math.sin(angle);
         return new Vector2(
@@ -533,7 +528,7 @@ public class V2PhysicsWorld implements IPhysicsWorld {
 
     @Override
     public void applyTorque(Sprite sprite, float torque) {
-        V2PhysicsObject object = findObject(sprite);
+        V2PhysicsObject object = (V2PhysicsObject) getPhysicsObject(sprite);
         if (alive() && object != null) {
             Box2D31Bridge.nApplyTorque(object.getBodyHandle(), torque);
         }
@@ -541,7 +536,7 @@ public class V2PhysicsWorld implements IPhysicsWorld {
 
     @Override
     public void applyAngularImpulse(Sprite sprite, float impulse) {
-        V2PhysicsObject object = findObject(sprite);
+        V2PhysicsObject object = (V2PhysicsObject) getPhysicsObject(sprite);
         if (alive() && object != null) {
             Box2D31Bridge.nApplyAngularImpulse(object.getBodyHandle(), impulse);
         }
@@ -673,10 +668,7 @@ public class V2PhysicsWorld implements IPhysicsWorld {
                             look.getSizeInUserInterfaceDimensionUnit() / 100f);
             descs = V2PhysicsObject.convertShapes(shapes);
         }
-        ((V2PhysicsObject) physicsObject).setShapeDescs(descs,
-                PhysicsObject.DEFAULT_DENSITY, PhysicsObject.DEFAULT_FRICTION,
-                PhysicsObject.DEFAULT_BOUNCE_FACTOR,
-                PhysicsWorld.CATEGORY_PHYSICSOBJECT, false);
+        ((V2PhysicsObject) physicsObject).replaceShapes(descs);
     }
 
     @Override

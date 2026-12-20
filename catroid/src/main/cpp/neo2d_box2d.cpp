@@ -688,6 +688,8 @@ Java_org_catrobat_catroid_physics_v2_Box2D31Bridge_nCreateRevoluteJoint(
     b2RevoluteJointDef def = b2DefaultRevoluteJointDef();
     def.bodyIdA = idA;
     def.bodyIdB = idB;
+    def.referenceAngle = b2Rot_GetAngle(b2Body_GetRotation(idB))
+            - b2Rot_GetAngle(b2Body_GetRotation(idA));
     def.localAnchorA = {Finite(anchorAx, 0.0f), Finite(anchorAy, 0.0f)};
     def.localAnchorB = {Finite(anchorBx, 0.0f), Finite(anchorBy, 0.0f)};
     def.collideConnected = collideConnected == JNI_TRUE;
@@ -712,6 +714,8 @@ Java_org_catrobat_catroid_physics_v2_Box2D31Bridge_nCreatePrismaticJoint(
     b2PrismaticJointDef def = b2DefaultPrismaticJointDef();
     def.bodyIdA = idA;
     def.bodyIdB = idB;
+    def.referenceAngle = b2Rot_GetAngle(b2Body_GetRotation(idB))
+            - b2Rot_GetAngle(b2Body_GetRotation(idA));
     def.localAnchorA = {Finite(anchorAx, 0.0f), Finite(anchorAy, 0.0f)};
     def.localAnchorB = {Finite(anchorBx, 0.0f), Finite(anchorBy, 0.0f)};
     float axisLength = std::sqrt(axisX * axisX + axisY * axisY);
@@ -742,6 +746,8 @@ Java_org_catrobat_catroid_physics_v2_Box2D31Bridge_nCreateWeldJoint(
     b2WeldJointDef def = b2DefaultWeldJointDef();
     def.bodyIdA = idA;
     def.bodyIdB = idB;
+    def.referenceAngle = b2Rot_GetAngle(b2Body_GetRotation(idB))
+            - b2Rot_GetAngle(b2Body_GetRotation(idA));
     def.localAnchorA = {Finite(anchorAx, 0.0f), Finite(anchorAy, 0.0f)};
     def.localAnchorB = {Finite(anchorBx, 0.0f), Finite(anchorBy, 0.0f)};
     def.collideConnected = collideConnected == JNI_TRUE;

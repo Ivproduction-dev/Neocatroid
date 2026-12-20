@@ -58,6 +58,7 @@ public class V2PhysicsObject implements IPhysicsObject {
     private float circumference;
     private boolean ifOnEdgeBounce;
     private boolean sensor;
+    private boolean bullet = true;
 
     private short collisionMaskRecord = PhysicsWorld.MASK_PHYSICSOBJECT;
     private short categoryMaskRecord = PhysicsWorld.CATEGORY_PHYSICSOBJECT;
@@ -116,6 +117,7 @@ public class V2PhysicsObject implements IPhysicsObject {
         if (destination instanceof V2PhysicsObject) {
             ((V2PhysicsObject) destination).setShapeDescs(new ArrayList<>(shapeDescs),
                     density, friction, restitution, categoryMaskRecord, sensor);
+            destination.setMass(getMass());
         }
     }
 
@@ -141,8 +143,18 @@ public class V2PhysicsObject implements IPhysicsObject {
                 categoryMaskRecord, sensor);
     }
 
+    void replaceShapes(List<ShapeDesc> descs) {
+        setShapeDescs(descs, density, friction, restitution, categoryMaskRecord, sensor);
+        setMass(mass);
+    }
+
     void setShapeDescs(List<ShapeDesc> descs, float density, float friction,
             float restitution, short categoryBits, boolean sensor) {
+        this.density = density;
+        this.friction = friction;
+        this.restitution = restitution;
+        this.categoryMaskRecord = categoryBits;
+        this.sensor = sensor;
         shapeDescs.clear();
         shapeDescs.addAll(descs);
         if (!alive()) {
@@ -222,19 +234,20 @@ public class V2PhysicsObject implements IPhysicsObject {
         switch (type) {
             case DYNAMIC:
                 Box2D31Bridge.nSetType(bodyHandle, 2);
+                world.setBodyBullet(bodyHandle, bullet);
                 setGravityScaleInternal(1.0f);
                 setMass(mass);
                 collisionMaskRecord = PhysicsWorld.MASK_PHYSICSOBJECT;
                 nonCollidingActive = false;
                 break;
             case FIXED:
-                Box2D31Bridge.nSetType(bodyHandle, 0);
+                Box2D31Bridge.nSetType(bodyHandle, 1);
                 setGravityScaleInternal(0.0f);
                 collisionMaskRecord = PhysicsWorld.MASK_PHYSICSOBJECT;
                 nonCollidingActive = false;
                 break;
             case NONE:
-                Box2D31Bridge.nSetType(bodyHandle, 0);
+                Box2D31Bridge.nSetType(bodyHandle, 1);
                 setGravityScaleInternal(0.0f);
                 collisionMaskRecord = PhysicsWorld.MASK_NO_COLLISION;
                 nonCollidingActive = true;
@@ -406,6 +419,7 @@ public class V2PhysicsObject implements IPhysicsObject {
 
     @Override
     public void setBullet(boolean bullet) {
+        this.bullet = bullet;
         if (alive()) {
             world.setBodyBullet(bodyHandle, bullet);
         }
