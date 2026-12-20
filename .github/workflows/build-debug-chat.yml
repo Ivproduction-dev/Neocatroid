@@ -98,23 +98,6 @@ jobs:
             echo "GitHub OAuth secrets are not configured; GitHub login will be unavailable in this build."
           fi
 
-      - name: Build debug-chat storeRelease APK
-        shell: bash
-        run: |
-          set -euo pipefail
-          bash ./gradlew :catroid:assembleDebugChatStoreRelease --no-daemon --console=plain --stacktrace -x lint -x test
-
-          mapfile -t apks < <(find . -path './.git' -prune -o -type f -name '*.apk' -print)
-          printf 'APK files found after Gradle completed:\n%s\n' "${apks[@]:-<none>}"
-          mkdir -p artifacts
-          selected_apk="${apks[0]:-}"
-          if [[ -z "$selected_apk" ]]; then
-            echo "Gradle returned success, but no APK exists in the workspace." >&2
-            find . -maxdepth 5 -type d -name build -print
-            exit 1
-          fi
-          cp "$selected_apk" artifacts/neocatroid-debug-chat.apk
-
       - name: Build debug-chat debug APK
         shell: bash
         run: |
@@ -132,18 +115,35 @@ jobs:
           fi
           cp "$selected_apk" artifacts/debug-chat-debug.apk
 
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: neocatroid-debug-chat-${{ github.run_number }}
-          path: artifacts/neocatroid-debug-chat.apk
-          if-no-files-found: error
-          retention-days: 14
-
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: debug-chat-debug-apk
           path: artifacts/debug-chat-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Build debug-chat storeRelease APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash ./gradlew :catroid:assembleDebugChatStoreRelease --no-daemon --console=plain --stacktrace -x lint -x test
+
+          mapfile -t apks < <(find . -path './.git' -prune -o -type f -name '*.apk' -print)
+          printf 'APK files found after Gradle completed:\n%s\n' "${apks[@]:-<none>}"
+          mkdir -p artifacts
+          selected_apk="${apks[0]:-}"
+          if [[ -z "$selected_apk" ]]; then
+            echo "Gradle returned success, but no APK exists in the workspace." >&2
+            find . -maxdepth 5 -type d -name build -print
+            exit 1
+          fi
+          cp "$selected_apk" artifacts/neocatroid-debug-chat.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: neocatroid-debug-chat-${{ github.run_number }}
+          path: artifacts/neocatroid-debug-chat.apk
           if-no-files-found: error
           retention-days: 14
