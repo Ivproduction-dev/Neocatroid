@@ -2502,7 +2502,7 @@ public class StageActivity extends AndroidApplication implements ContextProvider
         }
         NeoLaunchOverlay overlay = null;
         try {
-            overlay = new NeoLaunchOverlay(activity, labelRes);
+            overlay = new NeoLaunchOverlay(activity, labelRes, false);
             overlay.show();
         } catch (Exception e) {
             Log.w(TAG, "Launch overlay unavailable", e);

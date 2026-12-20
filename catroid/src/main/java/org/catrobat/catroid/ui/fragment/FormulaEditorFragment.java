@@ -779,7 +779,10 @@ public class FormulaEditorFragment extends Fragment implements ViewTreeObserver.
 		if (!filesDir.exists()) {
 			filesDir.mkdirs();
 		}
-		new FormulaFilePickerDialog(requireContext(), filesDir, this::onProjectFilePicked).show();
+		new FormulaFilePickerDialog(requireContext(), filesDir, path -> {
+			onProjectFilePicked(path);
+			return kotlin.Unit.INSTANCE;
+		}).show();
 	}
 
 	private void onProjectFilePicked(String path) {
