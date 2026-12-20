@@ -199,52 +199,162 @@ public class SpriteActivity extends BaseActivity {
     private boolean deckShuffleExiting;
     private float tabSwipeDownX;
     private float tabSwipeDownY;
-    private int tabSwipeEdge;
-    private boolean tabSwipeTriggered;
+    private boolean tabSwipeEligible;
+    private boolean tabSwipeDragging;
+    private int tabSwipePosition = -1;
 
 	@Override
 	public boolean dispatchTouchEvent(MotionEvent event) {
-		if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-			tabSwipeDownX = event.getX();
-			tabSwipeDownY = event.getY();
-			tabSwipeTriggered = false;
-			float edge = 28f * getResources().getDisplayMetrics().density;
-			int width = getWindow().getDecorView().getWidth();
-			if (event.getX() <= edge) {
-				tabSwipeEdge = -1;
-			} else if (width > 0 && event.getX() >= width - edge) {
-				tabSwipeEdge = 1;
-			} else {
-				tabSwipeEdge = 0;
-			}
-		} else if (event.getActionMasked() == MotionEvent.ACTION_MOVE
-				&& tabSwipeEdge != 0 && !tabSwipeTriggered) {
-			float dx = event.getX() - tabSwipeDownX;
-			float dy = event.getY() - tabSwipeDownY;
-			float threshold = 64f * getResources().getDisplayMetrics().density;
-			boolean fromRightToLeft = tabSwipeEdge > 0 && dx < -threshold;
-			boolean fromLeftToRight = tabSwipeEdge < 0 && dx > threshold;
-			if ((fromRightToLeft || fromLeftToRight)
-					&& Math.abs(dx) > Math.abs(dy) * 2f
-					&& switchTabBySwipe(fromRightToLeft ? 1 : -1)) {
-				tabSwipeTriggered = true;
-				MotionEvent cancel = MotionEvent.obtain(event);
-				cancel.setAction(MotionEvent.ACTION_CANCEL);
-				super.dispatchTouchEvent(cancel);
-				cancel.recycle();
+		float density = getResources().getDisplayMetrics().density;
+		switch (event.getActionMasked()) {
+			case MotionEvent.ACTION_DOWN:
+				tabSwipeDownX = event.getX();
+				tabSwipeDownY = event.getY();
+				tabSwipeDragging = false;
+				tabSwipePosition = currentTabPosition();
+				tabSwipeEligible = tabSwipePosition >= 0 && isFreeSpaceForTabSwipe(event);
+				break;
+			case MotionEvent.ACTION_MOVE:
+				if (!tabSwipeEligible) {
+					break;
+				}
+				float dx = event.getX() - tabSwipeDownX;
+				float dy = event.getY() - tabSwipeDownY;
+				if (!tabSwipeDragging) {
+					float slop = 12f * density;
+					if (Math.abs(dy) > slop && Math.abs(dy) >= Math.abs(dx)) {
+						tabSwipeEligible = false;
+						break;
+					}
+					if (Math.abs(dx) <= slop || Math.abs(dx) <= Math.abs(dy) * 1.5f) {
+						break;
+					}
+					tabSwipeDragging = true;
+					MotionEvent cancel = MotionEvent.obtain(event);
+					cancel.setAction(MotionEvent.ACTION_CANCEL);
+					super.dispatchTouchEvent(cancel);
+					cancel.recycle();
+				}
+				applyTabSwipeDrag(dx);
 				return true;
-			}
-		} else if (tabSwipeTriggered
-				&& (event.getActionMasked() == MotionEvent.ACTION_MOVE
-				|| event.getActionMasked() == MotionEvent.ACTION_UP
-				|| event.getActionMasked() == MotionEvent.ACTION_CANCEL)) {
-			if (event.getActionMasked() != MotionEvent.ACTION_MOVE) {
-				tabSwipeTriggered = false;
-				tabSwipeEdge = 0;
-			}
-			return true;
+			case MotionEvent.ACTION_UP:
+			case MotionEvent.ACTION_CANCEL:
+				if (tabSwipeDragging) {
+					float dragX = event.getX() - tabSwipeDownX;
+					int direction = dragX > 0 ? 1 : -1;
+					float threshold = 72f * density;
+					View container = findViewById(R.id.fragment_container);
+					tabSwipeDragging = false;
+					tabSwipeEligible = false;
+					if (event.getActionMasked() == MotionEvent.ACTION_UP
+							&& Math.abs(dragX) >= threshold
+							&& isValidTabSwipeDirection(direction)) {
+						if (container != null) {
+							container.animate().cancel();
+							container.setTranslationX(0f);
+						}
+						switchTabBySwipe(direction);
+					} else if (container != null) {
+						container.animate().cancel();
+						container.animate()
+								.translationX(0f)
+								.setDuration(220L)
+								.setInterpolator(new android.view.animation.DecelerateInterpolator())
+								.start();
+					}
+					return true;
+				}
+				tabSwipeEligible = false;
+				break;
+			default:
+				break;
 		}
 		return super.dispatchTouchEvent(event);
+	}
+
+	private int currentTabPosition() {
+		if (workspaceLayout != null && workspaceLayout.getVisibility() == View.VISIBLE) {
+			return -1;
+		}
+		Fragment current = getCurrentFragment();
+		if (current instanceof ScriptFragment) {
+			if (((ScriptFragment) current).isCurrentlyMoving()) {
+				return -1;
+			}
+			return FRAGMENT_SCRIPTS;
+		}
+		if (current instanceof CatblocksScriptFragment) {
+			return FRAGMENT_SCRIPTS;
+		}
+		if (current instanceof LookListFragment) {
+			return FRAGMENT_LOOKS;
+		}
+		if (current instanceof SoundListFragment) {
+			return FRAGMENT_SOUNDS;
+		}
+		return -1;
+	}
+
+	private boolean isValidTabSwipeDirection(int direction) {
+		int next = tabSwipePosition + direction;
+		return next >= FRAGMENT_SCRIPTS && next <= FRAGMENT_SOUNDS;
+	}
+
+	private void applyTabSwipeDrag(float dx) {
+		View container = findViewById(R.id.fragment_container);
+		if (container == null) {
+			return;
+		}
+		container.animate().cancel();
+		int direction = dx > 0 ? 1 : -1;
+		float shown = isValidTabSwipeDirection(direction) ? dx : dx * 0.35f;
+		container.setTranslationX(shown);
+	}
+
+	private boolean isFreeSpaceForTabSwipe(MotionEvent event) {
+		View container = findViewById(R.id.fragment_container);
+		if (container == null || container.getVisibility() != View.VISIBLE
+				|| !isPointInsideView(container, event.getX(), event.getY())) {
+			return false;
+		}
+		View bottomBar = findViewById(R.id.bottom_bar);
+		if (bottomBar != null && bottomBar.getVisibility() == View.VISIBLE
+				&& isPointInsideView(bottomBar, event.getX(), event.getY())) {
+			return false;
+		}
+		return !isPointOnInteractiveView(container, event.getX(), event.getY(), true);
+	}
+
+	private boolean isPointInsideView(View view, float x, float y) {
+		int[] location = new int[2];
+		view.getLocationInWindow(location);
+		return x >= location[0] && x < location[0] + view.getWidth()
+				&& y >= location[1] && y < location[1] + view.getHeight();
+	}
+
+	private boolean isPointOnInteractiveView(View view, float x, float y, boolean isRoot) {
+		if (view.getVisibility() != View.VISIBLE
+				|| !isPointInsideView(view, x, y)) {
+			return false;
+		}
+		String className = view.getClass().getName();
+		boolean isList = view instanceof android.widget.AbsListView
+				|| className.contains("RecyclerView");
+		if (!isRoot && !isList
+				&& (view.isClickable() || view.isLongClickable()
+				|| className.contains("Brick")
+				|| className.contains("CardView"))) {
+			return true;
+		}
+		if (view instanceof ViewGroup) {
+			ViewGroup group = (ViewGroup) view;
+			for (int i = group.getChildCount() - 1; i >= 0; i--) {
+				if (isPointOnInteractiveView(group.getChildAt(i), x, y, false)) {
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	private boolean switchTabBySwipe(int direction) {
