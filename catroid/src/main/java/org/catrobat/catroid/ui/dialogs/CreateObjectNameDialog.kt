@@ -57,7 +57,9 @@ class CreateObjectNameDialog(
                 note.visibility = View.GONE
             }
         }
-        visualRow.setOnClickListener {
+        visualSwitch?.setOnClickListener { view ->
+            val switch = view as Switch
+            switch.isChecked = !switch.isChecked
             if (finished) return@setOnClickListener
             onVisualPlace()
         }
