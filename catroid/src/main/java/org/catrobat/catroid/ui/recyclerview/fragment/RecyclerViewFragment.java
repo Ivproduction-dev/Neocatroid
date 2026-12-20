@@ -343,6 +343,15 @@ public abstract class RecyclerViewFragment<T extends Nameable> extends Fragment 
 	}
 
 	@Override
+	public void onDestroyView() {
+		if (deckShuffleAnimator != null) {
+			deckShuffleAnimator.cancel();
+			deckShuffleAnimator = null;
+		}
+		super.onDestroyView();
+	}
+
+	@Override
 	public void onPrepareOptionsMenu(@NotNull Menu menu) {
 		super.onPrepareOptionsMenu(menu);
 		Context context = getActivity();
