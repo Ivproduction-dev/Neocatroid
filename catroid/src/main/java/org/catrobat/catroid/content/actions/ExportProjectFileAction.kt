@@ -22,41 +22,103 @@
  */
 package org.catrobat.catroid.content.actions
 
+import android.app.Activity
+import android.content.Intent
 import android.widget.Toast
-import com.badlogic.gdx.scenes.scene2d.actions.TemporalAction
+import com.badlogic.gdx.scenes.scene2d.Action
 import org.catrobat.catroid.CatroidApplication
-import org.catrobat.catroid.R
 import org.catrobat.catroid.content.Scope
 import org.catrobat.catroid.formulaeditor.Formula
 import org.catrobat.catroid.stage.StageActivity
 import java.io.File
 
-class ExportProjectFileAction : TemporalAction() {
+class ExportProjectFileAction : Action() {
     var scope: Scope? = null
     var projectFileName: Formula? = null
 
-    override fun update(percent: Float) {
-        val project = scope?.project ?: return
+    private var started = false
+    @Volatile private var finished = false
+
+    companion object {
+        private const val REQUEST_CODE_EXPORT_FILE = 2014
+    }
+
+    override fun act(delta: Float): Boolean {
+        if (!started) {
+            started = true
+            runExport()
+        }
+        return finished
+    }
+
+    private fun runExport() {
+        val project = scope?.project
+        if (project == null) {
+            finished = true
+            return
+        }
         val context = CatroidApplication.getAppContext()
         val activity = StageActivity.activeStageActivity?.get()
-
         if (activity == null) {
             Toast.makeText(context, "Ошибка: не удалось получить доступ к Activity", Toast.LENGTH_SHORT).show()
+            finished = true
             return
         }
-
         val fileName = projectFileName?.interpretString(scope)
         if (fileName.isNullOrEmpty()) {
+            finished = true
             return
         }
-
         val sourceFile: File = project.getFile(fileName)
         if (!sourceFile.exists()) {
+            finished = true
             return
         }
-
         activity.runOnUiThread {
-            activity.launchExportFilePicker(sourceFile.absolutePath, fileName)
+            val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+                putExtra(Intent.EXTRA_TITLE, fileName)
+            }
+            StageActivity.addIntentListener(object : StageActivity.IntentListener {
+                override fun onIntentResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
+                    if (requestCode != REQUEST_CODE_EXPORT_FILE) {
+                        return false
+                    }
+                    if (resultCode == Activity.RESULT_OK && data?.data != null) {
+                        try {
+                            activity.contentResolver.openOutputStream(data.data!!)?.use { out ->
+                                sourceFile.inputStream().use { input ->
+                                    input.copyTo(out)
+                                }
+                            }
+                        } catch (e: Exception) {
+                            e.printStackTrace()
+                        }
+                    }
+                    finished = true
+                    return true
+                }
+
+                override fun getTargetIntent(): Intent {
+                    return Intent()
+                }
+            })
+            activity.startActivityForResult(intent, REQUEST_CODE_EXPORT_FILE)
         }
+    }
+
+    override fun restart() {
+        super.restart()
+        started = false
+        finished = false
+    }
+
+    override fun reset() {
+        super.reset()
+        started = false
+        finished = false
+        scope = null
+        projectFileName = null
     }
 }
