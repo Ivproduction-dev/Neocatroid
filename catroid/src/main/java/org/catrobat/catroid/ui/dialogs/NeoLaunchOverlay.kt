@@ -19,7 +19,8 @@ import kotlin.random.Random
 
 class NeoLaunchOverlay(
     context: Context,
-    labelRes: Int
+    labelRes: Int,
+    lightDim: Boolean = false
 ) : Dialog(context, R.style.NeoCatroid_Dialog_ProjectFilesActions) {
 
     private val handler = Handler(Looper.getMainLooper())
@@ -52,7 +53,8 @@ class NeoLaunchOverlay(
 
     init {
         requestWindowFeature(Window.FEATURE_NO_TITLE)
-        val root = layoutInflater.inflate(R.layout.dialog_neo_launch, null)
+        val root = layoutInflater.inflate(
+            if (lightDim) R.layout.dialog_neo_launch_light else R.layout.dialog_neo_launch, null)
         setContentView(root)
         setCancelable(false)
         setCanceledOnTouchOutside(false)

@@ -1335,6 +1335,21 @@ public class InternFormula {
 		return token.getTokenStringValue();
 	}
 
+	public boolean selectStringTokenAtCursorIndex() {
+		if (internTokenFormulaList == null || cursorPositionInternTokenIndex < 0
+				|| cursorPositionInternTokenIndex >= internTokenFormulaList.size()) {
+			return false;
+		}
+		InternToken token = internTokenFormulaList.get(cursorPositionInternTokenIndex);
+		if (token.getInternTokenType() != InternTokenType.STRING) {
+			return false;
+		}
+		internFormulaTokenSelection = new InternFormulaTokenSelection(
+				TokenSelectionType.USER_SELECTION,
+				cursorPositionInternTokenIndex, cursorPositionInternTokenIndex);
+		return true;
+	}
+
 	public void overrideSelectedText(String string, Context context) {
 		InternToken token = getSelectedToken();
 		if (token == null) {

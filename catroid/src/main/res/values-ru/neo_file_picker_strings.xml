@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="formula_file_picker_empty">Тут пусто</string>
+    <string name="formula_file_picker_picking">Выбираем файл...</string>
+</resources>

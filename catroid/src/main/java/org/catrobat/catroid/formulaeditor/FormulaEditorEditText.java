@@ -410,6 +410,25 @@ public class FormulaEditorEditText extends EditText implements OnTouchListener {
 		pushToHistoryAndRefreshPreviewString();
 	}
 
+	public boolean selectInsertedStringToken() {
+		if (internFormula == null || !internFormula.selectStringTokenAtCursorIndex()) {
+			return false;
+		}
+		highlightSelection();
+		return true;
+	}
+
+	public void updateSelectedStringText(String string, boolean pushHistory) {
+		internFormula.overrideSelectedText(string, context);
+		if (pushHistory) {
+			pushToHistoryAndRefreshPreviewString();
+		} else {
+			String resultingText = updateTextAndCursorFromInternFormula();
+			setSelection(absoluteCursorPosition);
+			formulaEditorFragment.refreshFormulaPreviewString(resultingText);
+		}
+	}
+
 	public boolean hasChanges() {
 		return history != null && history.hasUnsavedChanges();
 	}
