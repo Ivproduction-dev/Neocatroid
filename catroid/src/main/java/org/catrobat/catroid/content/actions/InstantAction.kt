@@ -13,6 +13,9 @@ class InstantAction : Action() {
             if (innerAction.act(delta)) {
                 return true
             }
+            if (UpdateScreenSignal.checkAndResetYield()) {
+                return false
+            }
         }
     }
 

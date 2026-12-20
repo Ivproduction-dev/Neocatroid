@@ -39,20 +39,15 @@ class IntervalRepeatAction : Action() {
 
         timer += delta
         if (timer >= intervalValue) {
-            if (repeatCountValue > 0) {
-                executedCount++
-            } else {
-                executedCount++
-            }
-
-            timer -= intervalValue
-
             cleanupClones()
 
             if (activeClones.size >= MAX_CONCURRENT_CLONES) {
                 Log.w(javaClass.simpleName, "Too many concurrent clones ($MAX_CONCURRENT_CLONES), waiting for cleanup")
                 return false
             }
+
+            executedCount++
+            timer -= intervalValue
 
             val actionClone = (loopBodyAction as? ScriptSequenceAction)?.clone()
             if (actionClone != null) {
