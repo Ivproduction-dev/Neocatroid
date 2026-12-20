@@ -34,14 +34,23 @@ class PerformRayCastAction : TemporalAction() {
             return
         }
 
-        if (sX == eX && sY == eY) {
-            Log.w(javaClass.simpleName, "Zero-length ray (start==end), skipping")
+        if (!sX.isFinite() || !sY.isFinite() || !eX.isFinite() || !eY.isFinite()) {
             return
         }
 
+        val dx = eX - sX
+        val dy = eY - sY
+        if (dx * dx + dy * dy < 0.0001f) {
+            return
+        }
+
+        val limit = 50000f
+        val clampedStart = Vector2(sX.coerceIn(-limit, limit), sY.coerceIn(-limit, limit))
+        val clampedEnd = Vector2(eX.coerceIn(-limit, limit), eY.coerceIn(-limit, limit))
+
         val scene = ProjectManager.getInstance().currentlyPlayingScene ?: return
 
-        scene.physicsWorld.performRayCast(id, Vector2(sX, sY), Vector2(eX, eY))
+        scene.physicsWorld.performRayCast(id, clampedStart, clampedEnd)
     }
 
     fun setScope(scope: Scope?) {
