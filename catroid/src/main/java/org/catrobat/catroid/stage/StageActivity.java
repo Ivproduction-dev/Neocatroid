@@ -2524,9 +2524,24 @@ public class StageActivity extends AndroidApplication implements ContextProvider
             } else {
                 intent = new Intent(activity, StageActivity.class);
             }
-            activity.startActivityForResult(intent, StageActivity.REQUEST_START_STAGE);
-            if (shownOverlay != null) {
-                shownOverlay.dismiss();
+            try {
+                activity.startActivityForResult(intent, StageActivity.REQUEST_START_STAGE);
+            } finally {
+                if (shownOverlay != null) {
+                    shownOverlay.dismiss();
+                }
+                new Handler(activity.getMainLooper()).postDelayed(() -> {
+                    View play = activity.findViewById(R.id.button_play);
+                    if (play != null) {
+                        play.animate().cancel();
+                        play.setAlpha(1f);
+                    }
+                    View add = activity.findViewById(R.id.button_add);
+                    if (add != null) {
+                        add.animate().cancel();
+                        add.setAlpha(1f);
+                    }
+                }, 500L);
             }
         }, 900L);
 	}
