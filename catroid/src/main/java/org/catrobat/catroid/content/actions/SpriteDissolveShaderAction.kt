@@ -24,10 +24,8 @@ package org.catrobat.catroid.content.actions
 
 import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.graphics.Pixmap
-import com.badlogic.gdx.graphics.Texture
-import com.badlogic.gdx.graphics.g2d.TextureRegion
 import com.badlogic.gdx.scenes.scene2d.actions.TemporalAction
-import org.catrobat.catroid.common.atlas.LookAtlas
+import org.catrobat.catroid.common.LookData
 import org.catrobat.catroid.content.Scope
 import org.catrobat.catroid.formulaeditor.Formula
 import kotlin.math.floor
@@ -39,6 +37,8 @@ class SpriteDissolveShaderAction : TemporalAction() {
     private var originalRef: Pixmap? = null
     private var originalCopy: Pixmap? = null
     private var lastDst: Pixmap? = null
+    private var dstOwner: LookData? = null
+    private var lastT = Float.NaN
 
     override fun update(percent: Float) {
         val s = scope ?: return
@@ -48,18 +48,29 @@ class SpriteDissolveShaderAction : TemporalAction() {
         val h = src.height
         if (w <= 0 || h <= 0) return
 
-        if (originalRef !== src || originalCopy == null) {
+        if (src !== lastDst && (originalRef !== src || originalCopy == null)) {
             originalRef = src
             originalCopy?.dispose()
             originalCopy = Pixmap(w, h, Pixmap.Format.RGBA8888).also { it.drawPixmap(src, 0, 0) }
-            lastDst?.dispose()
-            lastDst = null
+            lastT = Float.NaN
         }
 
         val t = ((progressFormula?.interpretFloat(s) ?: 0f) / 100f).coerceIn(0f, 1f)
+        if (t == lastT && dstOwner === lookData && lastDst != null && src === lastDst) {
+            return
+        }
+        lastT = t
         val original = originalCopy ?: return
 
-        val dst = Pixmap(w, h, Pixmap.Format.RGBA8888)
+        val dst = if (dstOwner === lookData && lastDst != null
+                && lastDst!!.width == w && lastDst!!.height == h) {
+            lastDst!!
+        } else {
+            Pixmap(w, h, Pixmap.Format.RGBA8888)
+        }
+        dstOwner = lookData
+        dst.setColor(0f, 0f, 0f, 0f)
+        dst.fill()
         val temp = Color()
 
         for (y in 0 until h) {
@@ -85,14 +96,9 @@ class SpriteDissolveShaderAction : TemporalAction() {
             }
         }
 
-        lastDst?.dispose()
         lastDst = dst
-
-        val oldTex = lookData.textureRegion
-        lookData.setPixmap(dst)
-        lookData.setTextureRegion(TextureRegion(Texture(dst)))
+        lookData.setEffectPixmap(dst)
         s.sprite.look.refreshTextures(true)
-        if (oldTex != null && !LookAtlas.ownsTexture(oldTex.texture)) oldTex.texture.dispose()
     }
 
     private fun noise(x: Int, y: Int): Float {

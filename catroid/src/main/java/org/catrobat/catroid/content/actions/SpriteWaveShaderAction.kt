@@ -23,10 +23,8 @@
 package org.catrobat.catroid.content.actions
 
 import com.badlogic.gdx.graphics.Pixmap
-import com.badlogic.gdx.graphics.Texture
-import com.badlogic.gdx.graphics.g2d.TextureRegion
 import com.badlogic.gdx.scenes.scene2d.actions.TemporalAction
-import org.catrobat.catroid.common.atlas.LookAtlas
+import org.catrobat.catroid.common.LookData
 import org.catrobat.catroid.content.Scope
 import org.catrobat.catroid.formulaeditor.Formula
 import kotlin.math.cos
@@ -40,6 +38,9 @@ class SpriteWaveShaderAction : TemporalAction() {
     private var originalRef: Pixmap? = null
     private var originalCopy: Pixmap? = null
     private var lastDst: Pixmap? = null
+    private var dstOwner: LookData? = null
+    private var lastAmpNorm = Float.NaN
+    private var lastPhase = Double.NaN
 
     override fun update(percent: Float) {
         val s = scope ?: return
@@ -49,12 +50,11 @@ class SpriteWaveShaderAction : TemporalAction() {
         val h = src.height
         if (w <= 0 || h <= 0) return
 
-        if (originalRef !== src || originalCopy == null) {
+        if (src !== lastDst && (originalRef !== src || originalCopy == null)) {
             originalRef = src
             originalCopy?.dispose()
             originalCopy = Pixmap(w, h, Pixmap.Format.RGBA8888).also { it.drawPixmap(src, 0, 0) }
-            lastDst?.dispose()
-            lastDst = null
+            lastAmpNorm = Float.NaN
         }
 
         val ampNorm = ((amplitudeFormula?.interpretFloat(s) ?: 30f) / 100f).coerceIn(0f, 1f)
@@ -62,8 +62,20 @@ class SpriteWaveShaderAction : TemporalAction() {
         val ampY = ampNorm * h * MAX_AMPLITUDE_FACTOR * 0.6f
         val phase = Math.toRadians(((phaseFormula?.interpretFloat(s) ?: 0f) % 360f).toDouble())
 
+        if (ampNorm == lastAmpNorm && phase == lastPhase && dstOwner === lookData
+                && lastDst != null && src === lastDst) {
+            return
+        }
+        lastAmpNorm = ampNorm
+        lastPhase = phase
         val original = originalCopy ?: return
-        val dst = Pixmap(w, h, Pixmap.Format.RGBA8888)
+        val dst = if (dstOwner === lookData && lastDst != null
+                && lastDst!!.width == w && lastDst!!.height == h) {
+            lastDst!!
+        } else {
+            Pixmap(w, h, Pixmap.Format.RGBA8888)
+        }
+        dstOwner = lookData
 
         for (y in 0 until h) {
             val ny = y.toFloat() / h
@@ -77,14 +89,9 @@ class SpriteWaveShaderAction : TemporalAction() {
             }
         }
 
-        lastDst?.dispose()
         lastDst = dst
-
-        val oldTex = lookData.textureRegion
-        lookData.setPixmap(dst)
-        lookData.setTextureRegion(TextureRegion(Texture(dst)))
+        lookData.setEffectPixmap(dst)
         s.sprite.look.refreshTextures(true)
-        if (oldTex != null && !LookAtlas.ownsTexture(oldTex.texture)) oldTex.texture.dispose()
     }
 
     companion object {

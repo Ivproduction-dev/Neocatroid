@@ -916,6 +916,35 @@ public class LookData implements Cloneable, Nameable, Serializable {
 		invalidateAlphaMask();
 	}
 
+	public void setEffectPixmap(Pixmap effectPixmap) {
+		TextureRegion oldRegion = textureRegion != null ? textureRegion : atlasTextureRegion;
+		setPixmap(effectPixmap);
+		if (oldRegion != null && !LookAtlas.ownsTexture(oldRegion.getTexture())
+				&& oldRegion.getTexture().getWidth() == effectPixmap.getWidth()
+				&& oldRegion.getTexture().getHeight() == effectPixmap.getHeight()
+				&& oldRegion.getTexture().getTextureData().getFormat() == effectPixmap.getFormat()
+				&& oldRegion.getTexture().getMinFilter() != Texture.TextureFilter.MipMap
+				&& oldRegion.getTexture().getMinFilter() != Texture.TextureFilter.MipMapLinearLinear
+				&& oldRegion.getTexture().getMinFilter() != Texture.TextureFilter.MipMapLinearNearest
+				&& oldRegion.getTexture().getMinFilter() != Texture.TextureFilter.MipMapNearestLinear
+				&& oldRegion.getTexture().getMinFilter() != Texture.TextureFilter.MipMapNearestNearest) {
+			oldRegion.getTexture().draw(effectPixmap, 0, 0);
+			oldRegion.setRegion(0, 0, effectPixmap.getWidth(), effectPixmap.getHeight());
+			textureRegion = oldRegion;
+			atlasTextureRegion = null;
+			atlasExcluded = true;
+			return;
+		}
+		TextureRegion newRegion = new TextureRegion(new Texture(effectPixmap));
+		if (oldRegion != null) {
+			newRegion.flip(oldRegion.isFlipX(), oldRegion.isFlipY());
+			if (!LookAtlas.ownsTexture(oldRegion.getTexture())) {
+				oldRegion.getTexture().dispose();
+			}
+		}
+		setTextureRegion(newRegion);
+	}
+
 	public Pixmap getShaderSourcePixmap() {
 		return shaderSourcePixmap;
 	}

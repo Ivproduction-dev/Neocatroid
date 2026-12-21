@@ -23,11 +23,7 @@
 package org.catrobat.catroid.content.actions
 
 import com.badlogic.gdx.graphics.Color
-import com.badlogic.gdx.graphics.Pixmap
-import com.badlogic.gdx.graphics.Texture
-import com.badlogic.gdx.graphics.g2d.TextureRegion
 import com.badlogic.gdx.scenes.scene2d.actions.TemporalAction
-import org.catrobat.catroid.common.atlas.LookAtlas
 import org.catrobat.catroid.content.Scope
 import org.catrobat.catroid.formulaeditor.Formula
 
@@ -45,7 +41,7 @@ class SetFilterBlurAction : TemporalAction() {
         val h = src.height
         if (w <= 0 || h <= 0) return
 
-        val dst = Pixmap(w, h, src.format)
+        val dst = src
         val temp = Color()
         val horizontalSize = w * h * 3
         val horizontal: FloatArray
@@ -88,7 +84,6 @@ class SetFilterBlurAction : TemporalAction() {
             }
         }
 
-        val oldTex = lookData.textureRegion
         for (x in 0 until w) {
             var sumR = 0f
             var sumG = 0f
@@ -118,10 +113,7 @@ class SetFilterBlurAction : TemporalAction() {
             }
         }
 
-        lookData.setPixmap(dst)
-        lookData.setTextureRegion(TextureRegion(Texture(dst)))
+        lookData.setEffectPixmap(dst)
         s.sprite.look.refreshTextures(true)
-        if (oldTex != null && !LookAtlas.ownsTexture(oldTex.texture)) oldTex.texture.dispose()
-        src.dispose()
     }
 }

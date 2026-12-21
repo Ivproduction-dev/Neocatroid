@@ -24,17 +24,18 @@ package org.catrobat.catroid.content.actions
 
 import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.graphics.Pixmap
-import com.badlogic.gdx.graphics.Texture
-import com.badlogic.gdx.graphics.g2d.TextureRegion
 import com.badlogic.gdx.scenes.scene2d.actions.TemporalAction
 import org.catrobat.catroid.common.LookData
-import org.catrobat.catroid.common.atlas.LookAtlas
 import org.catrobat.catroid.content.Scope
 import org.catrobat.catroid.formulaeditor.Formula
 
 class CrtScreenShaderAction : TemporalAction() {
     var scope: Scope? = null
     var intensityFormula: Formula? = null
+    private var lastDst: Pixmap? = null
+    private var dstOwner: LookData? = null
+    private var lastIntensity = Float.NaN
+    private var lastSource: Pixmap? = null
 
     override fun update(percent: Float) {
         val s = scope ?: return
@@ -45,7 +46,21 @@ class CrtScreenShaderAction : TemporalAction() {
         if (w <= 0 || h <= 0) return
 
         val intensity = ((intensityFormula?.interpretFloat(s) ?: DEFAULT_INTENSITY) / 100f).coerceIn(0f, 1f)
-        val dst = Pixmap(w, h, Pixmap.Format.RGBA8888)
+        if (intensity == lastIntensity && dstOwner === lookData
+                && lastSource === source && lastDst != null
+                && lookData.pixmap === lastDst) {
+            return
+        }
+        lastIntensity = intensity
+        lastSource = source
+        val dst = if (dstOwner === lookData && lastDst != null
+                && lastDst!!.width == w && lastDst!!.height == h) {
+            lastDst!!
+        } else {
+            Pixmap(w, h, Pixmap.Format.RGBA8888)
+        }
+        dstOwner = lookData
+        lastDst = dst
         val color = Color()
 
         val dw = (w - 1).coerceAtLeast(1).toFloat()
@@ -83,12 +98,9 @@ class CrtScreenShaderAction : TemporalAction() {
             }
         }
 
-        val oldTexture = lookData.textureRegion
-        lookData.setPixmap(dst)
+        lookData.setEffectPixmap(dst)
         lookData.setShaderResultPixmap(dst)
-        lookData.setTextureRegion(TextureRegion(Texture(dst)))
         s.sprite.look.refreshTextures(true)
-        if (oldTexture != null && !LookAtlas.ownsTexture(oldTexture.texture)) oldTexture.texture.dispose()
     }
 
     private fun sourcePixmap(lookData: LookData): Pixmap? {
