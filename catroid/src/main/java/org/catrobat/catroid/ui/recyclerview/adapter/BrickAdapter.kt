@@ -41,6 +41,7 @@ import android.widget.BaseAdapter
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.annotation.IntDef
+import org.catrobat.catroid.common.Constants
 import org.catrobat.catroid.R
 import org.catrobat.catroid.codeanalysis.AiProjectAssistant
 import org.catrobat.catroid.codeanalysis.AnalysisManager
@@ -267,6 +268,18 @@ class BrickAdapter(val sprite: Sprite) :
             }
         itemView.tag = item
         itemView.setTag(R.id.brick_view_data_version, dataVersion)
+
+        val topGapDp = when {
+            item !is ScriptBrick || position == 0 -> 0
+            Constants.SOFT_BRICK_BACKGROUNDS == 1 -> 18
+            else -> 12
+        }
+        itemView.setPadding(
+            itemView.paddingLeft,
+            (topGapDp * parent.context.resources.displayMetrics.density).toInt(),
+            itemView.paddingRight,
+            itemView.paddingBottom
+        )
 
         clearHighlights(itemView as ViewGroup)
 

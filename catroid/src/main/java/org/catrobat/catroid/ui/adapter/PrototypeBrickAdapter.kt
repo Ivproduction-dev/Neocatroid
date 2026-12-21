@@ -6,6 +6,7 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.BaseAdapter
 import android.widget.LinearLayout
 import org.catrobat.catroid.content.bricks.Brick
+import org.catrobat.catroid.content.bricks.ScriptBrick
 import org.catrobat.catroid.R
 import org.catrobat.catroid.ui.recyclerview.util.IndentedBrickLayout
 
@@ -101,6 +102,17 @@ class PrototypeBrickAdapter(private var brickList: List<Brick>) : BaseAdapter() 
                 cachedView.translationY = 0f
                 itemsToAnimate.remove(brick)
             }
+        }
+
+        if (cachedView != null) {
+            val density = cachedView.resources.displayMetrics.density
+            val topGap = if (brick is ScriptBrick && position > 0) (6 * density).toInt() else 0
+            cachedView.setPadding(
+                cachedView.paddingLeft,
+                topGap,
+                cachedView.paddingRight,
+                cachedView.paddingBottom
+            )
         }
 
         val context = parent?.context ?: return cachedView
