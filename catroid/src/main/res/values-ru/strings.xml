@@ -3875,6 +3875,9 @@
     <string formatted="false" name="cbf_dialog_no">Нет</string>
     <string formatted="false" name="cbf_dialog_edit_hint">это текстовое поле</string>
     <string formatted="false" name="cbf_dialog_radio_hint">это выбор</string>
+    <string formatted="false" name="cbf_label_html">&lt;b&gt;Привет&lt;/b&gt; Это HTML текст.</string>
+    <string formatted="false" name="cbf_button_text">Нажми меня!</string>
+    <string formatted="false" name="cbf_switch_text">Включить</string>
     <string formatted="false" name="brick_ask_dialog_hint">"Введите ответ:"</string>
     <string formatted="false" name="brick_ask_dialog_submit">ОК</string>
     <string formatted="false" name="brick_ask_speech_label">Спросить</string>
