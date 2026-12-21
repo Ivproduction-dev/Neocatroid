@@ -36,6 +36,7 @@ object LookAtlas {
 
     private var built = false
     private var builtFrame = -1L
+    private var frozen = false
 
     private val registered = ArrayList<LookData>()
     private val registeredSet: MutableSet<LookData> = Collections.newSetFromMap(IdentityHashMap())
@@ -43,9 +44,23 @@ object LookAtlas {
     private val packed: MutableSet<LookData> = Collections.newSetFromMap(IdentityHashMap())
     private val pages = ArrayList<Texture>()
     private val retired = ArrayList<Texture>()
+    private val retiredOlder = ArrayList<Texture>()
 
     @JvmStatic
     fun invalidate() {
+        dirty = true
+    }
+
+    @JvmStatic
+    fun onSceneStart() {
+        frozen = false
+        dirty = true
+    }
+
+    @JvmStatic
+    fun invalidateLook(lookData: LookData) {
+        packed.remove(lookData)
+        regions.remove(lookData)
         dirty = true
     }
 
@@ -57,7 +72,7 @@ object LookAtlas {
         if (lookData is TilemapLookData) {
             return null
         }
-        if (dirty) {
+        if (dirty && !frozen) {
             rebuild()
         }
         if (!built || !packed.contains(lookData)) {
@@ -72,11 +87,13 @@ object LookAtlas {
             return false
         }
         return pages.contains(texture) || retired.contains(texture)
+                || retiredOlder.contains(texture)
     }
 
     @JvmStatic
     fun dispose() {
         dirty = true
+        frozen = false
         built = false
         builtFrame = -1L
         packed.clear()
@@ -91,6 +108,10 @@ object LookAtlas {
             texture.dispose()
         }
         retired.clear()
+        for (texture in retiredOlder) {
+            texture.dispose()
+        }
+        retiredOlder.clear()
     }
 
     private fun rebuild() {
@@ -166,9 +187,11 @@ object LookAtlas {
             throw t
         }
 
-        for (texture in retired) {
+        for (texture in retiredOlder) {
             texture.dispose()
         }
+        retiredOlder.clear()
+        retiredOlder.addAll(retired)
         retired.clear()
         retired.addAll(pages)
         pages.clear()
@@ -185,6 +208,7 @@ object LookAtlas {
             applyRegion(region, placement.texture, placement.slot)
         }
         built = true
+        frozen = true
     }
 
     private fun buildPage(

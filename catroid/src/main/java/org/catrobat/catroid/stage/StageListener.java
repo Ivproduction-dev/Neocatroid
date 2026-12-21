@@ -662,7 +662,7 @@ public class StageListener implements ApplicationListener {
 		spritesVersion++;
 		invalidateClonesCache();
 		loadGlobalSprites();
-		LookAtlas.invalidate();
+		LookAtlas.onSceneStart();
 		Sprite.recalculateLookListener(sprites);
 
 		resetConditionScriptTriggers();

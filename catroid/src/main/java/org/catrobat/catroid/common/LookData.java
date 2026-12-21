@@ -172,7 +172,8 @@ public class LookData implements Cloneable, Nameable, Serializable {
 		width = null;
 		height = null;
 		invalidateAlphaMask();
-		LookAtlas.invalidate();
+		atlasTextureRegion = null;
+		LookAtlas.invalidateLook(this);
 	}
 
 	private synchronized void invalidateAlphaMask() {
