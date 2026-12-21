@@ -239,7 +239,9 @@ public class V2PhysicsWorld implements IPhysicsWorld {
         if (accumulator > MAX_FRAME_TIME * 5) {
             accumulator = MAX_FRAME_TIME * 5;
         }
+        boolean stepped = false;
         while (accumulator >= FIXED_TIMESTEP) {
+            stepped = true;
             try {
                 Box2D31Bridge.nStep(worldHandle, FIXED_TIMESTEP, SUB_STEPS);
             } catch (Exception exception) {
@@ -247,7 +249,9 @@ public class V2PhysicsWorld implements IPhysicsWorld {
             }
             accumulator -= FIXED_TIMESTEP;
         }
-        pollContactEvents();
+        if (stepped) {
+            pollContactEvents();
+        }
         flushDeferredEvents();
     }
 

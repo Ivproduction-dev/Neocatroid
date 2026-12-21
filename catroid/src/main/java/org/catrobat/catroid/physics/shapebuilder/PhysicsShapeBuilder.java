@@ -32,7 +32,6 @@ import com.badlogic.gdx.physics.box2d.Shape;
 import org.catrobat.catroid.common.HitboxData;
 import org.catrobat.catroid.common.LookData;
 import org.catrobat.catroid.physics.PhysicsWorldConverter;
-import org.catrobat.catroid.utils.Utils;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -81,7 +80,8 @@ public final class PhysicsShapeBuilder {
 			return null;
 		}
 
-		String imageIdentifier = Utils.md5Checksum(lookData.getFile());
+		String imageIdentifier = lookData.getFile() != null
+				? lookData.getFile().getAbsolutePath() : null;
 		ImageShapes imageShapes = imageShapesMap.get(imageIdentifier);
 		if (imageShapes == null || !imageShapes.hasPixmap(pixmap)) {
 			imageShapes = new ImageShapes(pixmap);
