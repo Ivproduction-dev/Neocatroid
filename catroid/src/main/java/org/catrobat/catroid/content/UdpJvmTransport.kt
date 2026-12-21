@@ -33,7 +33,6 @@ class UdpJvmTransport(
     private var lastText = ""
     private var lastFromIp = ""
     private var lastFromPort = -1
-    private var sendSeq = 0L
 
     @Synchronized
     override fun start(port: Int): Boolean {
@@ -105,8 +104,7 @@ class UdpJvmTransport(
 
     @Synchronized
     override fun sendTo(ip: String, port: Int, text: String): Boolean {
-        val payload = UDP_PREFIX + nextSeq() + ":" + text
-        val data = payload.toByteArray(Charsets.UTF_8)
+        val data = text.toByteArray(Charsets.UTF_8)
         if (data.size > MAX_DATAGRAM) {
             return false
         }
@@ -155,12 +153,6 @@ class UdpJvmTransport(
 
     override fun getPort(): String = boundPort?.toString() ?: "NaN"
     override fun isRunning(): Boolean = running
-
-    @Synchronized
-    private fun nextSeq(): Long {
-        sendSeq++
-        return sendSeq
-    }
 
     private suspend fun receiveLoop(s: DatagramSocket) = withContext(Dispatchers.IO) {
         val buf = ByteArray(MAX_DATAGRAM)

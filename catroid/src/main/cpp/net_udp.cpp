@@ -48,7 +48,6 @@ struct Endpoint {
     std::string lastText;
     std::string lastIp;
     int lastPort = -1;
-    long sendSeq = 0;
 };
 
 std::mutex g_mutex;
@@ -371,18 +370,11 @@ jboolean Java_org_catrobat_catroid_content_UdpNative_nativeSendTo(JNIEnv *env, j
         return JNI_FALSE;
     }
     std::string targetIp = jstringToString(env, ip);
-    std::string payload = jstringToString(env, text);
-    std::string data;
-    data.reserve(payload.size() + 16);
+    std::string data = jstringToString(env, text);
     std::lock_guard<std::mutex> lock(endpoint->mutex);
     if (endpoint->destroyed.load()) {
         return JNI_FALSE;
     }
-    endpoint->sendSeq++;
-    data.push_back(U_PREFIX);
-    data += std::to_string(endpoint->sendSeq);
-    data.push_back(':');
-    data += payload;
     if (endpoint->fd < 0) {
         endpoint->fd = makeSocket();
         if (endpoint->fd < 0) {
