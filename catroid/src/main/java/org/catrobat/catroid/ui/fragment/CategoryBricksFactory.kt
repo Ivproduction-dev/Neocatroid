@@ -140,6 +140,7 @@ import org.catrobat.catroid.content.bricks.Create3dJoystickBrick
 import org.catrobat.catroid.content.bricks.Create3dJumpButtonBrick
 import org.catrobat.catroid.content.bricks.Create3dObjectBrick
 import org.catrobat.catroid.content.bricks.CreateBufferBrick
+import org.catrobat.catroid.content.bricks.CreateButtonBrick
 import org.catrobat.catroid.content.bricks.CreateCubeBrick
 import org.catrobat.catroid.content.bricks.CreateDialogBrick
 import org.catrobat.catroid.content.bricks.CreateDiskBrick
@@ -190,7 +191,9 @@ import org.catrobat.catroid.content.bricks.CreatePulleyJointBrick
 import org.catrobat.catroid.content.bricks.CreateRevoluteJointBrick
 import org.catrobat.catroid.content.bricks.CreateScrollViewBrick
 import org.catrobat.catroid.content.bricks.CreateSliderBrick
+import org.catrobat.catroid.content.bricks.CreateImageViewBrick
 import org.catrobat.catroid.content.bricks.CreateSphereBrick
+import org.catrobat.catroid.content.bricks.CreateSwitchBrick
 import org.catrobat.catroid.content.bricks.CreateSpringConstraintBrick
 import org.catrobat.catroid.content.bricks.CreateTableBrick
 import org.catrobat.catroid.content.bricks.CreateTextFieldBrick
@@ -2866,6 +2869,43 @@ print("Bot has stopped.")""", "myVar"))
                         150
                     )
                 )
+                deviceBrickList.add(
+                    CreateButtonBrick(
+                        "myButton",
+                        context.getString(R.string.cbf_button_text),
+                        "#FFFFFF",
+                        18.0,
+                        "#00C853",
+                        12,
+                        100,
+                        300,
+                        350,
+                        100
+                    )
+                )
+                deviceBrickList.add(
+                    CreateSwitchBrick(
+                        "mySwitch",
+                        context.getString(R.string.cbf_switch_text),
+                        1,
+                        100,
+                        450,
+                        400,
+                        80
+                    )
+                )
+                deviceBrickList.add(
+                    CreateImageViewBrick(
+                        "myImage",
+                        "https://image.pollinations.ai/prompt/cat",
+                        16,
+                        1,
+                        100,
+                        100,
+                        300,
+                        300
+                    )
+                )
                 deviceBrickList.add(CreateSliderBrick("mySlider", 0.0, 1.0, 0.5, 100, 420, 500, 60))
                 deviceBrickList.add(NativeViewConfigBrick("myWebView", 1, 0.5f))
                 deviceBrickList.add(NativeViewControlBrick("myWebView", 5, "https://google.com"))
@@ -3070,6 +3110,43 @@ bot.polling()""", "myVar"))
                 250,
                 400,
                 150
+            )
+        )
+        deviceBrickList.add(
+            CreateButtonBrick(
+                "myButton",
+                context.getString(R.string.cbf_button_text),
+                "#FFFFFF",
+                18.0,
+                "#00C853",
+                12,
+                100,
+                300,
+                350,
+                100
+            )
+        )
+        deviceBrickList.add(
+            CreateSwitchBrick(
+                "mySwitch",
+                context.getString(R.string.cbf_switch_text),
+                1,
+                100,
+                450,
+                400,
+                80
+            )
+        )
+        deviceBrickList.add(
+            CreateImageViewBrick(
+                "myImage",
+                "https://image.pollinations.ai/prompt/cat",
+                16,
+                1,
+                100,
+                100,
+                300,
+                300
             )
         )
         deviceBrickList.add(CreateSliderBrick("mySlider", 0.0, 1.0, 0.5, 100, 420, 500, 60))
