@@ -54,13 +54,15 @@ class SetVariableAction : TemporalAction() {
 
         val isFirstLevelStringTree = changeVariable != null &&
             changeVariable?.root?.elementType == FormulaElement.ElementType.STRING
-        val isConvertible = !isFirstLevelStringTree &&
+        if (!isFirstLevelStringTree &&
             userVariable.hashCode() != Constants.TEXT_FROM_CAMERA_SENSOR_HASHCODE &&
-            checkValueForDoubleConversion(value)
-        try {
-            value = if (isConvertible) convertArgumentToDouble(value) else value
-        } catch (numberFormatException: NumberFormatException) {
-            Log.d(javaClass.simpleName, "Couldn't parse String", numberFormatException)
+            value is String
+        ) {
+            try {
+                convertArgumentToDouble(value)?.let { value = it }
+            } catch (numberFormatException: NumberFormatException) {
+                Log.d(javaClass.simpleName, "Couldn't parse String", numberFormatException)
+            }
         }
 
         userVariable?.value = value
@@ -83,8 +85,6 @@ class SetVariableAction : TemporalAction() {
         ProjectManager.getInstance().currentProject.getMultiplayerVariable(userVariable?.name) ?: return
         multiplayerDevice?.sendChangedMultiplayerVariables(userVariable)
     }
-    private fun checkValueForDoubleConversion(value: Any?): Boolean =
-        value is String && convertArgumentToDouble(value) != null
 
     fun setUserVariable(userVariable: UserVariable?) {
         this.userVariable = userVariable ?: return

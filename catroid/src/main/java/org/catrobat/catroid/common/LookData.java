@@ -169,6 +169,8 @@ public class LookData implements Cloneable, Nameable, Serializable {
 	public void setFile(File file) {
 		this.file = file;
 		fileName = file.getName();
+		width = null;
+		height = null;
 		invalidateAlphaMask();
 		LookAtlas.invalidate();
 	}
@@ -942,14 +944,18 @@ public class LookData implements Cloneable, Nameable, Serializable {
 
 	public void invalidateThumbnailBitmap() {
 		thumbnailBitmap = null;
+		width = null;
+		height = null;
 	}
 
 	public int[] getMeasure() {
-		BitmapFactory.Options options = new BitmapFactory.Options();
-		options.inJustDecodeBounds = true;
-		BitmapFactory.decodeFile(file.getAbsolutePath(), options);
-		width = options.outWidth;
-		height = options.outHeight;
+		if (width == null || height == null) {
+			BitmapFactory.Options options = new BitmapFactory.Options();
+			options.inJustDecodeBounds = true;
+			BitmapFactory.decodeFile(file.getAbsolutePath(), options);
+			width = options.outWidth;
+			height = options.outHeight;
+		}
 
 		return new int[] {width, height};
 	}

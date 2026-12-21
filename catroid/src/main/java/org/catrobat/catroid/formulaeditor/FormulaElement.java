@@ -3424,11 +3424,19 @@ public class FormulaElement implements Serializable {
             return String.valueOf(leftObject) + String.valueOf(rightObject);
         }
 
-        Double leftDouble = tryInterpretDoubleValue(leftObject);
-        Double rightDouble = tryInterpretDoubleValue(rightObject);
+        if (operator == Operators.EQUAL) {
+            return booleanToDouble(interpretOperatorEqual(leftObject, rightObject));
+        }
 
-        double left = (leftDouble != null && !Double.isNaN(leftDouble)) ? leftDouble : 0.0;
-        double right = (rightDouble != null && !Double.isNaN(rightDouble)) ? rightDouble : 0.0;
+        if (operator == Operators.NOT_EQUAL) {
+            return booleanToDouble(!(interpretOperatorEqual(leftObject, rightObject)));
+        }
+
+        double leftValue = tryInterpretDoubleValue(leftObject);
+        double rightValue = tryInterpretDoubleValue(rightObject);
+
+        double left = !Double.isNaN(leftValue) ? leftValue : 0.0;
+        double right = !Double.isNaN(rightValue) ? rightValue : 0.0;
 
         switch (operator) {
             case PLUS:

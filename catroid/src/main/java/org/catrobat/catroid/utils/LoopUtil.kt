@@ -63,7 +63,7 @@ import java.util.ArrayList
 import kotlin.reflect.KClass
 
 object LoopUtil {
-    private val loopDelayBricks: List<KClass<out BrickBaseType>> = listOf(
+    private val loopDelayBricks: Set<KClass<out BrickBaseType>> = setOf(
         PlaceAtBrick::class, SetXBrick::class, SetYBrick::class, ChangeXByNBrick::class,
         ChangeYByNBrick::class, GoToBrick::class, IfOnEdgeBounceBrick::class,
         MoveNStepsBrick::class, TurnLeftBrick::class, TurnRightBrick::class,
@@ -77,14 +77,14 @@ object LoopUtil {
 
     @JvmStatic
     fun checkLoopBrickForLoopDelay(loopBrick: CompositeBrick, script: Script): Boolean {
-        val allNestedBricks: List<Brick> = ArrayList()
-        loopBrick.addToFlatList(allNestedBricks)
-
         if (script is UserDefinedScript && !script.screenRefresh) {
             return false
         }
-        for (brick in allNestedBricks.filter { b -> !b.isCommentedOut }) {
-            if (loopDelayBricks.contains(brick::class)) {
+        val allNestedBricks: List<Brick> = ArrayList()
+        loopBrick.addToFlatList(allNestedBricks)
+
+        for (brick in allNestedBricks) {
+            if (!brick.isCommentedOut && loopDelayBricks.contains(brick::class)) {
                 return true
             }
         }

@@ -195,8 +195,18 @@ public final class SensorHandler implements SensorEventListener, SensorCustomEve
 		return instance.locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER);
 	}
 
+	private static final ThreadLocal<Calendar> CALENDAR = ThreadLocal.withInitial(Calendar::getInstance);
+	private static final ThreadLocal<float[]> ROTATION_MATRIX_OUT = ThreadLocal.withInitial(() -> new float[16]);
+	private static final ThreadLocal<float[]> ORIENTATIONS = ThreadLocal.withInitial(() -> new float[3]);
+
+	private static Calendar currentCalendar() {
+		Calendar calendar = CALENDAR.get();
+		calendar.setTimeInMillis(System.currentTimeMillis());
+		return calendar;
+	}
+
 	private static double startWeekWithMonday() {
-		int weekdayOfAndroidCalendar = Calendar.getInstance().get(Calendar.DAY_OF_WEEK);
+		int weekdayOfAndroidCalendar = currentCalendar().get(Calendar.DAY_OF_WEEK);
 		int convertedWeekday;
 
 		if (weekdayOfAndroidCalendar == Calendar.SUNDAY) {
@@ -340,12 +350,12 @@ public final class SensorHandler implements SensorEventListener, SensorCustomEve
 				return (double) instance.linearAccelerationZ;
 
 			case COMPASS_DIRECTION:
-				return calculateCompassDirection(new float[16]);
+				return calculateCompassDirection(ROTATION_MATRIX_OUT.get());
 
 			case X_INCLINATION:
-				return calculateXInclination(new float[16]);
+				return calculateXInclination(ROTATION_MATRIX_OUT.get());
 			case Y_INCLINATION:
-				return calculateYInclination(new float[16]);
+				return calculateYInclination(ROTATION_MATRIX_OUT.get());
 
 			case TIMER:
 				return (SystemClock.uptimeMillis() - timerReferenceValue) / 1000d;
@@ -406,19 +416,19 @@ public final class SensorHandler implements SensorEventListener, SensorCustomEve
 				return 0.0;
 			}
 			case DATE_YEAR:
-				return (double) Calendar.getInstance().get(Calendar.YEAR);
+				return (double) currentCalendar().get(Calendar.YEAR);
 			case DATE_MONTH:
-				return (double) (Calendar.getInstance().get(Calendar.MONTH) + 1);
+				return (double) (currentCalendar().get(Calendar.MONTH) + 1);
 			case DATE_DAY:
-				return (double) Calendar.getInstance().get(Calendar.DAY_OF_MONTH);
+				return (double) currentCalendar().get(Calendar.DAY_OF_MONTH);
 			case DATE_WEEKDAY:
 				return startWeekWithMonday();
 			case TIME_HOUR:
-				return (double) Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
+				return (double) currentCalendar().get(Calendar.HOUR_OF_DAY);
 			case TIME_MINUTE:
-				return (double) Calendar.getInstance().get(Calendar.MINUTE);
+				return (double) currentCalendar().get(Calendar.MINUTE);
 			case TIME_SECOND:
-				return (double) Calendar.getInstance().get(Calendar.SECOND);
+				return (double) currentCalendar().get(Calendar.SECOND);
 
 			case NXT_SENSOR_1:
 			case NXT_SENSOR_2:
@@ -528,7 +538,7 @@ public final class SensorHandler implements SensorEventListener, SensorCustomEve
 	private static Double calculateCompassDirection(float[] rotationMatrixOut) {
 		double sensorValue;
 		int rotate;
-		float[] orientations = new float[3];
+		float[] orientations = ORIENTATIONS.get();
 		if (!instance.useRotationVectorFallback) {
 			android.hardware.SensorManager.getRotationMatrixFromVector(instance.rotationMatrix,
 					instance.rotationVector);
@@ -580,7 +590,7 @@ public final class SensorHandler implements SensorEventListener, SensorCustomEve
 			}
 			return (double) correctedInclinationX;
 		} else {
-			orientations = new float[3];
+			orientations = ORIENTATIONS.get();
 			android.hardware.SensorManager.getRotationMatrixFromVector(instance.rotationMatrix,
 					instance.rotationVector);
 			if ((rotate = rotateOrientation()) == 1) {
@@ -626,7 +636,7 @@ public final class SensorHandler implements SensorEventListener, SensorCustomEve
 			}
 			return (double) correctedInclinationY;
 		} else {
-			orientations = new float[3];
+			orientations = ORIENTATIONS.get();
 			android.hardware.SensorManager.getRotationMatrixFromVector(instance.rotationMatrix,
 					instance.rotationVector);
 			if (rotateOrientation() == 1) {
