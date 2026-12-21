@@ -25,7 +25,6 @@ package org.catrobat.catroid.physics;
 
 import com.google.common.base.Objects;
 
-import org.catrobat.catroid.ProjectManager;
 import org.catrobat.catroid.content.EventWrapper;
 import org.catrobat.catroid.content.Sprite;
 import org.catrobat.catroid.content.eventids.BounceOffEventId;
@@ -70,9 +69,12 @@ public class PhysicalCollision {
 	}
 
 	public static void fireBounceOffEvent(Sprite bouncingSprite, Sprite staticSprite) {
+		if (bouncingSprite == null || bouncingSprite.look == null) {
+			return;
+		}
 		BounceOffEventId identifier = new BounceOffEventId(bouncingSprite, staticSprite);
 		EventWrapper event = new EventWrapper(identifier, false);
-		ProjectManager.getInstance().getCurrentProject().fireToAllSprites(event);
+		bouncingSprite.look.fire(event);
 	}
 
 	public String toString() {

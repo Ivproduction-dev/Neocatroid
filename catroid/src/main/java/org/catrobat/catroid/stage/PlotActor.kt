@@ -68,27 +68,27 @@ class PlotActor : Actor() {
         val buf = buffer ?: return
         val listener = StageActivity.activeStageActivity.get()?.stageListener ?: return
 
-        var hasData = hasContent
-        if (!hasData) {
-            for (sprite in listener.spritesFromStage) {
-                val plot = sprite.plot
-                plot.setViewportSize(stage.viewport.camera)
-                if (plot.hasDataToDraw()) {
-                    hasData = true
-                }
+        var hasData = false
+        for (sprite in listener.spritesFromStage) {
+            val plot = sprite.plot
+            plot.setViewportSize(stage.viewport.camera)
+            if (plot.hasDataToDraw()) {
+                hasData = true
             }
         }
-        if (!hasData) {
+        if (!hasData && !hasContent) {
             return
         }
 
-        buf.begin()
-        for (sprite in listener.spritesFromStage) {
-            val plot = sprite.plot
-            plot.drawLinesForSprite(screenRatio, stage.viewport.camera)
+        if (hasData) {
+            buf.begin()
+            for (sprite in listener.spritesFromStage) {
+                val plot = sprite.plot
+                plot.drawLinesForSprite(screenRatio, stage.viewport.camera)
+            }
+            buf.end()
+            hasContent = true
         }
-        buf.end()
-        hasContent = true
 
         val r = region ?: TextureRegion(buf.colorBufferTexture).also {
             it.flip(false, true)

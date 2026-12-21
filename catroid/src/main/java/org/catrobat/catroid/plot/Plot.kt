@@ -110,6 +110,12 @@ class Plot
         if (camera == null)
             return
 
+        if (!canDraw()) {
+            width = camera.viewportWidth
+            height = camera.viewportHeight
+            return
+        }
+
         val renderer = StageActivity.activeStageActivity.get()?.stageListener?.shapeRenderer
         renderer?.color = Color(0.0F, 0.0F, 0.0F, 255.0F)
         renderer?.begin(ShapeRenderer.ShapeType.Filled)
