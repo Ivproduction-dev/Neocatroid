@@ -834,7 +834,9 @@ public class Look extends Image {
 
 		if (hasCornerOffsets) {
 			lastDrawValid = false;
-			drawCornerMesh(batch);
+			if (lookVisibleNow && alpha > 0.0f) {
+				drawCornerMesh(batch);
+			}
 			return;
 		}
 
@@ -2980,6 +2982,15 @@ public class Look extends Image {
 	private final transient Matrix4 cornerProjection = new Matrix4();
 	private final transient float[] cornerVertices = new float[16];
 
+	private boolean isIdentityTransform(Batch batch) {
+		float[] val = batch.getTransformMatrix().val;
+		return val[0] == 1f && val[5] == 1f && val[10] == 1f && val[15] == 1f
+				&& val[1] == 0f && val[2] == 0f && val[3] == 0f
+				&& val[4] == 0f && val[6] == 0f && val[7] == 0f
+				&& val[8] == 0f && val[9] == 0f && val[11] == 0f
+				&& val[12] == 0f && val[13] == 0f && val[14] == 0f;
+	}
+
 	private void drawCornerMesh(Batch batch) {
 		Drawable drawable = getDrawable();
 		if (drawable == null || !(drawable instanceof TextureRegionDrawable)) return;
@@ -3004,6 +3015,21 @@ public class Look extends Image {
 		float v2 = region.getV2();
 
 		boolean wasDrawing = batch.isDrawing();
+		if (wasDrawing && alpha <= 1.0f
+				&& batch.getBlendSrcFunc() == GL20.GL_SRC_ALPHA
+				&& batch.getBlendDstFunc() == GL20.GL_ONE_MINUS_SRC_ALPHA
+				&& isIdentityTransform(batch)) {
+			clearEffectShader(batch);
+			float colorBits = com.badlogic.gdx.graphics.Color.toFloatBits(1f, 1f, 1f, alpha);
+			float[] vertices = new float[] {
+					bl.x, bl.y, colorBits, u, v2,
+					tl.x, tl.y, colorBits, u, v,
+					tr.x, tr.y, colorBits, u2, v,
+					br.x, br.y, colorBits, u2, v2
+			};
+			batch.draw(region.getTexture(), vertices, 0, vertices.length);
+			return;
+		}
 		if (wasDrawing) batch.end();
 
 		Matrix4 proj = cornerProjection.set(batch.getProjectionMatrix());
