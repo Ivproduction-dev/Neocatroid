@@ -21,4 +21,5 @@ interface AudioService {
     fun stopTone()
     fun setEqualizerBand(band: Int, gain: Short)
     fun isSoundPlaying(soundFilePath: String, spriteName: String): Boolean
+    fun isSoundPreparing(soundFilePath: String, spriteName: String): Boolean = false
 }

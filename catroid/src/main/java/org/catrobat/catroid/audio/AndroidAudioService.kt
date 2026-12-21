@@ -101,7 +101,12 @@ class AndroidAudioService : AudioService {
             (it.isPlaying() || soundManager.isMediaPlayerPaused(it)) && it.getStartedBySprite() == sprite && it.getPathToSoundFile() == soundFilePath
         }
         val midiPlaying = midiSoundManager.isSoundInSpritePlaying(sprite, soundFilePath)
-        return mediaPlaying || midiPlaying
+        return mediaPlaying || midiPlaying || soundManager.isSoundActive(soundFilePath, sprite)
+    }
+
+    override fun isSoundPreparing(soundFilePath: String, spriteName: String): Boolean {
+        val sprite = resolveSprite(spriteName) ?: return false
+        return soundManager.isSoundPreparing(soundFilePath, sprite)
     }
 
     internal fun resolveSprite(name: String): Sprite? {

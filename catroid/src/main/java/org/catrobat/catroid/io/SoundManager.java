@@ -62,6 +62,32 @@ public class SoundManager {
 
 	private final java.util.Map<String, MediaPlayerWithSoundDetails> preparedSounds = new java.util.HashMap<>();
 
+	private enum PlayState { PREPARING, PLAYING, PAUSED, STOPPED, ERROR }
+
+	private static final class PlayHandle {
+		final MediaPlayerWithSoundDetails player;
+		final String path;
+		final Sprite sprite;
+		final int startTimeMillis;
+		PlayState state = PlayState.PREPARING;
+		boolean prepared;
+		boolean cancelled;
+
+		PlayHandle(MediaPlayerWithSoundDetails player, String path, Sprite sprite,
+				int startTimeMillis) {
+			this.player = player;
+			this.path = path;
+			this.sprite = sprite;
+			this.startTimeMillis = startTimeMillis;
+		}
+	}
+
+	private final List<PlayHandle> playHandles = new ArrayList<>();
+	private final java.util.Deque<PlayHandle> startQueue = new java.util.ArrayDeque<>();
+	private final Set<MediaPlayerWithSoundDetails> pendingCachePlayers = new HashSet<>();
+	private final Set<MediaPlayerWithSoundDetails> wantPlayCachePlayers = new HashSet<>();
+	private long playGeneration;
+
 	@VisibleForTesting
 	public SoundManager() {
 	}
@@ -101,29 +127,149 @@ public class SoundManager {
 		stopSameSoundInSprite(soundFilePath, sprite);
 		MediaPlayerWithSoundDetails mediaPlayer = getAvailableMediaPlayer();
 		if (mediaPlayer != null) {
+			PlayHandle handle = new PlayHandle(mediaPlayer, soundFilePath, sprite,
+					startTimeInMilSeconds);
+			playHandles.add(handle);
+			startQueue.add(handle);
+			long generation = playGeneration;
 			try {
 				mediaPlayer.setStartedBySprite(sprite);
 				mediaPlayer.setPathToSoundFile(soundFilePath);
+				mediaPlayer.setOnPreparedListener(player -> {
+					synchronized (SoundManager.this) {
+						if (generation != playGeneration) {
+							return;
+						}
+						handle.prepared = true;
+						tryStartQueuedSounds();
+					}
+				});
+				mediaPlayer.setOnErrorListener((player, what, extra) -> {
+					synchronized (SoundManager.this) {
+						if (generation == playGeneration) {
+							handle.state = PlayState.ERROR;
+							playHandles.remove(handle);
+							startQueue.remove(handle);
+							try {
+								mediaPlayer.reset();
+							} catch (Exception ignored) {
+							}
+							tryStartQueuedSounds();
+						}
+					}
+					return true;
+				});
+				mediaPlayer.setOnCompletionListener(player -> {
+					synchronized (SoundManager.this) {
+						if (generation == playGeneration) {
+							handle.state = PlayState.STOPPED;
+							playHandles.remove(handle);
+						}
+					}
+				});
 				mediaPlayer.setDataSource(soundFilePath);
-				mediaPlayer.prepare();
-				mediaPlayer.seekTo(startTimeInMilSeconds);
-				if (isPaused) {
-					pausedMediaPlayers.add(mediaPlayer);
-				} else {
-					mediaPlayer.start();
-				}
-				applyPitchTo(mediaPlayer);
+				mediaPlayer.prepareAsync();
 			} catch (Exception exception) {
+				handle.state = PlayState.ERROR;
+				playHandles.remove(handle);
+				startQueue.remove(handle);
 				Log.e(TAG, "Couldn't play sound file '" + soundFilePath + "'", exception);
+				tryStartQueuedSounds();
 			}
 		}
 	}
 
+	private void tryStartQueuedSounds() {
+		while (!startQueue.isEmpty()) {
+			PlayHandle handle = startQueue.peek();
+			if (handle.cancelled) {
+				startQueue.poll();
+				playHandles.remove(handle);
+				handle.state = PlayState.STOPPED;
+				if (handle.prepared) {
+					try {
+						handle.player.reset();
+					} catch (Exception ignored) {
+					}
+				}
+				continue;
+			}
+			if (!handle.prepared) {
+				return;
+			}
+			startQueue.poll();
+			try {
+				handle.player.seekTo(handle.startTimeMillis);
+				if (isPaused) {
+					handle.state = PlayState.PAUSED;
+					pausedMediaPlayers.add(handle.player);
+				} else {
+					handle.player.start();
+					handle.state = PlayState.PLAYING;
+				}
+				applyPitchTo(handle.player);
+			} catch (Exception exception) {
+				handle.state = PlayState.ERROR;
+				playHandles.remove(handle);
+				Log.e(TAG, "Couldn't start sound file '" + handle.path + "'", exception);
+			}
+		}
+	}
+
+	public synchronized boolean isSoundActive(String soundFilePath, Sprite sprite) {
+		for (PlayHandle handle : playHandles) {
+			if (handle.sprite == sprite && handle.path.equals(soundFilePath)
+					&& handle.state != PlayState.STOPPED
+					&& handle.state != PlayState.ERROR && !handle.cancelled) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	public synchronized boolean isSoundPreparing(String soundFilePath, Sprite sprite) {
+		for (PlayHandle handle : playHandles) {
+			if (handle.sprite == sprite && handle.path.equals(soundFilePath)
+					&& handle.state == PlayState.PREPARING && !handle.cancelled) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	public synchronized void stopSameSoundInSprite(String pathToSoundFile, Sprite sprite) {
+		for (PlayHandle handle : new ArrayList<>(playHandles)) {
+			if (handle.sprite == sprite && handle.path.equals(pathToSoundFile)) {
+				if (handle.state == PlayState.PREPARING) {
+					handle.cancelled = true;
+					recentlyStoppedSoundfilePaths.add(new SoundFilePathWithSprite(
+							handle.path, sprite));
+					tryStartQueuedSounds();
+				} else if (handle.state == PlayState.PAUSED) {
+					handle.cancelled = true;
+					handle.state = PlayState.STOPPED;
+					pausedMediaPlayers.remove(handle.player);
+					playHandles.remove(handle);
+					try {
+						handle.player.reset();
+					} catch (Exception ignored) {
+					}
+					recentlyStoppedSoundfilePaths.add(new SoundFilePathWithSprite(
+							handle.path, sprite));
+				}
+			}
+		}
 		for (MediaPlayerWithSoundDetails mediaPlayer : mediaPlayers) {
 			if (mediaPlayer.isPlaying() && mediaPlayer.getStartedBySprite() == sprite
 					&& mediaPlayer.getPathToSoundFile().equals(pathToSoundFile)) {
 				mediaPlayer.stop();
+				for (PlayHandle handle : new ArrayList<>(playHandles)) {
+					if (handle.player == mediaPlayer
+							&& handle.state == PlayState.PLAYING) {
+						handle.state = PlayState.STOPPED;
+						playHandles.remove(handle);
+					}
+				}
 				recentlyStoppedSoundfilePaths.add(new SoundFilePathWithSprite(
 						mediaPlayer.getPathToSoundFile(), sprite));
 			}
@@ -152,7 +298,7 @@ public class SoundManager {
 
 	private MediaPlayerWithSoundDetails getAvailableMediaPlayer() {
 		for (MediaPlayerWithSoundDetails mediaPlayer : mediaPlayers) {
-			if (!mediaPlayer.isPlaying()) {
+			if (!mediaPlayer.isPlaying() && !isPlayerBusy(mediaPlayer)) {
 				mediaPlayer.reset();
 				return mediaPlayer;
 			}
@@ -170,6 +316,20 @@ public class SoundManager {
 			Log.d(TAG, "All MediaPlayer instances in use");
 		}
 		return null;
+	}
+
+	private boolean isPlayerBusy(MediaPlayerWithSoundDetails mediaPlayer) {
+		if (pausedMediaPlayers.contains(mediaPlayer)) {
+			return true;
+		}
+		for (PlayHandle handle : playHandles) {
+			if (handle.player == mediaPlayer
+					&& (handle.state == PlayState.PREPARING
+					|| handle.state == PlayState.PAUSED)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	public synchronized void setVolume(float volume) {
@@ -306,6 +466,15 @@ public class SoundManager {
 	}
 
 	public synchronized void clear() {
+		playGeneration++;
+		for (PlayHandle handle : playHandles) {
+			handle.cancelled = true;
+			handle.state = PlayState.STOPPED;
+		}
+		playHandles.clear();
+		startQueue.clear();
+		pendingCachePlayers.clear();
+		wantPlayCachePlayers.clear();
 		isPaused = false;
 		pausedMediaPlayers.clear();
 		for (MediaPlayerWithSoundDetails mediaPlayer : mediaPlayers) {
@@ -331,10 +500,16 @@ public class SoundManager {
 				try {
 					mediaPlayer.pause();
 					pausedMediaPlayers.add(mediaPlayer);
+					for (PlayHandle handle : playHandles) {
+						if (handle.player == mediaPlayer
+								&& handle.state == PlayState.PLAYING) {
+							handle.state = PlayState.PAUSED;
+						}
+					}
 				} catch (Exception e) {
 					Log.w(TAG, "Failed to pause mediaPlayer", e);
 				}
-			} else {
+			} else if (!isPlayerBusy(mediaPlayer)) {
 				mediaPlayer.reset();
 			}
 		}
@@ -345,6 +520,12 @@ public class SoundManager {
 		for (MediaPlayerWithSoundDetails mediaPlayer : pausedMediaPlayers) {
 			try {
 				mediaPlayer.start();
+				for (PlayHandle handle : playHandles) {
+					if (handle.player == mediaPlayer
+							&& handle.state == PlayState.PAUSED) {
+						handle.state = PlayState.PLAYING;
+					}
+				}
 			} catch (Exception exception) {
 				Log.w(TAG, "Failed to resume mediaPlayer", exception);
 			}
@@ -357,9 +538,45 @@ public class SoundManager {
 	}
 
 	public synchronized void stopAllSounds(long replayBlockMillis) {
-		pausedMediaPlayers.clear();
 		long blockedUntil = replayBlockMillis > 0
 				? System.currentTimeMillis() + replayBlockMillis : 0L;
+		for (PlayHandle handle : new ArrayList<>(playHandles)) {
+			if (handle.state == PlayState.PREPARING
+					|| handle.state == PlayState.PAUSED) {
+				handle.cancelled = true;
+				if (blockedUntil > 0L) {
+					mutedSoundsUntil.put(new SoundFilePathWithSprite(
+							handle.path, handle.sprite), blockedUntil);
+				}
+				if (handle.state == PlayState.PAUSED) {
+					handle.state = PlayState.STOPPED;
+					playHandles.remove(handle);
+					try {
+						handle.player.reset();
+					} catch (Exception ignored) {
+					}
+				}
+			}
+		}
+		tryStartQueuedSounds();
+		for (MediaPlayerWithSoundDetails cachePlayer : pendingCachePlayers) {
+			try {
+				cachePlayer.setOnPreparedListener(null);
+				cachePlayer.reset();
+			} catch (Exception ignored) {
+			}
+		}
+		pendingCachePlayers.clear();
+		wantPlayCachePlayers.clear();
+		for (MediaPlayerWithSoundDetails cachePlayer : preparedSounds.values()) {
+			if (pausedMediaPlayers.contains(cachePlayer)) {
+				try {
+					cachePlayer.reset();
+				} catch (Exception ignored) {
+				}
+			}
+		}
+		pausedMediaPlayers.clear();
 		for (MediaPlayer mediaPlayer : mediaPlayers) {
 			if (mediaPlayer.isPlaying()) {
 				mediaPlayer.stop();
@@ -368,6 +585,12 @@ public class SoundManager {
 					mutedSoundsUntil.put(new SoundFilePathWithSprite(
 							details.getPathToSoundFile(), details.getStartedBySprite()), blockedUntil);
 				}
+			}
+		}
+		for (PlayHandle handle : new ArrayList<>(playHandles)) {
+			if (handle.state == PlayState.PLAYING) {
+				handle.state = PlayState.STOPPED;
+				playHandles.remove(handle);
 			}
 		}
 		if (blockedUntil > 0L) {
@@ -435,12 +658,39 @@ public class SoundManager {
 			MediaPlayerWithSoundDetails mediaPlayer = new MediaPlayerWithSoundDetails();
 			mediaPlayer.setStartedBySprite(sprite);
 			mediaPlayer.setPathToSoundFile(soundFilePath);
-			mediaPlayer.setDataSource(soundFilePath);
-			mediaPlayer.prepare();
-
 			applyVolumeTo(mediaPlayer);
-
 			preparedSounds.put(cacheName, mediaPlayer);
+			pendingCachePlayers.add(mediaPlayer);
+			long generation = playGeneration;
+			mediaPlayer.setOnPreparedListener(player -> {
+				synchronized (SoundManager.this) {
+					pendingCachePlayers.remove(mediaPlayer);
+					if (generation != playGeneration
+							|| !wantPlayCachePlayers.remove(mediaPlayer)) {
+						return;
+					}
+					try {
+						mediaPlayer.seekTo(0);
+						if (isPaused) {
+							pausedMediaPlayers.add(mediaPlayer);
+						} else {
+							mediaPlayer.start();
+						}
+						applyPitchTo(mediaPlayer);
+					} catch (Exception e) {
+						Log.e(TAG, "Could not start sound from cache", e);
+					}
+				}
+			});
+			mediaPlayer.setOnErrorListener((player, what, extra) -> {
+				synchronized (SoundManager.this) {
+					pendingCachePlayers.remove(mediaPlayer);
+					wantPlayCachePlayers.remove(mediaPlayer);
+				}
+				return true;
+			});
+			mediaPlayer.setDataSource(soundFilePath);
+			mediaPlayer.prepareAsync();
 			return true;
 		} catch (Exception exception) {
 			Log.e(TAG, "Couldn't prepare sound file '" + soundFilePath + "' for cache name '" + cacheName + "'", exception);
@@ -459,18 +709,53 @@ public class SoundManager {
 			return false;
 		}
 
+		if (pendingCachePlayers.contains(mediaPlayer) && !mediaPlayer.isPlaying()) {
+			wantPlayCachePlayers.add(mediaPlayer);
+			return true;
+		}
+
 		if (mediaPlayer.isPlaying()) {
-			mediaPlayer.stop();
 			try {
-				mediaPlayer.prepare();
+				mediaPlayer.stop();
+			} catch (Exception ignored) {
+			}
+			pendingCachePlayers.add(mediaPlayer);
+			long generation = playGeneration;
+			mediaPlayer.setOnPreparedListener(player -> {
+				synchronized (SoundManager.this) {
+					pendingCachePlayers.remove(mediaPlayer);
+					if (generation != playGeneration) {
+						return;
+					}
+					try {
+						mediaPlayer.seekTo(0);
+						if (isPaused) {
+							pausedMediaPlayers.add(mediaPlayer);
+						} else {
+							mediaPlayer.start();
+						}
+						applyPitchTo(mediaPlayer);
+					} catch (Exception e) {
+						Log.e(TAG, "Could not start sound from cache", e);
+					}
+				}
+			});
+			try {
+				mediaPlayer.prepareAsync();
 			} catch (Exception e) {
+				pendingCachePlayers.remove(mediaPlayer);
 				Log.e(TAG, "Could not re-prepare sound from cache", e);
 				return false;
 			}
+			return true;
 		}
 
 		mediaPlayer.seekTo(0);
-		mediaPlayer.start();
+		if (isPaused) {
+			pausedMediaPlayers.add(mediaPlayer);
+		} else {
+			mediaPlayer.start();
+		}
 		applyPitchTo(mediaPlayer);
 		return true;
 	}

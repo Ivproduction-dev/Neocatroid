@@ -36,6 +36,16 @@ public class WaitForSoundAction extends WaitAction {
 	}
 
 	@Override
+	public boolean act(float delta) {
+		if (soundFilePath != null && scope != null && scope.getSprite() != null
+				&& AudioServiceHolder.audioService.isSoundPreparing(
+						soundFilePath, scope.getSprite().getName())) {
+			return super.act(0f);
+		}
+		return super.act(delta);
+	}
+
+	@Override
 	protected void update(float percent) {
 		if (scope == null) return;
 		if (soundFilePath == null) return;
