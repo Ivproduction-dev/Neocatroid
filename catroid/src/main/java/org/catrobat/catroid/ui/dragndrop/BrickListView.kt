@@ -76,6 +76,7 @@ class BrickListView : ListView {
     private var brickAdapterInterface: BrickAdapterInterface? = null
     private val translucentBlack = Color.argb(TRANSLUCENT_BLACK_ALPHA, 0, 0, 0)
     var dragMode: DragMode = DragMode.NEW
+    var collapseAnimationRunning = false
 
     constructor(context: Context?) : super(context)
     constructor(context: Context?, attributes: AttributeSet?) : super(context, attributes)
@@ -182,8 +183,14 @@ class BrickListView : ListView {
         motionEventId = -1
     }
 
+    override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
+        if (collapseAnimationRunning) return true
+        return super.onInterceptTouchEvent(event)
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (collapseAnimationRunning) return true
         if (hoveringDrawable == null) {
             return super.onTouchEvent(event)
         }

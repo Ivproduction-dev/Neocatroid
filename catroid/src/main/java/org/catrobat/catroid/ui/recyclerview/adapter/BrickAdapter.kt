@@ -22,6 +22,8 @@
  */
 package org.catrobat.catroid.ui.recyclerview.adapter
 
+import android.animation.Animator
+import android.animation.ValueAnimator
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.drawable.Drawable
@@ -34,6 +36,8 @@ import android.graphics.Color
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
+import android.view.animation.DecelerateInterpolator
 import android.widget.AbsListView
 import android.widget.AdapterView
 import android.widget.AdapterView.OnItemLongClickListener
@@ -63,6 +67,7 @@ import org.catrobat.catroid.content.bricks.SetParticleColorBrick
 import org.catrobat.catroid.content.bricks.UserDefinedReceiverBrick
 import org.catrobat.catroid.ui.BrickLayout
 import org.catrobat.catroid.ui.dragndrop.BrickAdapterInterface
+import org.catrobat.catroid.ui.dragndrop.BrickListView
 import org.catrobat.catroid.ui.recyclerview.adapter.draganddrop.ViewStateManager
 import org.catrobat.catroid.ui.recyclerview.adapter.multiselection.MultiSelectionManager
 import org.catrobat.catroid.ui.recyclerview.util.IndentedBrickLayout
@@ -106,6 +111,8 @@ class BrickAdapter(val sprite: Sprite) :
     private var useIndentationCached: Boolean? = null
 
     private var dataVersion = 0L
+
+    private var collapseAnimating = false
 
     fun refreshBrickViews() {
         dataVersion++
@@ -221,6 +228,186 @@ class BrickAdapter(val sprite: Sprite) :
             }
             currentParent = currentParent.parent
         }
+        return true
+    }
+
+
+    private class CollapseChild(
+        val view: View,
+        val inner: View,
+        val startHeight: Int,
+        val startTop: Int
+    )
+
+    private fun isDescendantOf(brick: Brick, ancestor: Brick): Boolean {
+        var current = brick.parent
+        while (current != null) {
+            if (current === ancestor) return true
+            current = current.parent
+        }
+        return false
+    }
+
+    private fun descendantPositions(ancestor: Brick, ancestorPosition: Int): List<Int> {
+        val positions = ArrayList<Int>()
+        var hasRealDescendant = false
+        for (index in ancestorPosition + 1 until items.size) {
+            val brick = items[index]
+            if (brick is GhostSuggestionBrick) {
+                positions.add(index)
+                continue
+            }
+            if (!isDescendantOf(brick, ancestor)) break
+            hasRealDescendant = true
+            positions.add(index)
+        }
+        return if (hasRealDescendant) positions else emptyList()
+    }
+
+    private fun findBrickListView(view: View): BrickListView? {
+        var current: View? = view
+        while (current != null) {
+            if (current is BrickListView) return current
+            current = current.parent as? View
+        }
+        return null
+    }
+
+    private fun childForPosition(listView: BrickListView, position: Int, brick: Brick): View? {
+        val child = listView.getChildAt(position - listView.firstVisiblePosition) ?: return null
+        return if (child.tag === brick) child else null
+    }
+
+    private fun animateCollapseToggle(item: CompositeBrick, toggleView: View) {
+        if (collapseAnimating) return
+        val listView = findBrickListView(toggleView)
+        val parentPosition = items.indexOfFirst { it === item }
+        if (listView == null || parentPosition < 0) {
+            org.catrobat.catroid.utils.BrickCollapseManager.toggleCollapsed(item)
+            updateItemsFromCurrentScripts()
+            return
+        }
+        val expanding = org.catrobat.catroid.utils.BrickCollapseManager.isCollapsed(item)
+        if (!expanding && descendantPositions(item, parentPosition).isEmpty()) {
+            org.catrobat.catroid.utils.BrickCollapseManager.toggleCollapsed(item)
+            updateItemsFromCurrentScripts()
+            return
+        }
+        collapseAnimating = true
+        listView.collapseAnimationRunning = true
+        listView.smoothScrollBy(0, 0)
+        if (expanding) {
+            org.catrobat.catroid.utils.BrickCollapseManager.toggleCollapsed(item)
+            updateItemsFromCurrentScripts()
+            val observer = listView.viewTreeObserver
+            observer.addOnGlobalLayoutListener(object : ViewTreeObserver.OnGlobalLayoutListener {
+                override fun onGlobalLayout() {
+                    if (observer.isAlive) observer.removeOnGlobalLayoutListener(this)
+                    if (!startCollapseAnimation(listView, item, true)) {
+                        collapseAnimating = false
+                        listView.collapseAnimationRunning = false
+                    }
+                }
+            })
+        } else if (!startCollapseAnimation(listView, item, false)) {
+            collapseAnimating = false
+            listView.collapseAnimationRunning = false
+            org.catrobat.catroid.utils.BrickCollapseManager.toggleCollapsed(item)
+            updateItemsFromCurrentScripts()
+        }
+    }
+
+    private fun startCollapseAnimation(
+        listView: BrickListView,
+        item: CompositeBrick,
+        expanding: Boolean
+    ): Boolean {
+        val parentPosition = items.indexOfFirst { it === item }
+        if (parentPosition < 0) return false
+        val parentChild = childForPosition(listView, parentPosition, item) ?: return false
+        val children = ArrayList<CollapseChild>()
+        for (position in descendantPositions(item, parentPosition)) {
+            val brick = items[position]
+            val child = childForPosition(listView, position, brick) ?: continue
+            if (child.height <= 0) continue
+            val inner = if (child is IndentedBrickLayout && child.childCount == 1) {
+                child.getChildAt(0)
+            } else {
+                child
+            }
+            children.add(CollapseChild(child, inner, child.height, child.top))
+        }
+        if (children.isEmpty()) return false
+
+        val divider = listView.dividerHeight
+        val finalHeight = maxOf(0, -divider)
+        val parentTop = parentChild.top
+        val parentBottom = parentChild.bottom
+        val originalClipChildren = listView.clipChildren
+        val originalClipToPadding = listView.clipToPadding
+        listView.clipChildren = false
+        listView.clipToPadding = false
+        for (child in children) {
+            (child.view as? ViewGroup)?.clipChildren = false
+        }
+        parentChild.translationZ = 24f * listView.resources.displayMetrics.density
+
+        fun applyFraction(fraction: Float) {
+            var predictedTop = parentBottom + divider
+            for (child in children) {
+                val height = (child.startHeight + (finalHeight - child.startHeight) * fraction).toInt()
+                val layoutParams = child.view.layoutParams
+                if (layoutParams != null) {
+                    layoutParams.height = height
+                    child.view.layoutParams = layoutParams
+                }
+                val visualTop = child.startTop + (parentTop - child.startTop) * fraction
+                child.inner.translationY = visualTop - predictedTop
+                predictedTop += height + divider
+            }
+            listView.requestLayout()
+        }
+
+        var cancelled = false
+        val animator = if (expanding) {
+            ValueAnimator.ofFloat(1f, 0f)
+        } else {
+            ValueAnimator.ofFloat(0f, 1f)
+        }
+        animator.duration = 300L
+        animator.interpolator = DecelerateInterpolator()
+        animator.addUpdateListener { applyFraction(it.animatedValue as Float) }
+        animator.addListener(object : Animator.AnimatorListener {
+            override fun onAnimationStart(animation: Animator) = Unit
+            override fun onAnimationCancel(animation: Animator) {
+                cancelled = true
+            }
+            override fun onAnimationRepeat(animation: Animator) = Unit
+            override fun onAnimationEnd(animation: Animator) {
+                for (child in children) {
+                    val layoutParams = child.view.layoutParams
+                    if (layoutParams != null) {
+                        layoutParams.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                        child.view.layoutParams = layoutParams
+                    }
+                    child.inner.translationY = 0f
+                    (child.view as? ViewGroup)?.clipChildren = true
+                }
+                parentChild.translationZ = 0f
+                listView.clipChildren = originalClipChildren
+                listView.clipToPadding = originalClipToPadding
+                collapseAnimating = false
+                listView.collapseAnimationRunning = false
+                if (!expanding && !cancelled) {
+                    org.catrobat.catroid.utils.BrickCollapseManager.toggleCollapsed(item)
+                    updateItemsFromCurrentScripts()
+                } else {
+                    listView.requestLayout()
+                }
+            }
+        })
+        if (expanding) applyFraction(1f)
+        animator.start()
         return true
     }
 
@@ -405,8 +592,7 @@ class BrickAdapter(val sprite: Sprite) :
                         }
 
                         setOnClickListener {
-                            org.catrobat.catroid.utils.BrickCollapseManager.toggleCollapsed(item)
-                            updateItemsFromCurrentScripts()
+                            animateCollapseToggle(item, it)
                         }
                     }
 
