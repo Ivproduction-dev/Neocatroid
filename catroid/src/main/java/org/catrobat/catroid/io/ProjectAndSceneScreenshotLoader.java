@@ -60,6 +60,7 @@ public class ProjectAndSceneScreenshotLoader {
 		public String sceneName;
 		public boolean isBackpackScene;
 		public ImageView imageView;
+		public String cacheKey;
 
 		ScreenshotData(String projectName, String sceneName, boolean isBackpackScene, ImageView imageView) {
 			this.projectName = projectName;
@@ -102,13 +103,7 @@ public class ProjectAndSceneScreenshotLoader {
 	public void loadAndShowScreenshot(String projectName, String sceneName, boolean isBackpackScene, ImageView
 			imageView) {
 
-		String screenShotName = "";
-		if (projectName != null) {
-			screenShotName = projectName;
-		}
-		if (sceneName != null) {
-			screenShotName = screenShotName.concat(sceneName);
-		}
+		String screenShotName = screenshotCacheKey(projectName, sceneName, isBackpackScene);
 
 		imageViews.put(imageView, screenShotName);
 		Bitmap bitmap = imageCache.get(screenShotName);
@@ -117,8 +112,49 @@ public class ProjectAndSceneScreenshotLoader {
 		} else {
 			imageView.setImageBitmap(null);
 			ScreenshotData screenshotData = new ScreenshotData(projectName, sceneName, isBackpackScene, imageView);
+			screenshotData.cacheKey = screenShotName;
 			executorService.submit(new ScreenshotLoader(screenshotData));
 		}
+	}
+
+	private String screenshotCacheKey(String projectName, String sceneName, boolean isBackpackScene) {
+		String screenShotName = "";
+		if (projectName != null) {
+			screenShotName = projectName;
+		}
+		if (sceneName != null) {
+			screenShotName = screenShotName.concat(sceneName);
+		}
+		File screenshotFile = existingScreenshotFile(projectName, sceneName, isBackpackScene);
+		if (screenshotFile != null) {
+			screenShotName = screenShotName.concat("@")
+					.concat(String.valueOf(screenshotFile.lastModified()))
+					.concat(":")
+					.concat(String.valueOf(screenshotFile.length()));
+		}
+		return screenShotName;
+	}
+
+	private File existingScreenshotFile(String projectName, String sceneName, boolean isBackpackScene) {
+		if (projectName == null && !isBackpackScene) {
+			return null;
+		}
+		File directory;
+		if (sceneName != null) {
+			if (isBackpackScene) {
+				directory = new File(BackpackListManager.getInstance().backpackSceneDirectory, sceneName);
+			} else {
+				directory = new File(new File(DEFAULT_ROOT_DIRECTORY, projectName), sceneName);
+			}
+		} else {
+			directory = new File(DEFAULT_ROOT_DIRECTORY, projectName);
+		}
+		File manualScreenshotFile = new File(directory, SCREENSHOT_MANUAL_FILE_NAME);
+		if (manualScreenshotFile.exists() && manualScreenshotFile.length() > 0) {
+			return manualScreenshotFile;
+		}
+		File automaticScreenshotFile = new File(directory, SCREENSHOT_AUTOMATIC_FILE_NAME);
+		return automaticScreenshotFile.exists() ? automaticScreenshotFile : null;
 	}
 
 	public File getScreenshotFile(String projectName, String sceneName, boolean isBackpackScene) {
@@ -186,13 +222,11 @@ public class ProjectAndSceneScreenshotLoader {
 						ImageEditing.ResizeType.FILL_RECTANGLE_WITH_SAME_ASPECT_RATIO, true);
 			}
 
-			String screenshotName = "";
-			if (projectAndSceneScreenshotData.projectName != null) {
-				screenshotName = projectAndSceneScreenshotData
-						.projectName;
-			}
-			if (projectAndSceneScreenshotData.sceneName != null) {
-				screenshotName = screenshotName.concat(projectAndSceneScreenshotData.sceneName);
+			String screenshotName = projectAndSceneScreenshotData.cacheKey;
+			if (screenshotName == null) {
+				screenshotName = screenshotCacheKey(projectAndSceneScreenshotData.projectName,
+						projectAndSceneScreenshotData.sceneName,
+						projectAndSceneScreenshotData.isBackpackScene);
 			}
 
 			imageCache.put(screenshotName, projectAndSceneImage);
@@ -267,12 +301,11 @@ public class ProjectAndSceneScreenshotLoader {
 
 	private boolean imageViewReused(ScreenshotData projectScreenshotData) {
 		String tag = imageViews.get(projectScreenshotData.imageView);
-		String screenshotName = "";
-		if (projectScreenshotData.projectName != null) {
-			screenshotName = projectScreenshotData.projectName;
-		}
-		if (projectScreenshotData.sceneName != null) {
-			screenshotName = screenshotName.concat(projectScreenshotData.sceneName);
+		String screenshotName = projectScreenshotData.cacheKey;
+		if (screenshotName == null) {
+			screenshotName = screenshotCacheKey(projectScreenshotData.projectName,
+					projectScreenshotData.sceneName,
+					projectScreenshotData.isBackpackScene);
 		}
 		return (tag == null || !tag.equals(screenshotName));
 	}

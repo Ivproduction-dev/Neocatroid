@@ -41,6 +41,8 @@ import java.util.Locale;
 
 public class ProjectAdapter extends ExtendedRVAdapter<ProjectData> {
 
+	private ProjectAndSceneScreenshotLoader loader;
+
 	public ProjectAdapter(List<ProjectData> items) {
 		super(items);
 	}
@@ -48,9 +50,11 @@ public class ProjectAdapter extends ExtendedRVAdapter<ProjectData> {
 	@Override
 	public void onBindViewHolder(ExtendedViewHolder holder, int position) {
 		Context context = holder.itemView.getContext();
-		int thumbnailWidth = context.getResources().getDimensionPixelSize(R.dimen.project_thumbnail_width);
-		int thumbnailHeight = context.getResources().getDimensionPixelSize(R.dimen.project_thumbnail_height);
-		ProjectAndSceneScreenshotLoader loader = new ProjectAndSceneScreenshotLoader(thumbnailWidth, thumbnailHeight);
+		if (loader == null) {
+			int thumbnailWidth = context.getResources().getDimensionPixelSize(R.dimen.project_thumbnail_width);
+			int thumbnailHeight = context.getResources().getDimensionPixelSize(R.dimen.project_thumbnail_height);
+			loader = new ProjectAndSceneScreenshotLoader(thumbnailWidth, thumbnailHeight);
+		}
 		ProjectData item = items.get(position);
 
 		holder.title.setText(item.getName());
