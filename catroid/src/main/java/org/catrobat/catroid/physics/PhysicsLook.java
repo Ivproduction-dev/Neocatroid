@@ -47,6 +47,11 @@ public class PhysicsLook extends Look {
 	private float followTargetY;
 	private boolean followTargetSet;
 
+	private LookData lastShapeLookData;
+	private float lastShapeSize = Float.NaN;
+	private long lastShapeFileModified;
+	private long lastShapeFileLength;
+
 	public PhysicsLook(Sprite sprite, IPhysicsWorld physicsWorld) {
 		super(sprite);
 		physicsObject = physicsWorld.getPhysicsObject(sprite);
@@ -71,11 +76,35 @@ public class PhysicsLook extends Look {
 		updatePhysicsObjectState(true);
 	}
 
+	private boolean isSamePhysicsShape(LookData lookData) {
+		if (lookData == null || lookData != lastShapeLookData) {
+			return false;
+		}
+		if (getSizeInUserInterfaceDimensionUnit() != lastShapeSize) {
+			return false;
+		}
+		java.io.File file = lookData.getFile();
+		long modified = file != null ? file.lastModified() : 0L;
+		long length = file != null ? file.length() : 0L;
+		return modified == lastShapeFileModified && length == lastShapeFileLength;
+	}
+
+	private void rememberPhysicsShape(LookData lookData) {
+		lastShapeLookData = lookData;
+		lastShapeSize = getSizeInUserInterfaceDimensionUnit();
+		java.io.File file = lookData != null ? lookData.getFile() : null;
+		lastShapeFileModified = file != null ? file.lastModified() : 0L;
+		lastShapeFileLength = file != null ? file.length() : 0L;
+	}
+
 	@Override
 	public void setLookData(LookData lookData) {
 		super.setLookData(lookData);
-		IPhysicsWorld physicsWorld = ProjectManager.getInstance().getCurrentlyPlayingScene().getPhysicsWorld();
-		physicsWorld.changeLook(physicsObject, this);
+		if (!isSamePhysicsShape(lookData)) {
+			IPhysicsWorld physicsWorld = ProjectManager.getInstance().getCurrentlyPlayingScene().getPhysicsWorld();
+			physicsWorld.changeLook(physicsObject, this);
+			rememberPhysicsShape(lookData);
+		}
 		updatePhysicsObjectState(true);
 	}
 
@@ -280,6 +309,7 @@ public class PhysicsLook extends Look {
 		if (physicsObject != null) {
 			IPhysicsWorld physicsWorld = ProjectManager.getInstance().getCurrentlyPlayingScene().getPhysicsWorld();
 			physicsWorld.changeLook(physicsObject, this);
+			rememberPhysicsShape(getLookData());
 			updatePhysicsObjectState(true);
 		}
 	}
