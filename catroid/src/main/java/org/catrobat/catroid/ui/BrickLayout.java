@@ -78,6 +78,12 @@ public class BrickLayout extends ViewGroup {
 	private Drawable savedBrickBackground;
 	private int savedPaddingTop = -1;
 	private boolean scratchApplied;
+	private boolean notchStateSet;
+	private boolean topNotchClosedTarget;
+	private boolean bottomNotchClosedTarget;
+	private float topNotchClose;
+	private float bottomNotchClose;
+	private ValueAnimator notchAnimator;
 
 	private static final int TAG_SAVED_BACKGROUND = R.id.scratch_saved_background;
 	private static final int TAG_SAVED_TEXT_COLOR = R.id.scratch_saved_text_color;
