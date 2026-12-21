@@ -73,6 +73,7 @@ public class BrickLayout extends ViewGroup {
 			};
 	private int scratchFillColor;
 	private Drawable savedBrickBackground;
+	private int savedPaddingTop = -1;
 	private boolean scratchApplied;
 
 	private static final int TAG_SAVED_BACKGROUND = R.id.scratch_saved_background;
@@ -473,6 +474,12 @@ public class BrickLayout extends ViewGroup {
 		}
 		scratchApplied = scratch;
 		if (scratch) {
+			if (savedPaddingTop < 0) {
+				savedPaddingTop = getPaddingTop();
+			}
+			if (getPaddingTop() > getPaddingBottom()) {
+				setPadding(getPaddingLeft(), getPaddingBottom(), getPaddingRight(), getPaddingBottom());
+			}
 			if (savedBrickBackground == null) {
 				savedBrickBackground = getBackground();
 			}
@@ -505,6 +512,10 @@ public class BrickLayout extends ViewGroup {
 				}
 			}
 		} else {
+			if (savedPaddingTop >= 0) {
+				setPadding(getPaddingLeft(), savedPaddingTop, getPaddingRight(), getPaddingBottom());
+				savedPaddingTop = -1;
+			}
 			if (savedBrickBackground != null) {
 				setBackground(savedBrickBackground);
 				savedBrickBackground = null;
@@ -523,6 +534,7 @@ public class BrickLayout extends ViewGroup {
 				}
 			}
 		}
+		requestLayout();
 		invalidate();
 	}
 

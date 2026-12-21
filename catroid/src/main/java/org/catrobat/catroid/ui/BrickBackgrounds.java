@@ -157,6 +157,10 @@ public final class BrickBackgrounds {
 		int softBackgroundResourceId = SOFT_BACKGROUNDS.get(backgroundResourceId, 0);
 		if (softBackgroundResourceId != 0) {
 			layout.setBackgroundResource(softBackgroundResourceId);
+			if (layout.getPaddingTop() > layout.getPaddingBottom()) {
+				layout.setPadding(layout.getPaddingLeft(), layout.getPaddingBottom(),
+						layout.getPaddingRight(), layout.getPaddingBottom());
+			}
 		}
 	}
 }
