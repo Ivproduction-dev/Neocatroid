@@ -61,6 +61,7 @@ import org.catrobat.catroid.content.bricks.ScriptBrick
 import org.catrobat.catroid.content.bricks.GhostSuggestionBrick
 import org.catrobat.catroid.content.bricks.SetParticleColorBrick
 import org.catrobat.catroid.content.bricks.UserDefinedReceiverBrick
+import org.catrobat.catroid.ui.BrickLayout
 import org.catrobat.catroid.ui.dragndrop.BrickAdapterInterface
 import org.catrobat.catroid.ui.recyclerview.adapter.draganddrop.ViewStateManager
 import org.catrobat.catroid.ui.recyclerview.adapter.multiselection.MultiSelectionManager
@@ -334,6 +335,28 @@ class BrickAdapter(val sprite: Sprite) :
             } else {
                 background.clearColorFilter()
             }
+        }
+
+        (brickViewContainer as? BrickLayout)?.let { brickLayout ->
+            fun neighbourDepth(from: Int, step: Int): Int? {
+                var index = from
+                while (index in items.indices) {
+                    val neighbour = items[index]
+                    if (neighbour !is GhostSuggestionBrick) {
+                        return if (useIndentation) getBrickDepth(neighbour) else 0
+                    }
+                    index += step
+                }
+                return null
+            }
+            val excluded = item is GhostSuggestionBrick || item is NoneBrick ||
+                item is EmptyEventBrick || item.javaClass.simpleName == "NoteBrick"
+            val previousDepth = neighbourDepth(position - 1, -1)
+            val nextDepth = neighbourDepth(position + 1, 1)
+            brickLayout.setNotchClosed(
+                !excluded && item !is ScriptBrick && previousDepth != null && previousDepth != depth,
+                !excluded && nextDepth != null && nextDepth != depth
+            )
         }
 
         if (item is CompositeBrick) {
