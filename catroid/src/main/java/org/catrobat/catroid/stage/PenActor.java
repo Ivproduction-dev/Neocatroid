@@ -68,6 +68,52 @@ public class PenActor extends Actor {
     private int currentBlendMode = 0;
     private boolean needsFlush = false;
     private boolean hasContent = false;
+    private boolean boundsValid = false;
+    private boolean boundsFull = false;
+    private float boundsMinX, boundsMinY, boundsMaxX, boundsMaxY;
+
+    private void expandBounds(float x1, float y1, float x2, float y2) {
+        float margin = 2f;
+        x1 -= margin; y1 -= margin; x2 += margin; y2 += margin;
+        if (!boundsValid) {
+            boundsMinX = x1; boundsMinY = y1; boundsMaxX = x2; boundsMaxY = y2;
+            boundsValid = true;
+        } else {
+            boundsMinX = Math.min(boundsMinX, x1);
+            boundsMinY = Math.min(boundsMinY, y1);
+            boundsMaxX = Math.max(boundsMaxX, x2);
+            boundsMaxY = Math.max(boundsMaxY, y2);
+        }
+    }
+
+    private void expandCommandBounds(PenCommand cmd) {
+        switch (cmd.type) {
+            case 0: {
+                float r = cmd.p[4] * screenRatio / 2f + 1f;
+                expandBounds(Math.min(cmd.p[0], cmd.p[2]) - r, Math.min(cmd.p[1], cmd.p[3]) - r,
+                        Math.max(cmd.p[0], cmd.p[2]) + r, Math.max(cmd.p[1], cmd.p[3]) + r);
+                break;
+            }
+            case 1:
+                expandBounds(Math.min(cmd.p[0], Math.min(cmd.p[2], cmd.p[4])),
+                        Math.min(cmd.p[1], Math.min(cmd.p[3], cmd.p[5])),
+                        Math.max(cmd.p[0], Math.max(cmd.p[2], cmd.p[4])),
+                        Math.max(cmd.p[1], Math.max(cmd.p[3], cmd.p[5])));
+                break;
+            case 2:
+            case 4:
+                expandBounds(cmd.p[0] - cmd.p[2], cmd.p[1] - cmd.p[2],
+                        cmd.p[0] + cmd.p[2], cmd.p[1] + cmd.p[2]);
+                break;
+            case 3:
+                expandBounds(cmd.p[0] - Math.abs(cmd.p[2]) / 2f, cmd.p[1] - Math.abs(cmd.p[3]) / 2f,
+                        cmd.p[0] + Math.abs(cmd.p[2]) / 2f, cmd.p[1] + Math.abs(cmd.p[3]) / 2f);
+                break;
+            default:
+                boundsFull = true;
+                break;
+        }
+    }
 
     private final Array<PenCommand> commandQueue = new Array<>(false, 1000);
 
@@ -180,6 +226,12 @@ public class PenActor extends Actor {
 
                 for (PenCommand cmd : commandQueue) {
                     if (cmd.type == 5) {
+                        if (cmd.alpha >= 0.999f && cmd.color.a >= 0.999f) {
+                            boundsValid = false;
+                            boundsFull = false;
+                        } else {
+                            boundsFull = true;
+                        }
                         if (srActive) { shapeRenderer.end(); srActive = false; }
                         if (cmd.alpha >= 0.999f) {
                             Gdx.gl20.glClearColor(cmd.color.r, cmd.color.g, cmd.color.b, cmd.color.a);
@@ -215,6 +267,7 @@ public class PenActor extends Actor {
                         currentType = neededType;
                     }
 
+                    expandCommandBounds(cmd);
                     shapeRenderer.setColor(cmd.color.r, cmd.color.g, cmd.color.b, cmd.color.a * cmd.alpha);
 
                     switch (cmd.type) {
@@ -246,6 +299,7 @@ public class PenActor extends Actor {
             }
 
             if (hasLines) {
+                boundsFull = true;
                 applyBlendMode(currentBlendMode);
                 for (Sprite sprite : listener.getSpritesFromStage()) {
                     if (sprite != null && sprite.penConfiguration != null) {
@@ -270,6 +324,20 @@ public class PenActor extends Actor {
 
         Look.clearEffectShader(batch);
         batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+        if (boundsValid && !boundsFull) {
+            float halfW = buffer.getWidth() / 2f;
+            float halfH = buffer.getHeight() / 2f;
+            int srcX = Math.max(0, (int) Math.floor(boundsMinX + halfW));
+            int srcY = Math.max(0, (int) Math.floor(halfH - boundsMaxY));
+            int srcRight = Math.min(buffer.getWidth(), (int) Math.ceil(boundsMaxX + halfW));
+            int srcBottom = Math.min(buffer.getHeight(), (int) Math.ceil(halfH - boundsMinY));
+            if (srcRight > srcX && srcBottom > srcY) {
+                batch.draw(buffer.getColorBufferTexture(),
+                        srcX - halfW, halfH - srcBottom, srcRight - srcX, srcBottom - srcY,
+                        srcX, srcY, srcRight - srcX, srcBottom - srcY, false, true);
+                return;
+            }
+        }
         batch.draw(bufferRegion, -buffer.getWidth() / 2f, -buffer.getHeight() / 2f, buffer.getWidth(), buffer.getHeight());
     }
 
@@ -277,6 +345,8 @@ public class PenActor extends Actor {
         if (buffer == null) return;
         commandQueue.clear();
         hasContent = false;
+        boundsValid = false;
+        boundsFull = false;
         buffer.begin();
         Gdx.gl20.glClearColor(0f, 0f, 0f, 0f);
         Gdx.gl20.glClear(GL20.GL_COLOR_BUFFER_BIT);
@@ -302,6 +372,7 @@ public class PenActor extends Actor {
         buffer.end();
         if (stamped) {
             hasContent = true;
+            boundsFull = true;
         }
     }
 
