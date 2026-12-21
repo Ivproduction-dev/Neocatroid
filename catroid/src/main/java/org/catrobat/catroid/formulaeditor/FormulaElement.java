@@ -623,7 +623,17 @@ public class FormulaElement implements Serializable {
         boolean rightIsUserList = rightChild != null && rightChild.type == ElementType.USER_LIST;
         boolean skipLeft = false;
         boolean skipRight = false;
+        boolean skipAdditional = false;
         switch (function) {
+            case JOIN:
+            case JOIN3:
+            case JOINNUMBER:
+            case REGEX:
+            case FLATTEN:
+                skipLeft = true;
+                skipRight = true;
+                skipAdditional = true;
+                break;
             case CONTAINS:
             case CONNECT:
             case FIND:
@@ -648,8 +658,8 @@ public class FormulaElement implements Serializable {
         }
         Object arg0 = skipLeft ? null : tryInterpretRecursive(leftChild, scope);
         Object arg1 = skipRight ? null : tryInterpretRecursive(rightChild, scope);
-        Object arg2 = additionalChildren.isEmpty() ? null : tryInterpretRecursive(additionalChildren.get(0), scope);
-        Object arg3 = additionalChildren.size() > 1 ? tryInterpretRecursive(additionalChildren.get(1), scope) : null;
+        Object arg2 = skipAdditional || additionalChildren.isEmpty() ? null : tryInterpretRecursive(additionalChildren.get(0), scope);
+        Object arg3 = skipAdditional || additionalChildren.size() <= 1 ? null : tryInterpretRecursive(additionalChildren.get(1), scope);
 
         switch (function) {
             case CLAMP:
