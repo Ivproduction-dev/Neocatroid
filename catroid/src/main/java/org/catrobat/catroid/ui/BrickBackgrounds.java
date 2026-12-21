@@ -85,6 +85,17 @@ public final class BrickBackgrounds {
 		SOFT_BACKGROUNDS.put(R.drawable.brick_control_gold_2h, R.drawable.brick_control_gold_2h_soft);
 		SOFT_BACKGROUNDS.put(R.drawable.brick_white_define_2h, R.drawable.brick_white_define_2h_soft);
 
+		SOFT_BACKGROUNDS.put(R.drawable.brick_1h_slate, R.drawable.brick_1h_slate_soft);
+		SOFT_BACKGROUNDS.put(R.drawable.brick_2h_slate, R.drawable.brick_2h_slate_soft);
+		SOFT_BACKGROUNDS.put(R.drawable.brick_3h_slate, R.drawable.brick_3h_slate_soft);
+		SOFT_BACKGROUNDS.put(R.drawable.brick_1h_magenta, R.drawable.brick_1h_magenta_soft);
+		SOFT_BACKGROUNDS.put(R.drawable.brick_2h_magenta, R.drawable.brick_2h_magenta_soft);
+		SOFT_BACKGROUNDS.put(R.drawable.brick_3h_magenta, R.drawable.brick_3h_magenta_soft);
+		SOFT_BACKGROUNDS.put(R.drawable.brick_1h_admob, R.drawable.brick_1h_admob_soft);
+		SOFT_BACKGROUNDS.put(R.drawable.brick_2h_admob, R.drawable.brick_2h_admob_soft);
+		SOFT_BACKGROUNDS.put(R.drawable.brick_3h_admob, R.drawable.brick_3h_admob_soft);
+		SOFT_BACKGROUNDS.put(R.drawable.brick_note_1h, R.drawable.brick_note_1h_soft);
+
 		// v25 vector drawables
 		SOFT_BACKGROUNDS.put(R.drawable.brick_blue_1h, R.drawable.brick_1h_blue_soft);
 		SOFT_BACKGROUNDS.put(R.drawable.brick_blue_2h, R.drawable.brick_2h_blue_soft);
