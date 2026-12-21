@@ -16,6 +16,11 @@ final class MirrorNode {
     int seenStamp;
 
     private boolean hasEntity;
+    private boolean mirrored;
+
+    boolean isMirrored() {
+        return mirrored;
+    }
     private float x = Float.NaN;
     private float y = Float.NaN;
     private float rotation = Float.NaN;
@@ -74,7 +79,11 @@ final class MirrorNode {
         if (!hasEntity) {
             manager.obtainEntityImmediate(entityId);
             manager.writeTransformImmediate(entityId, cx, cy, rot, sx, sy, z);
-            manager.writeTextureImmediate(entityId, path);
+            if (!manager.writeTextureImmediate(entityId, path)) {
+                manager.removeEntityImmediate(entityId);
+                mirrored = false;
+                return;
+            }
             manager.writeColorImmediate(entityId, color.r, color.g, color.b, alpha);
             manager.writeVisibleImmediate(entityId, vis);
             x = cx;
@@ -91,8 +100,10 @@ final class MirrorNode {
             visibleSet = true;
             texturePath = path;
             hasEntity = true;
+            mirrored = true;
             return;
         }
+        mirrored = true;
         if (cx != x || cy != y || rot != rotation || sx != scaleX || sy != scaleY || z != this.z) {
             manager.writeTransformImmediate(entityId, cx, cy, rot, sx, sy, z);
             x = cx;
@@ -103,7 +114,10 @@ final class MirrorNode {
             this.z = z;
         }
         if (texturePath == null || !texturePath.equals(path)) {
-            manager.writeTextureImmediate(entityId, path);
+            if (!manager.writeTextureImmediate(entityId, path)) {
+                drop(manager);
+                return;
+            }
             texturePath = path;
         }
         if (!visibleSet || r != color.r || g != color.g || b != color.b || a != alpha) {
@@ -126,6 +140,7 @@ final class MirrorNode {
             manager.removeEntityImmediate(entityId);
             hasEntity = false;
         }
+        mirrored = false;
         texturePath = null;
         visibleSet = false;
     }

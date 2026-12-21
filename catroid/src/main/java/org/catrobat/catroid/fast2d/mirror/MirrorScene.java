@@ -25,10 +25,16 @@ public final class MirrorScene {
     }
 
     public static boolean suppressClassicDraw(Sprite sprite) {
-        return ENABLED && sprite != null && get().nodes.containsKey(sprite);
+        if (!ENABLED || sprite == null) {
+            return false;
+        }
+        MirrorNode node = get().nodes.get(sprite);
+        return node != null && node.isMirrored();
     }
 
     private final Map<Sprite, MirrorNode> nodes = new IdentityHashMap<>();
+    private FastTwoDManager seenManager;
+    private int seenGeneration = -1;
     private int passStamp;
     private long syncNsTotal;
     private int syncFrames;
@@ -45,6 +51,16 @@ public final class MirrorScene {
             return;
         }
         long startNs = System.nanoTime();
+        if (manager != seenManager || manager.getGeneration() != seenGeneration) {
+            if (seenManager != null && seenManager != manager) {
+                for (MirrorNode node : nodes.values()) {
+                    node.drop(seenManager);
+                }
+            }
+            nodes.clear();
+            seenManager = manager;
+            seenGeneration = manager.getGeneration();
+        }
         manager.copyCameraFrom(stageCamera);
         passStamp++;
         int distinctSeen = 0;
@@ -101,14 +117,13 @@ public final class MirrorScene {
     }
 
     public void clear(FastTwoDManager manager) {
-        if (nodes.isEmpty()) {
-            return;
-        }
         if (manager != null) {
             for (MirrorNode node : nodes.values()) {
                 node.drop(manager);
             }
         }
         nodes.clear();
+        seenManager = null;
+        seenGeneration = -1;
     }
 }

@@ -1105,6 +1105,7 @@ public class StageListener implements ApplicationListener {
         if (fastTwoDManager == null) {
             fastTwoDManager = new FastTwoDManager();
         }
+        org.catrobat.catroid.fast2d.mirror.MirrorScene.get().clear(fastTwoDManager);
         fastTwoDManager.init((SpriteBatch) batch);
         if (pathfindingManager == null) {
             pathfindingManager = new PathfindingManager();
@@ -2394,6 +2395,7 @@ public class StageListener implements ApplicationListener {
 		}
 
         if (fastTwoDManager != null) {
+            org.catrobat.catroid.fast2d.mirror.MirrorScene.get().clear(fastTwoDManager);
             fastTwoDManager.clearScene();
         }
         if (pathfindingManager != null) {
@@ -3369,6 +3371,7 @@ public class StageListener implements ApplicationListener {
 		}
 
         if (fastTwoDManager != null) {
+            org.catrobat.catroid.fast2d.mirror.MirrorScene.get().clear(fastTwoDManager);
             fastTwoDManager.dispose();
             fastTwoDManager = null;
         }

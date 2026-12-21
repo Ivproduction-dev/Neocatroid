@@ -47,13 +47,19 @@ public class FastTwoDManager implements Disposable {
     private final Map<String, Integer> entities = new HashMap<>();
     private final Map<String, Texture> textureCache = new HashMap<>();
     private final Map<Texture, TextureRegion> regionCache = new HashMap<>();
+    private int generation;
     private BodyDef reusableBodyDef;
     private FixtureDef reusableFixtureDef;
     private PolygonShape reusablePolygonShape;
     private CircleShape reusableCircleShape;
     private final Vector2 reusableGravity = new Vector2();
 
+    public int getGeneration() {
+        return generation;
+    }
+
     public void init(SpriteBatch batch) {
+        generation++;
         if (world != null) {
             dispose();
         }
@@ -144,16 +150,29 @@ public class FastTwoDManager implements Disposable {
         TransformComponent t = mTransform.get(e);
         TextureComponent tex = mTexture.has(e) ? mTexture.get(e) : null;
 
-        com.badlogic.gdx.utils.Array<com.badlogic.gdx.physics.box2d.Fixture> fixtures = phys.body.getFixtureList();
-        while (fixtures.size > 0) {
-            phys.body.destroyFixture(fixtures.first());
-        }
-
         float w = (tex != null && tex.region != null) ? Math.abs(tex.width * t.scaleX) / 2f : 25f;
         float h = (tex != null && tex.region != null) ? Math.abs(tex.height * t.scaleY) / 2f : 25f;
 
         if (w < 0.1f) w = 0.1f;
         if (h < 0.1f) h = 0.1f;
+
+        if (phys.fixtureValid && phys.fixtureBody == phys.body
+                && phys.fixtureHalfWidth == w && phys.fixtureHalfHeight == h
+                && java.util.Objects.equals(phys.fixtureShapeType, phys.shapeType)
+                && phys.fixtureDensity == phys.density
+                && phys.fixtureFriction == phys.friction
+                && phys.fixtureBounce == phys.bounce
+                && phys.fixtureIsSensor == phys.isSensor
+                && phys.fixtureGroupIndex == phys.groupIndex
+                && phys.fixtureIsDynamic == phys.isDynamic
+                && phys.body.getFixtureList().size == 1) {
+            return;
+        }
+
+        com.badlogic.gdx.utils.Array<com.badlogic.gdx.physics.box2d.Fixture> fixtures = phys.body.getFixtureList();
+        while (fixtures.size > 0) {
+            phys.body.destroyFixture(fixtures.first());
+        }
 
         Shape box2dShape;
         if ("CIRCLE".equalsIgnoreCase(phys.shapeType)) {
@@ -185,6 +204,18 @@ public class FastTwoDManager implements Disposable {
 
         phys.body.createFixture(fdef);
 
+        phys.fixtureValid = true;
+        phys.fixtureBody = phys.body;
+        phys.fixtureHalfWidth = w;
+        phys.fixtureHalfHeight = h;
+        phys.fixtureShapeType = phys.shapeType;
+        phys.fixtureDensity = phys.density;
+        phys.fixtureFriction = phys.friction;
+        phys.fixtureBounce = phys.bounce;
+        phys.fixtureIsSensor = phys.isSensor;
+        phys.fixtureGroupIndex = phys.groupIndex;
+        phys.fixtureIsDynamic = phys.isDynamic;
+
         if (phys.isDynamic) {
             phys.body.resetMassData();
         }
@@ -214,10 +245,10 @@ public class FastTwoDManager implements Disposable {
         }
     }
 
-    public void writeTextureImmediate(String id, String absolutePath) {
+    public boolean writeTextureImmediate(String id, String absolutePath) {
         int e = getOrCreateEntity(id);
         Texture texture = getOrLoadTexture(absolutePath);
-        if (texture == null) return;
+        if (texture == null) return false;
         TextureComponent tex = mTexture.create(e);
         tex.region = getOrCreateRegion(texture);
         int lastSlashIndex = absolutePath.lastIndexOf('/');
@@ -226,6 +257,7 @@ public class FastTwoDManager implements Disposable {
         tex.height = texture.getHeight();
         tex.originX = tex.width / 2f;
         tex.originY = tex.height / 2f;
+        return true;
     }
 
     public void writeColorImmediate(String id, float r, float g, float b, float a) {
@@ -312,8 +344,11 @@ public class FastTwoDManager implements Disposable {
 
     public void setZIndex(final String id, final float z) {
         Gdx.app.postRunnable(() -> {
-            mTransform.get(getOrCreateEntity(id)).z = z;
-            renderSystem.requestSort();
+            TransformComponent t = mTransform.get(getOrCreateEntity(id));
+            if (t.z != z) {
+                t.z = z;
+                renderSystem.requestSort();
+            }
         });
     }
 
@@ -388,6 +423,8 @@ public class FastTwoDManager implements Disposable {
 
             PhysicsComponent phys = mPhysics.create(e);
             phys.body = body;
+            phys.fixtureValid = false;
+            phys.fixtureBody = null;
             phys.isDynamic = isDynamic;
             phys.shapeType = shape;
             phys.density = density;
@@ -446,6 +483,7 @@ public class FastTwoDManager implements Disposable {
                     PhysicsComponent phys = mPhysics.get(e);
                     phys.isSensor = isSensor;
                     phys.groupIndex = (short) groupIndex;
+                    phys.fixtureValid = false;
                     if (phys.body == null) return;
 
                     com.badlogic.gdx.physics.box2d.Body body = phys.body;
@@ -518,6 +556,7 @@ public class FastTwoDManager implements Disposable {
     }
 
     public void clearScene() {
+        generation++;
         for (int entityId : entities.values()) {
             world.delete(entityId);
         }
