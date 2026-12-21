@@ -85,41 +85,56 @@ class ScriptController {
         val script: Script = scriptToCopy.clone()
         val scriptFlatBrickList: List<Brick> = ArrayList()
         script.addToFlatList(scriptFlatBrickList)
+        val lookCache = java.util.IdentityHashMap<org.catrobat.catroid.common.LookData,
+            org.catrobat.catroid.common.LookData>()
+        val soundCache = java.util.IdentityHashMap<SoundInfo, SoundInfo>()
+        val variableCache = HashMap<String, UserVariable?>()
+        val listCache = HashMap<String, UserList?>()
 
         for (brick in scriptFlatBrickList) {
             when (brick) {
                 is SetLookBrick ->
                     brick.look = brick.look?.let { look ->
-                        lookController.findOrCopy(look, destinationScene, destinationSprite)
+                        lookCache.getOrPut(look) {
+                            lookController.findOrCopy(look, destinationScene, destinationSprite)
+                        }
                     }
 
                 is WhenBackgroundChangesBrick ->
                     brick.look = brick.look?.let { look ->
-                        lookController.findOrCopy(look, destinationScene, destinationSprite)
+                        lookCache.getOrPut(look) {
+                            lookController.findOrCopy(look, destinationScene, destinationSprite)
+                        }
                     }
 
                 is PlaySoundBrick ->
                     brick.sound = brick.sound?.let { sound ->
-                        soundController.findOrCopy(sound, destinationScene, destinationSprite)
+                        soundCache.getOrPut(sound) {
+                            soundController.findOrCopy(sound, destinationScene, destinationSprite)
+                        }
                     }
 
                 is PlaySoundAndWaitBrick ->
                     brick.sound = brick.sound?.let { sound ->
-                        soundController.findOrCopy(sound, destinationScene, destinationSprite)
+                        soundCache.getOrPut(sound) {
+                            soundController.findOrCopy(sound, destinationScene, destinationSprite)
+                        }
                     }
 
                 is UserVariableBrickInterface ->
                     brick.userVariable?.let {
-                        updateUserVariable(brick, destinationProject, destinationSprite)
+                        updateUserVariable(brick, destinationProject, destinationSprite,
+                            variableCache)
                     }
 
                 is UserListBrick ->
                     brick.userList?.let {
-                        updateUserList(brick, destinationProject, destinationSprite)
+                        updateUserList(brick, destinationProject, destinationSprite, listCache)
                     }
 
                 is UserDataBrick ->
-                    updateUserData(brick, destinationProject, destinationSprite)
+                    updateUserData(brick, destinationProject, destinationSprite,
+                        variableCache, listCache)
             }
         }
         return script
@@ -770,16 +785,31 @@ class ScriptController {
     private fun updateUserData(
         brick: UserDataBrick,
         destinationProject: Project?,
-        destinationSprite: Sprite?
+        destinationSprite: Sprite?,
+        variableCache: MutableMap<String, UserVariable?>? = null,
+        listCache: MutableMap<String, UserList?>? = null
     ) {
         for (entry in brick.userDataMap.entries) {
             val previousUserData = entry.value
             var updatedUserList: UserData<*>?
             val scope = destinationSprite?.let { sprite -> Scope(destinationProject, sprite, null) }
+            val name = previousUserData?.name
             updatedUserList = if (BrickData.isUserList(entry.key)) {
-                UserDataWrapper.getUserList(previousUserData?.name, scope)
+                if (name != null && listCache != null && listCache.containsKey(name)) {
+                    listCache[name]
+                } else {
+                    UserDataWrapper.getUserList(name, scope).also {
+                        if (name != null) listCache?.put(name, it)
+                    }
+                }
             } else {
-                UserDataWrapper.getUserVariable(previousUserData?.name, scope)
+                if (name != null && variableCache != null && variableCache.containsKey(name)) {
+                    variableCache[name]
+                } else {
+                    UserDataWrapper.getUserVariable(name, scope).also {
+                        if (name != null) variableCache?.put(name, it)
+                    }
+                }
             }
             entry.setValue(updatedUserList)
         }
@@ -788,23 +818,36 @@ class ScriptController {
     private fun updateUserList(
         brick: UserListBrick,
         destinationProject: Project?,
-        destinationSprite: Sprite?
+        destinationSprite: Sprite?,
+        cache: MutableMap<String, UserList?>? = null
     ) {
         val previousUserList = brick.userList
+        val name = previousUserList?.name
+        if (name != null && cache != null && cache.containsKey(name)) {
+            brick.userList = cache[name]
+            return
+        }
         val scope = destinationSprite?.let { sprite -> Scope(destinationProject, sprite, null) }
-        val updatedUserList = UserDataWrapper.getUserList(previousUserList?.name, scope)
+        val updatedUserList = UserDataWrapper.getUserList(name, scope)
+        if (name != null) cache?.put(name, updatedUserList)
         brick.userList = updatedUserList
     }
 
     private fun updateUserVariable(
         brick: UserVariableBrickInterface,
         destinationProject: Project?,
-        destinationSprite: Sprite?
+        destinationSprite: Sprite?,
+        cache: MutableMap<String, UserVariable?>? = null
     ) {
         val previousUserVar = brick.userVariable
+        val name = previousUserVar?.name
+        if (name != null && cache != null && cache.containsKey(name)) {
+            brick.userVariable = cache[name]
+            return
+        }
         val scope = destinationSprite?.let { sprite -> Scope(destinationProject, sprite, null) }
-        val updatedUserVar =
-            UserDataWrapper.getUserVariable(previousUserVar?.name, scope)
+        val updatedUserVar = UserDataWrapper.getUserVariable(name, scope)
+        if (name != null) cache?.put(name, updatedUserVar)
         brick.userVariable = updatedUserVar
     }
 }
