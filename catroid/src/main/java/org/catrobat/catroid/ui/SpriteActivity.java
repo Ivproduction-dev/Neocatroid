@@ -242,7 +242,7 @@ public class SpriteActivity extends BaseActivity {
 			case MotionEvent.ACTION_CANCEL:
 				if (tabSwipeDragging) {
 					float dragX = event.getX() - tabSwipeDownX;
-					int direction = dragX > 0 ? 1 : -1;
+					int direction = dragX < 0 ? 1 : -1;
 					float threshold = 72f * density;
 					View container = findViewById(R.id.fragment_container);
 					tabSwipeDragging = false;
@@ -307,7 +307,7 @@ public class SpriteActivity extends BaseActivity {
 			return;
 		}
 		container.animate().cancel();
-		int direction = dx > 0 ? 1 : -1;
+		int direction = dx < 0 ? 1 : -1;
 		float shown = isValidTabSwipeDirection(direction) ? dx : dx * 0.35f;
 		container.setTranslationX(shown);
 	}
