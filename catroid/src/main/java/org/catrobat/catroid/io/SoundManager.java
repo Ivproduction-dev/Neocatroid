@@ -61,6 +61,7 @@ public class SoundManager {
 	private final Set<SoundFilePathWithSprite> recentlyStoppedSoundfilePaths = new HashSet<>();
 
 	private final java.util.Map<String, MediaPlayerWithSoundDetails> preparedSounds = new java.util.HashMap<>();
+	private final java.util.Map<String, Float> durationCache = new java.util.HashMap<>();
 
 	private enum PlayState { PREPARING, PLAYING, PAUSED, STOPPED, ERROR }
 
@@ -281,18 +282,33 @@ public class SoundManager {
 	}
 
 	public synchronized float getDurationOfSoundFile(String pathToSoundfile) {
-		MediaPlayer mediaPlayer = getAvailableMediaPlayer();
+		java.io.File file = new java.io.File(pathToSoundfile);
+		String cacheKey = pathToSoundfile + "|" + file.lastModified() + "|" + file.length();
+		Float cached = durationCache.get(cacheKey);
+		if (cached != null) {
+			return cached;
+		}
 		float duration = 0f;
-		if (mediaPlayer != null) {
+		android.media.MediaMetadataRetriever retriever = new android.media.MediaMetadataRetriever();
+		try {
+			retriever.setDataSource(pathToSoundfile);
+			String value = retriever.extractMetadata(
+					android.media.MediaMetadataRetriever.METADATA_KEY_DURATION);
+			if (value != null) {
+				duration = Float.parseFloat(value);
+			}
+		} catch (Exception exception) {
+			Log.e(TAG, "Couldn't read duration of sound file '" + pathToSoundfile + "'", exception);
+		} finally {
 			try {
-				mediaPlayer.setDataSource(pathToSoundfile);
-				mediaPlayer.prepare();
-				duration = mediaPlayer.getDuration();
-				mediaPlayer.stop();
-			} catch (Exception exception) {
-				Log.e(TAG, "Couldn't play sound file '" + pathToSoundfile + "'", exception);
+				retriever.release();
+			} catch (Exception ignored) {
 			}
 		}
+		if (durationCache.size() > 256) {
+			durationCache.clear();
+		}
+		durationCache.put(cacheKey, duration);
 		return duration;
 	}
 
