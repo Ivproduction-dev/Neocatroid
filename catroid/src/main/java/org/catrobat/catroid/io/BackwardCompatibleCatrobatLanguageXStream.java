@@ -186,7 +186,10 @@ import org.w3c.dom.NamedNodeMap;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -232,11 +235,70 @@ public class BackwardCompatibleCatrobatLanguageXStream extends XStream {
 		}
 	}
 
+	// Тот же путь, что getProjectFromXML(File), но code.xml живёт только в
+	// памяти: исправления обратной совместимости делаются над байтами и на
+	// диск ничего не пишется.
+	public Object getProjectFromXML(byte[] xmlBytes) {
+		try {
+			return super.fromXML(new ByteArrayInputStream(xmlBytes));
+		} catch (Exception exception) {
+			Log.d(TAG, "Conversion error " + exception.getLocalizedMessage());
+			byte[] modified = modifyXMLToSupportUnknownFields(xmlBytes);
+			try {
+				return super.fromXML(new ByteArrayInputStream(modified));
+			} catch (Exception secondException) {
+				Log.e(TAG, "Still failing after backward-compat modification; "
+						+ "replacing unresolved bricks with UnknownBrick placeholder", secondException);
+				byte[] replaced = replaceUnresolvedBricksWithUnknown(modified);
+				return super.fromXML(new ByteArrayInputStream(replaced));
+			}
+		}
+	}
+
+	private byte[] replaceUnresolvedBricksWithUnknown(byte[] xmlBytes) {
+		Document doc = getDocument(new ByteArrayInputStream(xmlBytes));
+		if (doc == null) {
+			return xmlBytes;
+		}
+		replaceUnresolvedBricksInDocument(doc);
+		byte[] result = documentToBytes(doc);
+		return result != null ? result : xmlBytes;
+	}
+
+	private byte[] modifyXMLToSupportUnknownFields(byte[] xmlBytes) {
+		Document doc = getDocument(new ByteArrayInputStream(xmlBytes));
+		if (doc == null) {
+			return xmlBytes;
+		}
+		modifyDocumentToSupportUnknownFields(doc);
+		byte[] result = documentToBytes(doc);
+		return result != null ? result : xmlBytes;
+	}
+
+	private byte[] documentToBytes(Document doc) {
+		try {
+			Transformer serializer = TransformerFactory.newInstance().newTransformer();
+			serializer.setOutputProperty(OutputKeys.INDENT, "yes");
+			serializer.setOutputProperty("{http://xml.apache.org/xslt}indent-amount", "2");
+			ByteArrayOutputStream out = new ByteArrayOutputStream();
+			serializer.transform(new DOMSource(doc), new StreamResult(out));
+			return out.toByteArray();
+		} catch (Exception exception) {
+			Log.e(TAG, "Failed to serialize document to bytes", exception);
+			return null;
+		}
+	}
+
 	private void replaceUnresolvedBricksWithUnknown(File file) {
 		Document doc = getDocument(file);
 		if (doc == null) {
 			return;
 		}
+		replaceUnresolvedBricksInDocument(doc);
+		saveDocument(doc, file);
+	}
+
+	private void replaceUnresolvedBricksInDocument(Document doc) {
 		NodeList brickNodes = doc.getElementsByTagName("brick");
 		List<Element> unresolvedBricks = new ArrayList<>();
 		for (int i = 0; i < brickNodes.getLength(); i++) {
@@ -263,7 +325,6 @@ public class BackwardCompatibleCatrobatLanguageXStream extends XStream {
 			unknownNameNode.setTextContent(originalType);
 			brick.appendChild(unknownNameNode);
 		}
-		saveDocument(doc, file);
 	}
 
 	private boolean brickClassExists(String simpleClassName) {
@@ -825,9 +886,16 @@ public class BackwardCompatibleCatrobatLanguageXStream extends XStream {
 	}
 
 	private void modifyXMLToSupportUnknownFields(File file) {
+		Document originalDocument = getDocument(file);
+		if (originalDocument != null) {
+			modifyDocumentToSupportUnknownFields(originalDocument);
+			saveDocument(originalDocument, file);
+		}
+	}
+
+	private void modifyDocumentToSupportUnknownFields(Document originalDocument) {
 		initializeScriptInfoMap();
 		initializeBrickInfoMap();
-		Document originalDocument = getDocument(file);
 		if (originalDocument != null) {
 			updateLegoNXTFields(originalDocument);
 
@@ -849,8 +917,6 @@ public class BackwardCompatibleCatrobatLanguageXStream extends XStream {
 			modifyVariables(originalDocument);
 			modifyCameraBricks(originalDocument);
 			checkReferences(originalDocument.getDocumentElement());
-
-			saveDocument(originalDocument, file);
 		}
 	}
 
@@ -963,6 +1029,15 @@ public class BackwardCompatibleCatrobatLanguageXStream extends XStream {
 	}
 
 	private Document getDocument(File file) {
+		try (java.io.FileInputStream input = new java.io.FileInputStream(file)) {
+			return getDocument(input);
+		} catch (Exception exception) {
+			Log.e(TAG, "Failed to parse file to a Document", exception);
+			return null;
+		}
+	}
+
+	private Document getDocument(InputStream input) {
 		try {
 			Transformer serializer = TransformerFactory.newInstance().newTransformer();
 			serializer.setOutputProperty(OutputKeys.INDENT, "yes");
@@ -976,7 +1051,7 @@ public class BackwardCompatibleCatrobatLanguageXStream extends XStream {
 			docFactory.setXIncludeAware(false);
 			docFactory.setExpandEntityReferences(false);
 			DocumentBuilder docBuilder = docFactory.newDocumentBuilder();
-			Document doc = docBuilder.parse(file);
+			Document doc = docBuilder.parse(input);
 			normalizeWhiteSpaces(doc);
 			return doc;
 		} catch (Exception exception) {

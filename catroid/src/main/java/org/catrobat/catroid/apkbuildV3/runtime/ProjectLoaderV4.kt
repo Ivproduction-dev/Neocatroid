@@ -30,22 +30,22 @@ class ProjectLoaderV4(private val context: Context) {
     var lastError: String? = null
         private set
 
-    fun loadFull(cacheDir: File, onProgress: ((Float) -> Unit)? = null): FullProjectResult? {
-        val metadata = load(cacheDir, "project_extracted", onProgress) ?: return null
+    fun loadFull(workDir: File, onProgress: ((Float) -> Unit)? = null): FullProjectResult? {
+        val metadata = load(workDir, "project_extracted", onProgress) ?: return null
         return FullProjectResult(metadata.project, metadata.projectDir)
     }
 
-    fun loadLight(cacheDir: File): ProjectMetadata? {
-        return load(cacheDir, "project_light", null)
+    fun loadLight(workDir: File): ProjectMetadata? {
+        return load(workDir, "project_light", null)
     }
 
-    private fun load(cacheDir: File, extractDirName: String, onProgress: ((Float) -> Unit)?): ProjectMetadata? {
+    private fun load(workDir: File, extractDirName: String, onProgress: ((Float) -> Unit)?): ProjectMetadata? {
         lastError = null
         var extractDir: File? = null
         var keyMaterial: ByteArray? = null
         return try {
             onProgress?.invoke(0f)
-            cleanStaleArtifacts(cacheDir)
+            cleanStaleArtifacts(workDir)
 
             val payloadAssetName = findPayloadAsset()
                 ?: return fail("payload", "no p*.bin payload in assets")
@@ -69,17 +69,21 @@ class ProjectLoaderV4(private val context: Context) {
             keyMaterial = material
             onProgress?.invoke(0.25f)
 
-            val dir = File(cacheDir, extractDirName).apply {
+            val dir = File(workDir, extractDirName).apply {
                 deleteRecursively()
                 mkdirs()
             }
             extractDir = dir
 
+            var codeXmlBytes: ByteArray? = null
             try {
                 context.assets.open(payloadAssetName).use { input ->
                     ProjectEncryptorV4.skipFully(input, ProjectEncryptorV4.DATA_OFFSET.toLong())
                     val stream = ProjectEncryptorV4.openDecryptingStream(input, material, header)
-                    ZipArchiver().unzip(stream, dir)
+                    // code.xml не пишется на диск, только в память
+                    codeXmlBytes = ZipArchiver().unzipKeepingEntryInMemory(
+                        stream, dir, Constants.CODE_XML_FILE_NAME
+                    )
                 }
             } catch (t: Throwable) {
                 extractDir?.deleteRecursively()
@@ -92,8 +96,22 @@ class ProjectLoaderV4(private val context: Context) {
                 Log.i(tag, "Restored $restored deduplicated file(s)")
             }
 
+            if (codeXmlBytes == null) {
+                // code.xml мог восстановиться из dedup манифеста на диск:
+                // забираем в память и сразу удаляем файл
+                val restoredCodeXml = File(dir, Constants.CODE_XML_FILE_NAME)
+                if (restoredCodeXml.isFile) {
+                    codeXmlBytes = restoredCodeXml.readBytes()
+                    restoredCodeXml.delete()
+                }
+            }
+            val xmlBytes = codeXmlBytes ?: run {
+                extractDir?.deleteRecursively()
+                return fail("parse", "code.xml missing in payload")
+            }
+
             val project = try {
-                XstreamSerializer.getInstance().loadProject(dir, context)
+                XstreamSerializer.getInstance().loadProjectFromXmlBytes(dir, xmlBytes, context)
             } catch (t: Throwable) {
                 extractDir?.deleteRecursively()
                 return fail("parse", "${t.javaClass.simpleName}: ${t.message}")
@@ -103,6 +121,7 @@ class ProjectLoaderV4(private val context: Context) {
             }
             onProgress?.invoke(0.9f)
 
+            codeXmlBytes?.fill(0)
             File(dir, Constants.CODE_XML_FILE_NAME).delete()
 
             onProgress?.invoke(1f)
@@ -125,8 +144,8 @@ class ProjectLoaderV4(private val context: Context) {
         return names.filter { payloadNameRegex.matches(it) }.sorted().firstOrNull()
     }
 
-    private fun cleanStaleArtifacts(cacheDir: File) {
-        val lockFile = File(cacheDir, ".cleanup.lock")
+    private fun cleanStaleArtifacts(workDir: File) {
+        val lockFile = File(workDir, ".cleanup.lock")
         if (!lockFile.createNewFile()) {
             Log.d(tag, "Cleanup already in progress, skipping")
             return
@@ -137,7 +156,7 @@ class ProjectLoaderV4(private val context: Context) {
                 "project_decrypted.zip",
                 "project_light_decrypted.zip"
             )) {
-                runCatching { File(cacheDir, name).delete() }
+                runCatching { File(workDir, name).delete() }
             }
         } finally {
             lockFile.delete()

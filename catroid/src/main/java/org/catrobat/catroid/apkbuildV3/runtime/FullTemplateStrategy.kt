@@ -16,13 +16,13 @@ class FullTemplateStrategy(private val context: Context) {
     var lastError: String? = null
         private set
 
-    fun load(cacheDir: File, onProgress: ((Float) -> Unit)? = null): Boolean {
+    fun load(workDir: File, onProgress: ((Float) -> Unit)? = null): Boolean {
         lastError = null
         return try {
             onProgress?.invoke(0f)
 
             val loader = ProjectLoaderV4(context)
-            val result = loader.loadFull(cacheDir) { progress ->
+            val result = loader.loadFull(workDir) { progress ->
                 onProgress?.invoke(progress * 0.6f)
             } ?: run {
                 lastError = loader.lastError ?: "unknown loader failure"

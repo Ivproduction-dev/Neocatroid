@@ -29,8 +29,10 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -266,6 +268,16 @@ public class ZipArchiver {
 	}
 
 	public void unzip(InputStream is, File dstDir) throws IOException {
+		unzipKeepingEntryInMemory(is, dstDir, null);
+	}
+
+	// Распаковывает всё как обычно, кроме одной записи с точным именем
+	// memoryEntryName: её байты возвращаются в памяти и на диск она не
+	// пишется. Так code.xml собранного приложения не лежит открытым в
+	// папке проекта. Возвращает null, если такой записи в архиве нет.
+	public byte[] unzipKeepingEntryInMemory(InputStream is, File dstDir, String memoryEntryName)
+			throws IOException {
+		byte[] memoryEntry = null;
 		createDirIfNecessary(dstDir);
 		String dstCanonical = dstDir.getCanonicalPath();
 
@@ -288,20 +300,29 @@ public class ZipArchiver {
 					continue;
 				}
 
-				zipEntryFile.getParentFile().mkdirs();
+				boolean keepInMemory = memoryEntryName != null
+						&& memoryEntryName.equals(zipEntry.getName());
+				if (!keepInMemory) {
+					zipEntryFile.getParentFile().mkdirs();
+				}
 
 				long entrySize = 0;
-				try (FileOutputStream fileOutputStream = new FileOutputStream(zipEntryFile)) {
+				ByteArrayOutputStream memoryOut = keepInMemory ? new ByteArrayOutputStream() : null;
+				try (OutputStream entryOut = keepInMemory ? memoryOut
+						: new FileOutputStream(zipEntryFile)) {
 					byte[] b = new byte[ZIP_SLIP_BUFFER];
 					int len;
 					while ((len = zipInputStream.read(b)) != -1) {
-						fileOutputStream.write(b, 0, len);
+						entryOut.write(b, 0, len);
 						entrySize += len;
 						if (entrySize > MAX_ENTRY_SIZE) {
 							throw new IOException("Entry too large: " + zipEntry.getName()
 									+ " (" + entrySize + " bytes exceeds " + MAX_ENTRY_SIZE + ")");
 						}
 					}
+				}
+				if (keepInMemory) {
+					memoryEntry = memoryOut.toByteArray();
 				}
 
 				totalUncompressedSize += entrySize;
@@ -317,6 +338,7 @@ public class ZipArchiver {
 				}
 			}
 		}
+		return memoryEntry;
 	}
 
 	public interface UnzipProgressListener {

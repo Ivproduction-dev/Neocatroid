@@ -171,13 +171,10 @@ class RuntimeLoaderActivityV3 : Activity() {
     private var lightLastError: String? = null
 
     private fun loadFullTemplate(): Boolean {
-        val cacheDir = File(cacheDir, "v3_project_full").apply {
-            deleteRecursively()
-            mkdirs()
-        }
+        val workDir = runtimeWorkDir("v3_project_full")
 
         val strategy = FullTemplateStrategy(this)
-        val success = strategy.load(cacheDir) { progress ->
+        val success = strategy.load(workDir) { progress ->
             updateProgress(progress, when {
                 progress < 0.2f -> getString(R.string.v3_loading)
                 progress < 0.4f -> getString(R.string.v3_decrypting)
@@ -188,21 +185,19 @@ class RuntimeLoaderActivityV3 : Activity() {
         }
 
         if (success) {
-            projectPath = File(cacheDir, "project_extracted").absolutePath
+            projectPath = File(workDir, "project_extracted").absolutePath
         } else {
             fullLastError = strategy.lastError
+            workDir.deleteRecursively()
         }
         return success
     }
 
     private fun loadLightTemplate(): Boolean {
-        val cacheDir = File(cacheDir, "v3_project_light").apply {
-            deleteRecursively()
-            mkdirs()
-        }
+        val workDir = runtimeWorkDir("v3_project_light")
 
         val strategy = LightTemplateStrategy(this)
-        val success = strategy.initialize(cacheDir) { progress ->
+        val success = strategy.initialize(workDir) { progress ->
             updateProgress(progress, when {
                 progress < 0.2f -> getString(R.string.v3_loading)
                 progress < 0.4f -> getString(R.string.v3_decrypting_meta)
@@ -213,11 +208,25 @@ class RuntimeLoaderActivityV3 : Activity() {
         }
 
         if (success) {
-            projectPath = File(cacheDir, "project_light").absolutePath
+            projectPath = File(workDir, "project_light").absolutePath
         } else {
             lightLastError = strategy.lastError
+            workDir.deleteRecursively()
         }
         return success
+    }
+
+    // Проект распаковывается в закрытую папку приложения, не в кэш:
+    // кэш чистит система и он доступен через очистку кэша в настройках.
+    // Остатки старых версий в кэше удаляем при запуске, папка проекта
+    // удаляется при выходе из StageActivity и при следующем запуске.
+    private fun runtimeWorkDir(name: String): File {
+        runCatching { File(cacheDir, "v3_project_full").deleteRecursively() }
+        runCatching { File(cacheDir, "v3_project_light").deleteRecursively() }
+        return File(filesDir, name).apply {
+            deleteRecursively()
+            mkdirs()
+        }
     }
 
     private fun updateProgress(progress: Float, stage: String) {

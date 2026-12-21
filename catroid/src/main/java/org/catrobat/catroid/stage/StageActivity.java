@@ -1845,14 +1845,30 @@ public class StageActivity extends AndroidApplication implements ContextProvider
 
 	private void deleteBakedPayloadIfCacheInternal() {
 		String bakedPath = getIntent() != null ? getIntent().getStringExtra(EXTRA_PROJECT_PATH) : null;
-		if (bakedPath == null || getCacheDir() == null) return;
+		if (bakedPath == null) return;
 		try {
 			File baked = new File(bakedPath).getCanonicalFile();
-			File cache = getCacheDir().getCanonicalFile();
-			if (!baked.getPath().startsWith(cache.getPath() + File.separator)) return;
 			String name = baked.getName();
 			if (!("project_extracted".equals(name) || "project_light".equals(name) || "baked_project".equals(name))) return;
+			// Проект собранного приложения живёт в закрытой папке filesDir,
+			// старые версии клали его в кэш. Удаляем только внутри этих папок
+			// и только с известными именами, чтобы не снести проект редактора.
+			boolean inside = false;
+			if (getFilesDir() != null) {
+				File files = getFilesDir().getCanonicalFile();
+				inside = baked.getPath().startsWith(files.getPath() + File.separator);
+			}
+			if (!inside && getCacheDir() != null) {
+				File cache = getCacheDir().getCanonicalFile();
+				inside = baked.getPath().startsWith(cache.getPath() + File.separator);
+			}
+			if (!inside) return;
+			File parent = baked.getParentFile();
 			deleteRecursively(baked);
+			if (parent != null && ("v3_project_full".equals(parent.getName())
+					|| "v3_project_light".equals(parent.getName()))) {
+				deleteRecursively(parent);
+			}
 		} catch (IOException ignored) {
 		}
 	}

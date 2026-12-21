@@ -33,6 +33,7 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.Serializable;
 import java.io.BufferedReader;
+import java.io.ByteArrayInputStream;
 import java.io.FileInputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
@@ -40,13 +41,21 @@ import java.nio.charset.StandardCharsets;
 public class ProjectMetaDataParser {
 
 	private File xmlFile;
+	private byte[] xmlBytes;
 
 	public ProjectMetaDataParser(File xmlFile) {
 		this.xmlFile = xmlFile;
 	}
 
+	// code.xml только в памяти, на диске его нет. directory это папка
+	// проекта с ресурсами, она нужна только как родитель виртуального файла.
+	public ProjectMetaDataParser(byte[] xmlBytes, File directory) {
+		this.xmlBytes = xmlBytes;
+		this.xmlFile = new File(directory, "code.xml");
+	}
+
 	public ProjectData getProjectMetaData() throws IOException {
-		if (!xmlFile.exists()) {
+		if (xmlBytes == null && !xmlFile.exists()) {
 			throw new FileNotFoundException(xmlFile.getAbsolutePath() + " does not exist.");
 		}
 		XStream xstream = new XStream();
@@ -68,7 +77,9 @@ public class ProjectMetaDataParser {
 		}
 		if (metaData == null) {
 			try {
-				metaData = (ProjectMetaData) xstream.fromXML(xmlFile);
+				metaData = (ProjectMetaData) (xmlBytes != null
+						? xstream.fromXML(new ByteArrayInputStream(xmlBytes))
+						: xstream.fromXML(xmlFile));
 			} catch (Exception e) {
 				throw new IOException("Project metadata invalid", e);
 			}
@@ -83,7 +94,8 @@ public class ProjectMetaDataParser {
 	private String readHeaderXml() {
 		StringBuilder builder = new StringBuilder();
 		try (BufferedReader reader = new BufferedReader(new InputStreamReader(
-				new FileInputStream(xmlFile), StandardCharsets.UTF_8))) {
+				xmlBytes != null ? new ByteArrayInputStream(xmlBytes)
+						: new FileInputStream(xmlFile), StandardCharsets.UTF_8))) {
 			char[] buffer = new char[8192];
 			int read;
 			while ((read = reader.read(buffer)) != -1) {

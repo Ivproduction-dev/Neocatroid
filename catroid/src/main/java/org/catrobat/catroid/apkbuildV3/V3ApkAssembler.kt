@@ -40,6 +40,7 @@ object V3ApkAssembler {
     private const val ATTR_NAME = 0x01010003
     private const val ATTR_LABEL = 0x01010001
     private const val ATTR_DEBUGGABLE = 0x0101000f
+    private const val ATTR_ALLOW_BACKUP = 0x01010280
     private const val ATTR_TEST_ONLY = 0x01010272
     private const val ATTR_EXPORTED = 0x01010010
     private const val ATTR_AUTHORITIES = 0x01010018
@@ -462,6 +463,8 @@ object V3ApkAssembler {
 
                 appElem.getOrCreateAndroidAttribute("debuggable", ATTR_DEBUGGABLE)
                     .setValueAsBoolean(config.debuggable)
+                appElem.getOrCreateAndroidAttribute("allowBackup", ATTR_ALLOW_BACKUP)
+                    .setValueAsBoolean(false)
                 appElem.getOrCreateAndroidAttribute("testOnly", ATTR_TEST_ONLY)
                     .setValueAsBoolean(false)
                 appElem.getOrCreateAndroidAttribute("resizeableActivity", ATTR_RESIZEABLE_ACTIVITY)

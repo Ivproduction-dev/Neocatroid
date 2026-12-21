@@ -1155,19 +1155,38 @@ public final class XstreamSerializer {
 	}
 
 	public Project loadProject(File projectDir, Context context) throws IOException, LoadingProjectException {
+		return loadProjectInternal(projectDir, null, context);
+	}
+
+	// code.xml только в памяти: собранное приложение не пишет его на диск.
+	// projectDir при этом папка с ресурсами проекта.
+	public Project loadProjectFromXmlBytes(File projectDir, byte[] xmlBytes, Context context)
+			throws IOException, LoadingProjectException {
+		if (xmlBytes == null || xmlBytes.length == 0) {
+			throw new FileNotFoundException("code.xml is empty");
+		}
+		return loadProjectInternal(projectDir, xmlBytes, context);
+	}
+
+	private Project loadProjectInternal(File projectDir, byte[] xmlBytes, Context context)
+			throws IOException, LoadingProjectException {
 		cleanUpTmpCodeFile(projectDir);
 
 		File xmlFile = new File(projectDir, CODE_XML_FILE_NAME);
-		if (!xmlFile.exists()) {
-			throw new FileNotFoundException(xmlFile.getAbsolutePath() + " does not exist.");
+		if (xmlBytes == null) {
+			if (!xmlFile.exists()) {
+				throw new FileNotFoundException(xmlFile.getAbsolutePath() + " does not exist.");
+			}
+			xmlFile.setLastModified(System.currentTimeMillis());
 		}
-		xmlFile.setLastModified(System.currentTimeMillis());
 
 		try {
 			loadSaveLock.lock();
 
 			Project project;
-			ProjectData projectMetaData = new ProjectMetaDataParser(xmlFile).getProjectMetaData();
+			ProjectData projectMetaData = (xmlBytes != null
+					? new ProjectMetaDataParser(xmlBytes, projectDir)
+					: new ProjectMetaDataParser(xmlFile)).getProjectMetaData();
 
 			if (!projectMetaData.hasScenes()) {
 				new File(projectDir, IMAGE_DIRECTORY_NAME).mkdir();
@@ -1175,20 +1194,20 @@ public final class XstreamSerializer {
 
 				prepareXstream(LegacyProjectWithoutScenes.class, Scene.class);
 				LegacyProjectWithoutScenes projectWithoutScenes =
-						(LegacyProjectWithoutScenes) xstream.getProjectFromXML(xmlFile);
+						(LegacyProjectWithoutScenes) (xmlBytes != null ? xstream.getProjectFromXML(xmlBytes) : xstream.getProjectFromXML(xmlFile));
 				prepareXstream(Project.class, Scene.class);
 
 				project = projectWithoutScenes.toProject(context);
 			} else if (projectMetaData.getLanguageVersion() < 0.9991) {
 				prepareXstream(ProjectUntilLanguageVersion0999.class, SceneUntilLanguageVersion0999.class);
 				ProjectUntilLanguageVersion0999 legacyProject =
-						(ProjectUntilLanguageVersion0999) xstream.getProjectFromXML(xmlFile);
+						(ProjectUntilLanguageVersion0999) (xmlBytes != null ? xstream.getProjectFromXML(xmlBytes) : xstream.getProjectFromXML(xmlFile));
 				prepareXstream(Project.class, Scene.class);
 
 				project = legacyProject.toProject();
 			} else {
 				prepareXstream(Project.class, Scene.class);
-				project = (Project) xstream.getProjectFromXML(xmlFile);
+				project = (Project) (xmlBytes != null ? xstream.getProjectFromXML(xmlBytes) : xstream.getProjectFromXML(xmlFile));
 
 				for (Scene scene : project.getSceneList()) {
 					scene.setProject(project);

@@ -26,13 +26,13 @@ class LightTemplateStrategy(private val context: Context) {
     var lastError: String? = null
         private set
 
-    fun initialize(cacheDir: File, onProgress: ((Float) -> Unit)? = null): Boolean {
+    fun initialize(workDir: File, onProgress: ((Float) -> Unit)? = null): Boolean {
         lastError = null
         return try {
             onProgress?.invoke(0f)
 
             val loader = ProjectLoaderV4(context)
-            val meta = loader.loadLight(cacheDir) ?: run {
+            val meta = loader.loadLight(workDir) ?: run {
                 lastError = loader.lastError ?: "unknown loader failure"
                 return false
             }
@@ -41,7 +41,7 @@ class LightTemplateStrategy(private val context: Context) {
 
             val firstScene = meta.project.defaultScene
             if (firstScene != null) {
-                loadScene(firstScene.name, cacheDir)
+                loadScene(firstScene.name, workDir)
             }
 
             ProjectManager.getInstance().currentProject = meta.project
@@ -58,7 +58,7 @@ class LightTemplateStrategy(private val context: Context) {
         }
     }
 
-    fun loadScene(sceneName: String, cacheDir: File): Scene? {
+    fun loadScene(sceneName: String, workDir: File): Scene? {
         val meta = metadata ?: return null
 
         cache.get(sceneName)?.let { return it as? Scene }
@@ -81,12 +81,12 @@ class LightTemplateStrategy(private val context: Context) {
         }
     }
 
-    fun preloadInitialScenes(cacheDir: File, count: Int = 3) {
+    fun preloadInitialScenes(workDir: File, count: Int = 3) {
         val meta = metadata ?: return
         val scenes = meta.project.sceneList.take(count)
         for (scene in scenes) {
             if (scene.name !in loadedScenes) {
-                loadScene(scene.name, cacheDir)
+                loadScene(scene.name, workDir)
             }
         }
     }
