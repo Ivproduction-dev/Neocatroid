@@ -44,6 +44,7 @@ class SoundAdapter(items: List<SoundInfo?>?) : ExtendedRVAdapter<SoundInfo?>(ite
     private var mediaPlayer = MediaPlayer()
     private var currentPlaying: SoundInfo? = null
     private var currentPlayingPosition: Int = 0
+    private val durationCache = HashMap<String, String>()
 
     override fun onBindViewHolder(holder: ExtendedViewHolder?, position: Int) {
         if (holder != null) {
@@ -126,8 +127,17 @@ class SoundAdapter(items: List<SoundInfo?>?) : ExtendedRVAdapter<SoundInfo?>(ite
     }
 
     private fun getSoundDuration(sound: SoundInfo): String {
+        val file = sound.file
+        val cacheKey = if (file != null) {
+            file.absolutePath + "|" + file.length() + "|" + file.lastModified()
+        } else {
+            null
+        }
+        if (cacheKey != null) {
+            durationCache[cacheKey]?.let { return it }
+        }
         val metadataRetriever = MediaMetadataRetriever()
-        return try {
+        val result = try {
             metadataRetriever.setDataSource(sound.file?.absolutePath)
             var duration = metadataRetriever
                 .extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
@@ -144,6 +154,10 @@ class SoundAdapter(items: List<SoundInfo?>?) : ExtendedRVAdapter<SoundInfo?>(ite
                 Log.e("[ERROR]", Log.getStackTraceString(e))
             }
         }
+        if (cacheKey != null) {
+            durationCache[cacheKey] = result
+        }
+        return result
     }
 
     private fun playSound(sound: SoundInfo?) {
