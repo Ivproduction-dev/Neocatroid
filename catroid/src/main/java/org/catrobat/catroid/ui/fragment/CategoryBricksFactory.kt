@@ -188,6 +188,7 @@ import org.catrobat.catroid.content.bricks.CreatePointJointBrick
 import org.catrobat.catroid.content.bricks.CreatePrismaticJointBrick
 import org.catrobat.catroid.content.bricks.CreatePulleyJointBrick
 import org.catrobat.catroid.content.bricks.CreateRevoluteJointBrick
+import org.catrobat.catroid.content.bricks.CreateScrollViewBrick
 import org.catrobat.catroid.content.bricks.CreateSliderBrick
 import org.catrobat.catroid.content.bricks.CreateSphereBrick
 import org.catrobat.catroid.content.bricks.CreateSpringConstraintBrick
@@ -2832,6 +2833,39 @@ print("Bot has stopped.")""", "myVar"))
                 deviceBrickList.add(CreateGLViewBrick("glView", 100, 200, 500, 300))
                 deviceBrickList.add(SetViewPositionBrick("myVideoPlayer", 100, 200))
                 deviceBrickList.add(SetNativeParentBrick("myTextView", "myScrollView"))
+                deviceBrickList.add(
+                    CreateScrollViewBrick(
+                        "myScrollView",
+                        1,
+                        "#22000000",
+                        true,
+                        16,
+                        1,
+                        100,
+                        200,
+                        500,
+                        600
+                    )
+                )
+                deviceBrickList.add(
+                    CreateTextLabelBrick(
+                        "myTextView",
+                        context.getString(R.string.cbf_label_html),
+                        "#FFFFFF",
+                        18.0,
+                        "#44000000",
+                        "fonts/myfont.ttf",
+                        8,
+                        1.2,
+                        1,
+                        1,
+                        0,
+                        150,
+                        250,
+                        400,
+                        150
+                    )
+                )
                 deviceBrickList.add(CreateSliderBrick("mySlider", 0.0, 1.0, 0.5, 100, 420, 500, 60))
                 deviceBrickList.add(NativeViewConfigBrick("myWebView", 1, 0.5f))
                 deviceBrickList.add(NativeViewControlBrick("myWebView", 5, "https://google.com"))
@@ -3004,6 +3038,46 @@ bot.polling()""", "myVar"))
         deviceBrickList.add(AttachSOBrick("glView", "mylib.so"))
         deviceBrickList.add(CreateGLViewBrick("glView", 100, 200, 500, 300))
         deviceBrickList.add(SetViewPositionBrick("myVideoPlayer", 100, 200))
+        deviceBrickList.add(SetNativeParentBrick("myTextView", "myScrollView"))
+        deviceBrickList.add(
+            CreateScrollViewBrick(
+                "myScrollView",
+                1,
+                "#22000000",
+                true,
+                16,
+                1,
+                100,
+                200,
+                500,
+                600
+            )
+        )
+        deviceBrickList.add(
+            CreateTextLabelBrick(
+                "myTextView",
+                context.getString(R.string.cbf_label_html),
+                "#FFFFFF",
+                18.0,
+                "#44000000",
+                "fonts/myfont.ttf",
+                8,
+                1.2,
+                1,
+                1,
+                0,
+                150,
+                250,
+                400,
+                150
+            )
+        )
+        deviceBrickList.add(CreateSliderBrick("mySlider", 0.0, 1.0, 0.5, 100, 420, 500, 60))
+        deviceBrickList.add(NativeViewConfigBrick("myWebView", 1, 0.5f))
+        deviceBrickList.add(NativeViewControlBrick("myWebView", 5, "https://google.com"))
+        deviceBrickList.add(NativeViewListenerBrick("myWebView", 0, null))
+        deviceBrickList.add(NativeViewAnimateBrick("myButton", 0, 1.0, 500, 29))
+        deviceBrickList.add(NativeViewBindSpriteBrick("myWebView", "Sprite1", 1, 50, 100))
         deviceBrickList.add(DeleteWebBrick("myWebView"))
 
         deviceBrickList.add(SubCategoryHeaderBrick(context.getString(R.string.subcategory_device_storage), template))
@@ -3120,14 +3194,6 @@ void main() {
         deviceBrickList.add(ShowNotificationBrick("123456", "NewCatroid", "Title", "Text", "icon.png"))
         deviceBrickList.add(EnableBackgroundModeBrick("Channel", "Description"))
         deviceBrickList.add(DisableBackgroundModeBrick())
-        deviceBrickList.add(SetNativeParentBrick("myTextView", "myScrollView"))
-        deviceBrickList.add(CreateSliderBrick("mySlider", 0.0, 1.0, 0.5, 100, 420, 500, 60))
-        deviceBrickList.add(NativeViewConfigBrick("myWebView", 1, 0.5f))
-        deviceBrickList.add(NativeViewControlBrick("myWebView", 5, "https://google.com"))
-        deviceBrickList.add(NativeViewListenerBrick("myWebView", 0, null))
-        deviceBrickList.add(NativeViewAnimateBrick("myButton", 0, 1.0, 500, 29))
-        deviceBrickList.add(NativeViewBindSpriteBrick("myWebView", "Sprite1", 1, 50, 100))
-
         return deviceBrickList
     }
 
