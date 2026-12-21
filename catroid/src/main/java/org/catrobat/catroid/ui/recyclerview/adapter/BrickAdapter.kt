@@ -426,7 +426,10 @@ class BrickAdapter(val sprite: Sprite) :
                     "lp=${scrapLp.javaClass.simpleName} tagMatch=${convertView.tag === item} " +
                     "parent=${convertView.parent?.javaClass?.simpleName}"
             )
-            convertView.layoutParams = null
+            convertView.layoutParams = AbsListView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
             convertView.tag = item
             return convertView
         }
@@ -572,6 +575,10 @@ class BrickAdapter(val sprite: Sprite) :
                     toggleWrapper = android.widget.RelativeLayout(parent.context).apply {
                         tag = "toggle_wrapper"
                         layoutParams = originalContainer.layoutParams
+                            ?: android.widget.RelativeLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            )
                     }
 
                     itemViewViewGroup.removeViewAt(1)
@@ -654,7 +661,10 @@ class BrickAdapter(val sprite: Sprite) :
         val existingParent = itemView.parent
         if (existingParent is IndentedBrickLayout) {
             existingParent.removeView(itemView)
-            itemView.layoutParams = null
+            itemView.layoutParams = AbsListView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
         }
 
         itemView.tag = item
@@ -664,7 +674,10 @@ class BrickAdapter(val sprite: Sprite) :
     private fun sanitizeListViewReturn(view: View): View {
         val lp = view.layoutParams
         if (lp != null && lp !is AbsListView.LayoutParams) {
-            view.layoutParams = null
+            view.layoutParams = AbsListView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
         }
         return view
     }
