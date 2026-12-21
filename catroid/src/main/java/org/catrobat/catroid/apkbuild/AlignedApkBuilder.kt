@@ -14,6 +14,7 @@ import com.reandroid.apk.ApkModule
 import com.reandroid.arsc.chunk.xml.ResXmlElement
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.catrobat.catroid.apkbuildV3.CodeXmlTrimmer
 import org.catrobat.catroid.apkbuildV3.TemplateManagerV3
 import java.io.*
 import java.security.SecureRandom
@@ -578,7 +579,7 @@ object AlignedApkBuilder {
 
         val xmlHeader = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\" ?>\n"
         val projectXml = xmlHeader + XstreamSerializer.getInstance().getXmlAsStringFromProject(project)
-        File(stagingDir, Constants.CODE_XML_FILE_NAME).writeText(projectXml)
+        File(stagingDir, Constants.CODE_XML_FILE_NAME).writeText(CodeXmlTrimmer.trim(projectXml))
 
         val filesDir = File(projectDir, "files")
         if (filesDir.exists()) {

@@ -212,7 +212,9 @@ object ApkBuilderV3Engine {
 
         val xmlHeader = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\" ?>\n"
         val projectXml = xmlHeader + XstreamSerializer.getInstance().getXmlAsStringFromProject(project)
-        File(stagingDir, Constants.CODE_XML_FILE_NAME).writeText(projectXml)
+        // Урезается только копия в staging для собранного приложения,
+        // исходный проект и его code.xml не трогаются
+        File(stagingDir, Constants.CODE_XML_FILE_NAME).writeText(CodeXmlTrimmer.trim(projectXml))
         onFile(Constants.CODE_XML_FILE_NAME)
 
         copyDirRecursive(File(projectDir, "files"), File(stagingDir, "files"), onFile)

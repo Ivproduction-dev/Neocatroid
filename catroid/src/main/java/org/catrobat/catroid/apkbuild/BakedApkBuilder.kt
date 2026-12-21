@@ -35,6 +35,7 @@ import org.catrobat.catroid.common.Constants
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.catrobat.catroid.apkbuildV3.CodeXmlTrimmer
 import org.catrobat.catroid.apkbuildV3.TemplateManagerV3
 import java.io.File
 import java.io.FileInputStream
@@ -320,7 +321,7 @@ object BakedApkBuilder {
 
         val xmlHeader = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\" ?>\n"
         val projectXml = xmlHeader + XstreamSerializer.getInstance().getXmlAsStringFromProject(currentProject)
-        File(stagingDir, Constants.CODE_XML_FILE_NAME).writeText(projectXml)
+        File(stagingDir, Constants.CODE_XML_FILE_NAME).writeText(CodeXmlTrimmer.trim(projectXml))
         Log.d(TAG, "DIAG: code.xml saved to staging dir (${projectXml.length / 1024} KB)")
 
         val sourceFilesDir = File(projectDir, "files")
