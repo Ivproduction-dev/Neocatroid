@@ -24,7 +24,6 @@ package org.catrobat.catroid.sensing
 
 import androidx.annotation.VisibleForTesting
 import com.badlogic.gdx.graphics.OrthographicCamera
-import com.badlogic.gdx.graphics.g2d.SpriteBatch
 import com.badlogic.gdx.math.Matrix4
 import com.danvexteam.lunoscript_annotations.LunoClass
 import org.catrobat.catroid.content.Look
@@ -62,18 +61,18 @@ class ColorCollisionDetection(
 
     private fun interpretMatcherOnStage(matcher: ConditionMatcher): Boolean {
         val lookList: MutableList<Look> = getLooksOfRelevantSprites() ?: return false
-        val batch = SpriteBatch()
-        val spriteBatch = SpriteBatch()
+        val batch = sharedBatch()
         val projectionMatrix = scope.project?.let { createProjectionMatrix(it) }
         matcher.stagePixmap = projectionMatrix?.let { createPicture(lookList, it, batch) }
         val wasLookVisible = look.isLookVisible
         look.isLookVisible = true
-        matcher.spritePixmap = projectionMatrix?.let {
-            createPicture(listOf(look), it, spriteBatch)
+        try {
+            matcher.spritePixmap = projectionMatrix?.let {
+                createPicture(listOf(look), it, batch)
+            }
+        } finally {
+            look.isLookVisible = wasLookVisible
         }
-        look.isLookVisible = wasLookVisible
-        batch.dispose()
-        spriteBatch.dispose()
 
         return tryConditionMatcherRunnerMatch(matcher)
     }

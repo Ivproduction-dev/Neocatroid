@@ -797,7 +797,9 @@ public class Look extends Image {
             return;
         }
 
-		if (!isParticleEffectPaused) {
+		boolean particlesDead = !hasParticleEffect && particleEffect != null
+				&& particleEffect.isComplete();
+		if (!isParticleEffectPaused && !particlesDead) {
 			if (hasParticleEffect) {
 				fadeInParticles();
 			} else if (particleEffect != null) {
@@ -805,7 +807,7 @@ public class Look extends Image {
 			}
 		}
 
-		if (particleEffect != null) {
+		if (particleEffect != null && !particlesDead) {
 			if (shouldLog) Log.d("ShaderDebug", "    [Draw] Drawing particle effect.");
 			lastDrawValid = false;
 			clearEffectShader(batch);

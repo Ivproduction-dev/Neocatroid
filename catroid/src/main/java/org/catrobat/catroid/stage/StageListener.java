@@ -3276,6 +3276,7 @@ public class StageListener implements ApplicationListener {
 			pixmapPreloader.submit(() -> {
 				try {
 					lookData.getPixmap();
+					lookData.getAlphaMask();
 				} catch (Exception e) {
 				}
 			});
@@ -3394,6 +3395,7 @@ public class StageListener implements ApplicationListener {
 		font.dispose();
 		axes.dispose();
 		ColorAtXYDetection.Companion.disposeShared();
+		org.catrobat.catroid.sensing.ColorDetection.Companion.disposeShared();
 
 		org.catrobat.catroid.content.actions.ListenUdpAction.Companion.stopAll();
 		org.catrobat.catroid.content.actions.ListenTcpServerAction.Companion.stopAll();

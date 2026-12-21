@@ -72,18 +72,68 @@ abstract class ColorDetection(
         batch: SpriteBatch
     ):
         Pixmap {
-        val buffer = FrameBuffer(Pixmap.Format.RGBA8888, bufferWidth, bufferHeight, false)
+        val buffer = sharedBuffer(bufferWidth, bufferHeight)
 
         batch.projectionMatrix = projectionMatrix
+        batch.transformMatrix.idt()
+        batch.setColor(1f, 1f, 1f, 1f)
+        batch.shader = null
+        batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
         buffer.begin()
-        batch.begin()
-        Gdx.gl20.glClear(GL20.GL_COLOR_BUFFER_BIT)
-        drawSprites(lookList, batch)
-        batch.end()
-        val pixmap = ScreenUtils.getFrameBufferPixmap(0, 0, buffer.width, buffer.height)
-        buffer.end()
-        buffer.dispose()
-        return pixmap
+        try {
+            batch.begin()
+            try {
+                Gdx.gl20.glClear(GL20.GL_COLOR_BUFFER_BIT)
+                drawSprites(lookList, batch)
+            } finally {
+                if (batch.isDrawing) {
+                    batch.end()
+                }
+            }
+            return ScreenUtils.getFrameBufferPixmap(0, 0, buffer.width, buffer.height)
+        } finally {
+            buffer.end()
+        }
+    }
+
+    companion object {
+        private var sharedBatchRef: SpriteBatch? = null
+
+        fun sharedBatch(): SpriteBatch =
+            sharedBatchRef ?: SpriteBatch().also { sharedBatchRef = it }
+
+        fun disposeShared() {
+            try {
+                sharedBatchRef?.let {
+                    if (it.isDrawing) it.end()
+                    it.dispose()
+                }
+                sharedBufferRef?.dispose()
+            } catch (_: Exception) {
+            } finally {
+                sharedBatchRef = null
+                sharedBufferRef = null
+                sharedBufferWidth = 0
+                sharedBufferHeight = 0
+            }
+        }
+
+        private var sharedBufferRef: FrameBuffer? = null
+        private var sharedBufferWidth = 0
+        private var sharedBufferHeight = 0
+
+        private fun sharedBuffer(width: Int, height: Int): FrameBuffer {
+            val existing = sharedBufferRef
+            if (existing != null && sharedBufferWidth == width && sharedBufferHeight == height) {
+                return existing
+            }
+            existing?.dispose()
+            val created = FrameBuffer(Pixmap.Format.RGBA8888, width, height, false)
+            sharedBufferRef = created
+            sharedBufferWidth = width
+            sharedBufferHeight = height
+            return created
+        }
     }
 
     private fun drawSprites(lookList: List<Look>, batch: SpriteBatch) {

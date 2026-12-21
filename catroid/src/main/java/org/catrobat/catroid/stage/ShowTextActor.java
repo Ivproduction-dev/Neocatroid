@@ -70,6 +70,8 @@ public class ShowTextActor extends Actor {
 	private int alignment;
 	private Sprite sprite;
 	private AndroidStringProvider androidStringProvider;
+	private String cachedRawValueString;
+	private String cachedFormattedValueString;
 
 	private String typefaceName;
 
@@ -245,12 +247,13 @@ public class ShowTextActor extends Actor {
 						continue;
 					}
 					if (variable.getVisible()) {
-						String integerValueString = getStringAsIntegerIfNumberAndInteger(variableValueString);
-						if (integerValueString != null) {
-							drawText(batch, integerValueString, xPosition, yPosition, color);
-						} else {
-							drawText(batch, variableValueString, xPosition, yPosition, color);
+						if (!variableValueString.equals(cachedRawValueString)) {
+							String integerValueString = getStringAsIntegerIfNumberAndInteger(variableValueString);
+							cachedRawValueString = variableValueString;
+							cachedFormattedValueString = integerValueString != null
+									? integerValueString : variableValueString;
 						}
+						drawText(batch, cachedFormattedValueString, xPosition, yPosition, color);
 					}
 					break;
 				}
