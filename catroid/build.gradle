@@ -401,8 +401,9 @@ android {
 
         template {
             initWith debug
-            minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-project.txt', 'proguard-runtime.pro'
+            minifyEnabled true
+            shrinkResources false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-project.txt', 'proguard-runtime.pro', 'proguard-template.pro'
             matchingFallbacks = ['debug']
         }
     }
