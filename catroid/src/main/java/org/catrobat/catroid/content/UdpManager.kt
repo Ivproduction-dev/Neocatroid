@@ -67,9 +67,10 @@ class UdpManager private constructor() {
             }
             activity.runOnUiThread {
                 try {
-                    for (sprite in listener.spritesFromStage) {
-                        for (script in sprite.scriptList) {
-                            if (script is WhenUdpMessageScript) {
+                    for ((sprite, script) in NetworkEventDelivery.listeners(
+                        "udp", listener.spritesFromStage, listener.spritesVersion,
+                        WhenUdpMessageScript::class.java)) {
+                            if (true) {
                                 val brick = script.scriptBrick as? org.catrobat.catroid.content.bricks.WhenUdpMessageBrick
                                 if (brick != null && LocalServer.normServerKey(brick.resolveServerName(sprite)) != have) {
                                     continue
@@ -79,7 +80,6 @@ class UdpManager private constructor() {
                                 NetworkEventDelivery.enqueue(
                                     sprite, sequence, vars, text, "udp:$have")
                             }
-                        }
                     }
                 } catch (e: Exception) {
                     Log.e("UdpManager", e.message.orEmpty())

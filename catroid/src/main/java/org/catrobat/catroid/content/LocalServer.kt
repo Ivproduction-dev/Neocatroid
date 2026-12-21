@@ -219,9 +219,10 @@ class LocalServer private constructor() {
             }
             activity.runOnUiThread {
                 try {
-                    for (sprite in listener.spritesFromStage) {
-                        for (script in sprite.scriptList) {
-                            if (script is WhenTcpMessageScript) {
+                    for ((sprite, script) in NetworkEventDelivery.listeners(
+                        "tcp", listener.spritesFromStage, listener.spritesVersion,
+                        WhenTcpMessageScript::class.java)) {
+                            if (true) {
                                 val brick = script.scriptBrick as? org.catrobat.catroid.content.bricks.WhenTcpMessageBrick
                                 if (brick != null && normServerKey(brick.resolveServerName(sprite)) != have) {
                                     continue
@@ -231,7 +232,6 @@ class LocalServer private constructor() {
                                 NetworkEventDelivery.enqueue(
                                     sprite, sequence, vars, message, "tcp:$have")
                             }
-                        }
                     }
                 } catch (e: Exception) {
                     Log.e("LocalServer", e.message.orEmpty())
@@ -256,16 +256,16 @@ class LocalServer private constructor() {
             }
             activity.runOnUiThread {
                 try {
-                    for (sprite in listener.spritesFromStage) {
-                        for (script in sprite.scriptList) {
-                            if (script is WhenTcpDisconnectedScript) {
+                    for ((sprite, script) in NetworkEventDelivery.listeners(
+                        "tcp-disconnect", listener.spritesFromStage, listener.spritesVersion,
+                        WhenTcpDisconnectedScript::class.java)) {
+                            if (true) {
                                 val brick = script.scriptBrick as? org.catrobat.catroid.content.bricks.WhenTcpDisconnectedBrick
                                 if (brick != null && normServerKey(brick.resolveServerName(sprite)) != have) {
                                     continue
                                 }
                                 sprite.look.addAction(sprite.createSequenceAction(script))
                             }
-                        }
                     }
                 } catch (e: Exception) {
                     Log.e("LocalServer", e.message.orEmpty())

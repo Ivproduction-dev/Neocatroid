@@ -22,6 +22,54 @@ object NetworkEventDelivery {
     private val eventTimes = mutableMapOf<String, ArrayDeque<Long>>()
     private val droppedCounts = mutableMapOf<String, Long>()
     private val queues = IdentityHashMap<UserVariable, QueueState>()
+    private val listenerCaches = mutableMapOf<String, ListenerCache>()
+
+    private class ListenerCache(
+        val sprites: List<Sprite>,
+        val version: Int,
+        val spriteCount: Int,
+        val scriptCount: Int,
+        val fingerprint: Int,
+        val listeners: List<Pair<Sprite, Script>>
+    )
+
+    fun <T : Script> listeners(
+        key: String,
+        sprites: List<Sprite>,
+        version: Int,
+        type: Class<T>
+    ): List<Pair<Sprite, T>> {
+        var scriptCount = 0
+        var fingerprint = 0
+        for (sprite in sprites) {
+            scriptCount += sprite.scriptList.size
+            fingerprint = fingerprint * 31 + System.identityHashCode(sprite)
+            fingerprint = fingerprint * 31 +
+                System.identityHashCode(sprite.scriptList.firstOrNull())
+        }
+        synchronized(lock) {
+            val cached = listenerCaches[key]
+            if (cached != null && cached.sprites === sprites && cached.version == version &&
+                cached.spriteCount == sprites.size && cached.scriptCount == scriptCount &&
+                cached.fingerprint == fingerprint) {
+                @Suppress("UNCHECKED_CAST")
+                return cached.listeners as List<Pair<Sprite, T>>
+            }
+        }
+        val found = mutableListOf<Pair<Sprite, Script>>()
+        for (sprite in sprites) {
+            for (script in sprite.scriptList) {
+                if (type.isInstance(script)) {
+                    found.add(sprite to script)
+                }
+            }
+        }
+        synchronized(lock) {
+            listenerCaches[key] = ListenerCache(sprites, version, sprites.size, scriptCount, fingerprint, found)
+        }
+        @Suppress("UNCHECKED_CAST")
+        return found as List<Pair<Sprite, T>>
+    }
 
     fun allowEvent(key: String, limit: Int = MAX_EVENTS_PER_SECOND): Boolean {
         val now = System.nanoTime()
