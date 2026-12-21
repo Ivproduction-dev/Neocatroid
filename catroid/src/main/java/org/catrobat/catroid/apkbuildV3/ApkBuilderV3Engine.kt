@@ -82,7 +82,6 @@ object ApkBuilderV3Engine {
             }
             val pepper = generatePerBuildPepper(certSha256, config.packageName, config.versionCode.toLong())
             pepperBytes = pepper
-            NativeKeyVault.setPepperOverride(pepper)
             val salt = ByteArray(ProjectEncryptorV4.SALT_SIZE).also { SecureRandom().nextBytes(it) }
             val tag = ByteArray(NativeKeyVault.TAG_SIZE).also { SecureRandom().nextBytes(it) }
             val keyBlob = NativeKeyVault.wrapForBuild(
@@ -91,7 +90,8 @@ object ApkBuilderV3Engine {
                 versionCode = config.versionCode.toLong(),
                 keyMaterial = material,
                 salt = salt,
-                tag = tag
+                tag = tag,
+                pepper = pepper
             )
             val payloadAssetName = randomPayloadAssetName()
 
@@ -120,7 +120,8 @@ object ApkBuilderV3Engine {
                     keyMaterial = material,
                     certSha256 = certSha256,
                     packageName = config.packageName,
-                    versionCode = config.versionCode.toLong()
+                    versionCode = config.versionCode.toLong(),
+                    pepper = pepper
                 )
             ) {
                 return@withContext AssemblyResult.Failure("Key vault integrity check failed.")

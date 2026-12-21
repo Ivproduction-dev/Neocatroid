@@ -28,7 +28,8 @@ object NativeKeyVault {
         versionCode: Long,
         keyMaterial: ByteArray,
         salt: ByteArray,
-        tag: ByteArray
+        tag: ByteArray,
+        pepper: ByteArray
     ): ByteArray?
 
     private external fun nativeVerifyForBuild(
@@ -36,18 +37,15 @@ object NativeKeyVault {
         packageName: String,
         versionCode: Long,
         keyMaterial: ByteArray,
-        blob: ByteArray
+        blob: ByteArray,
+        pepper: ByteArray
     ): Boolean
 
     private external fun nativeUnwrapForRuntime(context: Context, blob: ByteArray): ByteArray?
 
-    private external fun nativeSetPepperOverride(pepper: ByteArray)
-
-    fun setPepperOverride(pepper: ByteArray) {
-        require(pepper.size == PEPPER_SIZE) { "Invalid pepper size: ${pepper.size}, expected $PEPPER_SIZE" }
-        if (!loaded) throw IllegalStateException("Native crypto library is not available")
-        nativeSetPepperOverride(pepper)
-    }
+    // Глобальной подмены перца нет: сборщик передаёт перец явно в wrap и
+    // verify, рантайм собранного приложения берёт его только из слота в
+    // нативной библиотеке шаблона.
 
     fun wrapForBuild(
         certSha256: ByteArray,
@@ -55,7 +53,8 @@ object NativeKeyVault {
         versionCode: Long,
         keyMaterial: ByteArray,
         salt: ByteArray,
-        tag: ByteArray
+        tag: ByteArray,
+        pepper: ByteArray
     ): ByteArray {
         require(certSha256.size == CERT_HASH_SIZE) { "Invalid certificate hash size" }
         require(packageName.isNotBlank()) { "Package name is empty" }
@@ -63,8 +62,9 @@ object NativeKeyVault {
         require(keyMaterial.size == KeyMaterialV4.SIZE) { "Invalid key material size" }
         require(salt.size == SALT_SIZE) { "Invalid salt size" }
         require(tag.size == TAG_SIZE) { "Invalid tag size" }
+        require(pepper.size == PEPPER_SIZE) { "Invalid pepper size" }
         if (!loaded) throw IllegalStateException("Native crypto library is not available")
-        return nativeWrapForBuild(certSha256, packageName, versionCode, keyMaterial, salt, tag)
+        return nativeWrapForBuild(certSha256, packageName, versionCode, keyMaterial, salt, tag, pepper)
             ?: throw IllegalStateException("Native key wrapping failed")
     }
 
@@ -73,16 +73,18 @@ object NativeKeyVault {
         packageName: String,
         versionCode: Long,
         keyMaterial: ByteArray,
-        blob: ByteArray
+        blob: ByteArray,
+        pepper: ByteArray
     ): Boolean {
         if (certSha256.size != CERT_HASH_SIZE) return false
         if (packageName.isBlank()) return false
         if (versionCode < 0) return false
         if (keyMaterial.size != KeyMaterialV4.SIZE) return false
         if (blob.size != BLOB_SIZE) return false
+        if (pepper.size != PEPPER_SIZE) return false
         if (!loaded) return false
         return try {
-            nativeVerifyForBuild(certSha256, packageName, versionCode, keyMaterial, blob)
+            nativeVerifyForBuild(certSha256, packageName, versionCode, keyMaterial, blob, pepper)
         } catch (t: Throwable) {
             Log.e(TAG, "Native key verification failed", t)
             false

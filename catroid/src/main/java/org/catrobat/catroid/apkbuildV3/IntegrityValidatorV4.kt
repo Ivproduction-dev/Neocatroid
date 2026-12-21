@@ -16,7 +16,8 @@ object IntegrityValidatorV4 {
         keyMaterial: ByteArray,
         certSha256: ByteArray,
         packageName: String,
-        versionCode: Long
+        versionCode: Long,
+        pepper: ByteArray
     ): Boolean {
         if (!KeyMaterialV4.isValid(keyMaterial)) return false
         return try {
@@ -25,7 +26,8 @@ object IntegrityValidatorV4 {
                 packageName = packageName,
                 versionCode = versionCode,
                 keyMaterial = keyMaterial,
-                blob = keyBlob
+                blob = keyBlob,
+                pepper = pepper
             )
         } catch (e: Throwable) {
             Log.e(TAG, "Key blob verification failed", e)

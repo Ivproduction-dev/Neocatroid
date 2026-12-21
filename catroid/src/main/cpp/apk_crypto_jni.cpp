@@ -28,19 +28,10 @@ const uint8_t PEPPER[32] __attribute__((used)) = {
     0x5a, 0xa5, 0x3c, 0xc3, 0x00, 0x00, 0x00, 0x00
 };
 
-uint8_t g_pepper_override[32] = {0};
-bool g_pepper_override_set = false;
-
-void setPepperOverride(const uint8_t *pepper, size_t length) {
-    if (length == 32) {
-        memcpy(g_pepper_override, pepper, 32);
-        g_pepper_override_set = true;
-    }
-}
-
-const uint8_t* getActivePepper() {
-    return g_pepper_override_set ? g_pepper_override : PEPPER;
-}
+// Перец не подменяется глобально: сборщик передаёт его явно только в
+// wrap и verify, а рантайм собранного приложения всегда берёт перец из
+// слота PEPPER выше, который сборщик патчит в шаблоне. Точки входа,
+// которая меняет перец в рантайме, здесь нет.
 
 const uint32_t SHA256_K[64] = {
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5,
@@ -237,6 +228,7 @@ void appendU64(std::vector<uint8_t> &out, uint64_t value) {
 }
 
 void deriveWrapKey(
+    const uint8_t *pepper,
     const uint8_t *certHash,
     const std::string &packageName,
     int64_t versionCode,
@@ -251,7 +243,7 @@ void deriveWrapKey(
     appendU64(material, static_cast<uint64_t>(versionCode));
     material.insert(material.end(), salt, salt + SALT_SIZE);
     material.insert(material.end(), tag, tag + TAG_SIZE);
-    hmacSha256(getActivePepper(), 32, material.data(), material.size(), out);
+    hmacSha256(pepper, 32, material.data(), material.size(), out);
     secureZero(material.data(), material.size());
 }
 
@@ -263,6 +255,7 @@ void buildKeystream(const uint8_t *wrapKey, uint8_t *out) {
 }
 
 bool unwrapBlob(
+    const uint8_t *pepper,
     const uint8_t *certHash,
     const std::string &packageName,
     int64_t versionCode,
@@ -278,7 +271,7 @@ bool unwrapBlob(
 
     uint8_t wrapKey[32];
     uint8_t keystream[64];
-    deriveWrapKey(certHash, packageName, versionCode,
+    deriveWrapKey(pepper, certHash, packageName, versionCode,
                   blob + BLOB_SALT_OFFSET, blob + BLOB_TAG_OFFSET, wrapKey);
     buildKeystream(wrapKey, keystream);
     for (size_t i = 0; i < WRAPPED_SIZE; i++) {
@@ -443,8 +436,11 @@ Java_org_catrobat_catroid_apkbuildV3_NativeKeyVault_nativeWrapForBuild(
     jlong versionCode,
     jbyteArray keyMaterial,
     jbyteArray salt,
-    jbyteArray tag
+    jbyteArray tag,
+    jbyteArray pepper
 ) {
+    uint8_t pepperBytes[32];
+    if (!blobFromJava(env, pepper, pepperBytes, 32)) return nullptr;
     uint8_t cert[CERT_HASH_SIZE];
     uint8_t key[KEY_MATERIAL_SIZE];
     uint8_t saltBytes[SALT_SIZE];
@@ -467,7 +463,7 @@ Java_org_catrobat_catroid_apkbuildV3_NativeKeyVault_nativeWrapForBuild(
 
     uint8_t wrapKey[32];
     uint8_t keystream[64];
-    deriveWrapKey(cert, package, static_cast<int64_t>(versionCode), saltBytes, tagBytes, wrapKey);
+    deriveWrapKey(pepperBytes, cert, package, static_cast<int64_t>(versionCode), saltBytes, tagBytes, wrapKey);
     buildKeystream(wrapKey, keystream);
     for (size_t i = 0; i < WRAPPED_SIZE; i++) {
         blob[BLOB_WRAPPED_OFFSET + i] = static_cast<uint8_t>(key[i] ^ keystream[i]);
@@ -480,6 +476,7 @@ Java_org_catrobat_catroid_apkbuildV3_NativeKeyVault_nativeWrapForBuild(
     secureZero(key, sizeof(key));
     secureZero(saltBytes, sizeof(saltBytes));
     secureZero(tagBytes, sizeof(tagBytes));
+    secureZero(pepperBytes, sizeof(pepperBytes));
     secureZero(blob, sizeof(blob));
     secureZero(wrapKey, sizeof(wrapKey));
     secureZero(keystream, sizeof(keystream));
@@ -494,8 +491,11 @@ Java_org_catrobat_catroid_apkbuildV3_NativeKeyVault_nativeVerifyForBuild(
     jstring packageName,
     jlong versionCode,
     jbyteArray keyMaterial,
-    jbyteArray blob
+    jbyteArray blob,
+    jbyteArray pepper
 ) {
+    uint8_t pepperBytes[32];
+    if (!blobFromJava(env, pepper, pepperBytes, 32)) return JNI_FALSE;
     uint8_t cert[CERT_HASH_SIZE];
     uint8_t key[KEY_MATERIAL_SIZE];
     uint8_t blobBytes[BLOB_SIZE];
@@ -510,7 +510,7 @@ Java_org_catrobat_catroid_apkbuildV3_NativeKeyVault_nativeVerifyForBuild(
     env->ReleaseStringUTFChars(packageName, packageChars);
 
     uint8_t unwrapped[KEY_MATERIAL_SIZE];
-    bool ok = unwrapBlob(cert, package, static_cast<int64_t>(versionCode), blobBytes, unwrapped);
+    bool ok = unwrapBlob(pepperBytes, cert, package, static_cast<int64_t>(versionCode), blobBytes, unwrapped);
     if (ok) {
         ok = constantTimeEquals(unwrapped, key, KEY_MATERIAL_SIZE);
     }
@@ -521,6 +521,7 @@ Java_org_catrobat_catroid_apkbuildV3_NativeKeyVault_nativeVerifyForBuild(
     secureZero(cert, sizeof(cert));
     secureZero(key, sizeof(key));
     secureZero(blobBytes, sizeof(blobBytes));
+    secureZero(pepperBytes, sizeof(pepperBytes));
     secureZero(unwrapped, sizeof(unwrapped));
     return ok ? JNI_TRUE : JNI_FALSE;
 }
@@ -547,7 +548,7 @@ Java_org_catrobat_catroid_apkbuildV3_NativeKeyVault_nativeUnwrapForRuntime(
     }
 
     uint8_t key[KEY_MATERIAL_SIZE];
-    bool ok = unwrapBlob(cert, packageName, versionCode, blobBytes, key);
+    bool ok = unwrapBlob(PEPPER, cert, packageName, versionCode, blobBytes, key);
     if (!ok) {
         __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "Key blob unwrap failed");
     }
@@ -557,16 +558,4 @@ Java_org_catrobat_catroid_apkbuildV3_NativeKeyVault_nativeUnwrapForRuntime(
     secureZero(cert, sizeof(cert));
     secureZero(key, sizeof(key));
     return result;
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_org_catrobat_catroid_apkbuildV3_NativeKeyVault_nativeSetPepperOverride(
-    JNIEnv *env,
-    jobject,
-    jbyteArray pepper
-) {
-    uint8_t pepperBytes[32];
-    if (!blobFromJava(env, pepper, pepperBytes, 32)) return;
-    setPepperOverride(pepperBytes, 32);
-    secureZero(pepperBytes, sizeof(pepperBytes));
 }
