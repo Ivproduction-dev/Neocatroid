@@ -46,6 +46,12 @@ public class FastTwoDManager implements Disposable {
     private OrthographicCamera camera;
     private final Map<String, Integer> entities = new HashMap<>();
     private final Map<String, Texture> textureCache = new HashMap<>();
+    private final Map<Texture, TextureRegion> regionCache = new HashMap<>();
+    private BodyDef reusableBodyDef;
+    private FixtureDef reusableFixtureDef;
+    private PolygonShape reusablePolygonShape;
+    private CircleShape reusableCircleShape;
+    private final Vector2 reusableGravity = new Vector2();
 
     public void init(SpriteBatch batch) {
         if (world != null) {
@@ -100,7 +106,8 @@ public class FastTwoDManager implements Disposable {
     }
 
     private Texture getOrLoadTexture(String absolutePath) {
-        String cacheKey = new File(absolutePath).getAbsolutePath();
+        String cacheKey = isCleanAbsolutePath(absolutePath)
+                ? absolutePath : new File(absolutePath).getAbsolutePath();
         Texture cached = textureCache.get(cacheKey);
         if (cached != null) return cached;
         try {
@@ -112,6 +119,21 @@ public class FastTwoDManager implements Disposable {
             Gdx.app.error("Fast2D", "Failed to load texture: " + absolutePath, e);
         }
         return null;
+    }
+
+    private static boolean isCleanAbsolutePath(String path) {
+        return path.startsWith("/") && !path.contains("//")
+                && !path.contains("/./") && !path.contains("/../")
+                && !path.endsWith("/.") && !path.endsWith("/..") && !path.endsWith("/");
+    }
+
+    private TextureRegion getOrCreateRegion(Texture texture) {
+        TextureRegion region = regionCache.get(texture);
+        if (region == null) {
+            region = new TextureRegion(texture);
+            regionCache.put(texture, region);
+        }
+        return region;
     }
 
     private void rebuildFixture(int e) {
@@ -133,27 +155,35 @@ public class FastTwoDManager implements Disposable {
         if (w < 0.1f) w = 0.1f;
         if (h < 0.1f) h = 0.1f;
 
-        com.badlogic.gdx.physics.box2d.Shape box2dShape;
+        Shape box2dShape;
         if ("CIRCLE".equalsIgnoreCase(phys.shapeType)) {
-            com.badlogic.gdx.physics.box2d.CircleShape circle = new com.badlogic.gdx.physics.box2d.CircleShape();
-            circle.setRadius(Math.max(w, h) / Fast2DPhysicsSystem.PPM);
-            box2dShape = circle;
+            if (reusableCircleShape == null) {
+                reusableCircleShape = new CircleShape();
+            }
+            reusableCircleShape.setRadius(Math.max(w, h) / Fast2DPhysicsSystem.PPM);
+            box2dShape = reusableCircleShape;
         } else {
-            com.badlogic.gdx.physics.box2d.PolygonShape poly = new com.badlogic.gdx.physics.box2d.PolygonShape();
-            poly.setAsBox(w / Fast2DPhysicsSystem.PPM, h / Fast2DPhysicsSystem.PPM);
-            box2dShape = poly;
+            if (reusablePolygonShape == null) {
+                reusablePolygonShape = new PolygonShape();
+            }
+            reusablePolygonShape.setAsBox(w / Fast2DPhysicsSystem.PPM, h / Fast2DPhysicsSystem.PPM);
+            box2dShape = reusablePolygonShape;
         }
 
-        com.badlogic.gdx.physics.box2d.FixtureDef fdef = new com.badlogic.gdx.physics.box2d.FixtureDef();
+        if (reusableFixtureDef == null) {
+            reusableFixtureDef = new FixtureDef();
+        }
+        FixtureDef fdef = reusableFixtureDef;
         fdef.shape = box2dShape;
         fdef.density = phys.density;
         fdef.friction = phys.friction;
         fdef.restitution = phys.bounce;
         fdef.isSensor = phys.isSensor;
+        fdef.filter.categoryBits = 0x0001;
+        fdef.filter.maskBits = -1;
         fdef.filter.groupIndex = phys.groupIndex;
 
         phys.body.createFixture(fdef);
-        box2dShape.dispose();
 
         if (phys.isDynamic) {
             phys.body.resetMassData();
@@ -189,7 +219,7 @@ public class FastTwoDManager implements Disposable {
         Texture texture = getOrLoadTexture(absolutePath);
         if (texture == null) return;
         TextureComponent tex = mTexture.create(e);
-        tex.region = new TextureRegion(texture);
+        tex.region = getOrCreateRegion(texture);
         int lastSlashIndex = absolutePath.lastIndexOf('/');
         tex.textureName = lastSlashIndex >= 0 ? absolutePath.substring(lastSlashIndex + 1) : absolutePath;
         tex.width = texture.getWidth();
@@ -223,6 +253,12 @@ public class FastTwoDManager implements Disposable {
 
     public void copyCameraFrom(OrthographicCamera src) {
         if (src == null) return;
+        if (camera.position.x == src.position.x && camera.position.y == src.position.y
+                && camera.position.z == src.position.z && camera.zoom == src.zoom
+                && camera.viewportWidth == src.viewportWidth
+                && camera.viewportHeight == src.viewportHeight) {
+            return;
+        }
         camera.position.set(src.position);
         camera.zoom = src.zoom;
         camera.viewportWidth = src.viewportWidth;
@@ -244,9 +280,10 @@ public class FastTwoDManager implements Disposable {
             t.x = x;
             t.y = y;
 
-            if (mPhysics.has(e) && mPhysics.get(e).body != null) {
-                mPhysics.get(e).body.setTransform(x / Fast2DPhysicsSystem.PPM, y / Fast2DPhysicsSystem.PPM, mPhysics.get(e).body.getAngle());
-                mPhysics.get(e).body.setAwake(true);
+            PhysicsComponent phys = mPhysics.get(e);
+            if (phys != null && phys.body != null) {
+                phys.body.setTransform(x / Fast2DPhysicsSystem.PPM, y / Fast2DPhysicsSystem.PPM, phys.body.getAngle());
+                phys.body.setAwake(true);
             }
         });
     }
@@ -255,8 +292,9 @@ public class FastTwoDManager implements Disposable {
         Gdx.app.postRunnable(() -> {
             int e = getOrCreateEntity(id);
             mTransform.get(e).rotation = angle;
-            if (mPhysics.has(e) && mPhysics.get(e).body != null) {
-                com.badlogic.gdx.physics.box2d.Body b = mPhysics.get(e).body;
+            PhysicsComponent phys = mPhysics.get(e);
+            if (phys != null && phys.body != null) {
+                Body b = phys.body;
                 b.setTransform(b.getPosition(), angle * com.badlogic.gdx.math.MathUtils.degreesToRadians);
                 b.setAwake(true);
             }
@@ -286,7 +324,7 @@ public class FastTwoDManager implements Disposable {
             if (texture == null) return;
 
             TextureComponent tex = mTexture.create(e);
-            tex.region = new TextureRegion(texture);
+            tex.region = getOrCreateRegion(texture);
 
             int lastSlashIndex = absolutePath.lastIndexOf('/');
             tex.textureName = lastSlashIndex >= 0 ? absolutePath.substring(lastSlashIndex + 1) : absolutePath;
@@ -331,18 +369,22 @@ public class FastTwoDManager implements Disposable {
             int e = getOrCreateEntity(id);
             TransformComponent t = mTransform.get(e);
 
-            if (mPhysics.has(e) && mPhysics.get(e).body != null) {
-                physicsWorld.destroyBody(mPhysics.get(e).body);
+            PhysicsComponent oldPhys = mPhysics.get(e);
+            if (oldPhys != null && oldPhys.body != null) {
+                physicsWorld.destroyBody(oldPhys.body);
             }
 
-            com.badlogic.gdx.physics.box2d.BodyDef bdef = new com.badlogic.gdx.physics.box2d.BodyDef();
-            bdef.type = isDynamic ? com.badlogic.gdx.physics.box2d.BodyDef.BodyType.DynamicBody : com.badlogic.gdx.physics.box2d.BodyDef.BodyType.StaticBody;
+            if (reusableBodyDef == null) {
+                reusableBodyDef = new BodyDef();
+            }
+            BodyDef bdef = reusableBodyDef;
+            bdef.type = isDynamic ? BodyDef.BodyType.DynamicBody : BodyDef.BodyType.StaticBody;
             bdef.position.set(t.x / Fast2DPhysicsSystem.PPM, t.y / Fast2DPhysicsSystem.PPM);
             bdef.angle = t.rotation * com.badlogic.gdx.math.MathUtils.degreesToRadians;
             bdef.awake = true;
             bdef.allowSleep = true;
 
-            com.badlogic.gdx.physics.box2d.Body body = physicsWorld.createBody(bdef);
+            Body body = physicsWorld.createBody(bdef);
 
             PhysicsComponent phys = mPhysics.create(e);
             phys.body = body;
@@ -359,8 +401,9 @@ public class FastTwoDManager implements Disposable {
     public void applyForce(final String id, final float forceX, final float forceY) {
         Gdx.app.postRunnable(() -> {
             Integer e = entities.get(id);
-            if (e != null && mPhysics.has(e) && mPhysics.get(e).body != null) {
-                mPhysics.get(e).body.applyForceToCenter(forceX, forceY, true);
+            PhysicsComponent phys = e != null ? mPhysics.get(e) : null;
+            if (phys != null && phys.body != null) {
+                phys.body.applyForceToCenter(forceX, forceY, true);
             }
         });
     }
@@ -368,8 +411,9 @@ public class FastTwoDManager implements Disposable {
     public void applyImpulse(final String id, final float impX, final float impY) {
         Gdx.app.postRunnable(() -> {
             Integer e = entities.get(id);
-            if (e != null && mPhysics.has(e) && mPhysics.get(e).body != null) {
-                Body b = mPhysics.get(e).body;
+            PhysicsComponent phys = e != null ? mPhysics.get(e) : null;
+            if (phys != null && phys.body != null) {
+                Body b = phys.body;
                 Vector2 center = b.getWorldCenter();
                 b.applyLinearImpulse(impX, impY, center.x, center.y, true);
             }
@@ -379,8 +423,9 @@ public class FastTwoDManager implements Disposable {
     public void setPhysicsVelocity(final String id, final float vx, final float vy) {
         Gdx.app.postRunnable(() -> {
             Integer e = entities.get(id);
-            if (e != null && mPhysics.has(e) && mPhysics.get(e).body != null) {
-                mPhysics.get(e).body.setLinearVelocity(vx, vy);
+            PhysicsComponent phys = e != null ? mPhysics.get(e) : null;
+            if (phys != null && phys.body != null) {
+                phys.body.setLinearVelocity(vx, vy);
             }
         });
     }
@@ -428,17 +473,12 @@ public class FastTwoDManager implements Disposable {
         Integer e = entities.get(id);
         if (e == null || !Gdx.input.isTouched(pointer)) return false;
 
-        camera.update();
+        TransformComponent t = mTransform.get(e);
+        TextureComponent tex = mTexture.get(e);
+        if (t == null || tex == null || tex.region == null) return false;
 
         tempVec.set(Gdx.input.getX(pointer), Gdx.input.getY(pointer), 0);
         camera.unproject(tempVec);
-
-        if (!mTransform.has(e) || !mTexture.has(e)) return false;
-
-        TransformComponent t = mTransform.get(e);
-        TextureComponent tex = mTexture.get(e);
-
-        if (tex.region == null) return false;
 
         float dx = tempVec.x - t.x;
         float dy = tempVec.y - t.y;
@@ -463,11 +503,11 @@ public class FastTwoDManager implements Disposable {
     public float getRotation(String id) { Integer e = entities.get(id); return e != null ? mTransform.get(e).rotation : 0f; }
     public float getScaleX(String id) { Integer e = entities.get(id); return e != null ? mTransform.get(e).scaleX : 1f; }
     public float getScaleY(String id) { Integer e = entities.get(id); return e != null ? mTransform.get(e).scaleY : 1f; }
-    public String getTextureName(String id) { Integer e = entities.get(id); return (e != null && mTexture.has(e)) ? mTexture.get(e).textureName : ""; }
-    public float getColorR(String id) { Integer e = entities.get(id); return (e != null && mTexture.has(e)) ? mTexture.get(e).color.r * 255f : 255f; }
-    public float getColorG(String id) { Integer e = entities.get(id); return (e != null && mTexture.has(e)) ? mTexture.get(e).color.g * 255f : 255f; }
-    public float getColorB(String id) { Integer e = entities.get(id); return (e != null && mTexture.has(e)) ? mTexture.get(e).color.b * 255f : 255f; }
-    public float getAlpha(String id) { Integer e = entities.get(id); return (e != null && mTexture.has(e)) ? mTexture.get(e).color.a * 100f : 100f; }
+    public String getTextureName(String id) { Integer e = entities.get(id); TextureComponent tex = e != null ? mTexture.get(e) : null; return tex != null ? tex.textureName : ""; }
+    public float getColorR(String id) { Integer e = entities.get(id); TextureComponent tex = e != null ? mTexture.get(e) : null; return tex != null ? tex.color.r * 255f : 255f; }
+    public float getColorG(String id) { Integer e = entities.get(id); TextureComponent tex = e != null ? mTexture.get(e) : null; return tex != null ? tex.color.g * 255f : 255f; }
+    public float getColorB(String id) { Integer e = entities.get(id); TextureComponent tex = e != null ? mTexture.get(e) : null; return tex != null ? tex.color.b * 255f : 255f; }
+    public float getAlpha(String id) { Integer e = entities.get(id); TextureComponent tex = e != null ? mTexture.get(e) : null; return tex != null ? tex.color.a * 100f : 100f; }
 
     public float getCamX() { return camera.position.x; }
     public float getCamY() { return camera.position.y; }
@@ -486,7 +526,7 @@ public class FastTwoDManager implements Disposable {
 
     public void setGravity(final float gx, final float gy) {
         Gdx.app.postRunnable(() -> {
-            physicsWorld.setGravity(new com.badlogic.gdx.math.Vector2(gx, gy));
+            physicsWorld.setGravity(reusableGravity.set(gx, gy));
         });
     }
 
@@ -495,6 +535,15 @@ public class FastTwoDManager implements Disposable {
         clearScene();
         for (Texture tex : textureCache.values()) tex.dispose();
         textureCache.clear();
+        regionCache.clear();
+        if (reusablePolygonShape != null) {
+            reusablePolygonShape.dispose();
+            reusablePolygonShape = null;
+        }
+        if (reusableCircleShape != null) {
+            reusableCircleShape.dispose();
+            reusableCircleShape = null;
+        }
         world.dispose();
         physicsWorld.dispose();
     }
