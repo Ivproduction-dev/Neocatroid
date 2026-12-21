@@ -112,7 +112,9 @@ public final class CollisionDetection {
 	private static final int GRID_MIN_CANDIDATES = 32;
 	private static final int GRID_MAX_CELLS_PER_LOOK = 64;
 	private static List<Sprite> gridCandidates;
-	private static List<Sprite> gridPinnedCandidates;
+	private static int gridCandidatesVersion = Integer.MIN_VALUE;
+	private static Sprite[] gridSprites;
+	private static boolean[] gridPinned;
 	private static Look[] gridLooks;
 	private static Rectangle[] gridHitboxes;
 	private static Map<Long, List<Integer>> gridCells;
@@ -128,14 +130,10 @@ public final class CollisionDetection {
 			return checkCollisionWithAnyLinear(firstLook, candidates);
 		}
 		synchronized (CollisionDetection.class) {
-			if (gridPinnedCandidates == candidates) {
-				return checkCollisionWithAnyLinear(firstLook, candidates);
-			}
-			if (gridCandidates != candidates || !updateGridDirtyLooks()) {
-				if (!buildGrid(candidates)) {
-					gridPinnedCandidates = candidates;
-					return checkCollisionWithAnyLinear(firstLook, candidates);
-				}
+			if (gridCandidates != candidates
+					|| gridCandidatesVersion != Integer.MIN_VALUE
+					|| !updateGridDirtyLooks()) {
+				buildGrid(candidates, Integer.MIN_VALUE);
 			}
 			return queryGrid(firstLook);
 		}
@@ -151,21 +149,99 @@ public final class CollisionDetection {
 		return false;
 	}
 
-	private static boolean buildGrid(List<Sprite> candidates) {
+	public static Sprite findTouchingSprite(Look firstLook, Sprite self,
+			List<Sprite> candidates, int candidatesVersion) {
+		if (candidates.size() < GRID_MIN_CANDIDATES || firstLook.isPinnedToCamera()) {
+			return findTouchingSpriteLinear(firstLook, self, candidates);
+		}
+		synchronized (CollisionDetection.class) {
+			if (gridCandidates != candidates
+					|| gridCandidatesVersion != candidatesVersion
+					|| !updateGridDirtyLooks()) {
+				buildGrid(candidates, candidatesVersion);
+			}
+			Rectangle hitbox = firstLook.getHitbox();
+			if (isGridOverflow(hitbox)) {
+				return findTouchingSpriteLinear(firstLook, self, candidates);
+			}
+			List<Integer> indices = new ArrayList<>(gridOverflow);
+			gridQueryStamp++;
+			if (gridQueryStamp == Integer.MAX_VALUE) {
+				Arrays.fill(gridSeen, 0);
+				gridQueryStamp = 1;
+			}
+			for (int index : gridOverflow) {
+				gridSeen[index] = gridQueryStamp;
+			}
+			long minX = cellOf(hitbox.x);
+			long maxX = cellOf(hitbox.x + hitbox.width);
+			long minY = cellOf(hitbox.y);
+			long maxY = cellOf(hitbox.y + hitbox.height);
+			for (long cellX = minX; cellX <= maxX; cellX++) {
+				for (long cellY = minY; cellY <= maxY; cellY++) {
+					List<Integer> cell = gridCells.get(cellKey(cellX, cellY));
+					if (cell == null) {
+						continue;
+					}
+					for (int index : cell) {
+						if (gridSeen[index] != gridQueryStamp) {
+							gridSeen[index] = gridQueryStamp;
+							indices.add(index);
+						}
+					}
+				}
+			}
+			indices.sort(null);
+			Rectangle opaque = firstLook.getOpaqueHitbox();
+			for (int index : indices) {
+				Sprite sprite = gridSprites[index];
+				if (sprite == self || !sprite.look.isLookVisible()) {
+					continue;
+				}
+				if (opaque.overlaps(sprite.look.getOpaqueHitbox())
+						&& checkCollisionBetweenLooks(firstLook, sprite.look)) {
+					return sprite;
+				}
+			}
+			return null;
+		}
+	}
+
+	private static Sprite findTouchingSpriteLinear(Look firstLook, Sprite self,
+			List<Sprite> candidates) {
+		Rectangle opaque = null;
+		for (Sprite sprite : candidates) {
+			if (sprite == self || !sprite.look.isLookVisible()) {
+				continue;
+			}
+			if (opaque == null) {
+				opaque = firstLook.getOpaqueHitbox();
+			}
+			if (opaque.overlaps(sprite.look.getOpaqueHitbox())
+					&& checkCollisionBetweenLooks(firstLook, sprite.look)) {
+				return sprite;
+			}
+		}
+		return null;
+	}
+
+	private static boolean buildGrid(List<Sprite> candidates, int candidatesVersion) {
 		List<Look> consumedDirty = Look.consumeCollisionDirtyLooks();
 		if (PerformanceTracker.enabled && consumedDirty != null) {
 			PerformanceTracker.dirtyLooks += consumedDirty.size();
 		}
 		Look.releaseCollisionDirtyLooks(consumedDirty);
 		int count = candidates.size();
+		Sprite[] sprites = new Sprite[count];
+		boolean[] pinned = new boolean[count];
 		Look[] looks = new Look[count];
 		Rectangle[] hitboxes = new Rectangle[count];
 		float sizeSum = 0f;
 		for (int i = 0; i < count; i++) {
-			Look look = candidates.get(i).look;
-			if (look.isPinnedToCamera()) {
-				return false;
-			}
+			Sprite sprite = candidates.get(i);
+			Look look = sprite.look;
+			sprites[i] = sprite;
+			pinned[i] = look.isPinnedToCamera();
 			looks[i] = look;
 			Rectangle hitbox = look.getHitbox();
 			hitboxes[i] = new Rectangle(hitbox);
@@ -174,7 +250,9 @@ public final class CollisionDetection {
 		float averageSize = sizeSum / count;
 		gridCellSize = Math.max(64f, Math.min(256f, averageSize));
 		gridCandidates = candidates;
-		gridPinnedCandidates = null;
+		gridCandidatesVersion = candidatesVersion;
+		gridSprites = sprites;
+		gridPinned = pinned;
 		gridLooks = looks;
 		gridHitboxes = hitboxes;
 		gridCells = new HashMap<>();
@@ -184,7 +262,7 @@ public final class CollisionDetection {
 		gridQueryStamp = 0;
 		for (int i = 0; i < count; i++) {
 			gridIndex.put(looks[i], i);
-			insertIntoGrid(i, hitboxes[i]);
+			insertIntoGrid(i, hitboxes[i], pinned[i]);
 		}
 		return true;
 	}
@@ -210,10 +288,11 @@ public final class CollisionDetection {
 			if (index == null) {
 				continue;
 			}
-			removeFromGrid(index, gridHitboxes[index]);
+			removeFromGrid(index, gridHitboxes[index], gridPinned[index]);
 			Rectangle hitbox = new Rectangle(look.getHitbox());
 			gridHitboxes[index] = hitbox;
-			insertIntoGrid(index, hitbox);
+			gridPinned[index] = look.isPinnedToCamera();
+			insertIntoGrid(index, hitbox, gridPinned[index]);
 		}
 		return true;
 	}
@@ -238,8 +317,8 @@ public final class CollisionDetection {
 		return (cellX << 32) ^ (cellY & 0xffffffffL);
 	}
 
-	private static void insertIntoGrid(int index, Rectangle hitbox) {
-		if (isGridOverflow(hitbox)) {
+	private static void insertIntoGrid(int index, Rectangle hitbox, boolean pinned) {
+		if (pinned || isGridOverflow(hitbox)) {
 			gridOverflow.add(index);
 			return;
 		}
@@ -260,8 +339,8 @@ public final class CollisionDetection {
 		}
 	}
 
-	private static void removeFromGrid(int index, Rectangle hitbox) {
-		if (isGridOverflow(hitbox)) {
+	private static void removeFromGrid(int index, Rectangle hitbox, boolean pinned) {
+		if (pinned || isGridOverflow(hitbox)) {
 			gridOverflow.remove(Integer.valueOf(index));
 			return;
 		}
