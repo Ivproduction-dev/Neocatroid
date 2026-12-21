@@ -47,6 +47,7 @@ public final class MirrorScene {
         long startNs = System.nanoTime();
         manager.copyCameraFrom(stageCamera);
         passStamp++;
+        int distinctSeen = 0;
         for (Sprite sprite : sprites) {
             if (sprite == null) {
                 continue;
@@ -56,15 +57,20 @@ public final class MirrorScene {
                 node = new MirrorNode(sprite);
                 nodes.put(sprite, node);
             }
+            if (node.seenStamp != passStamp) {
+                distinctSeen++;
+            }
             node.seenStamp = passStamp;
             node.sync(manager);
         }
-        Iterator<Map.Entry<Sprite, MirrorNode>> it = nodes.entrySet().iterator();
-        while (it.hasNext()) {
-            Map.Entry<Sprite, MirrorNode> entry = it.next();
-            if (entry.getValue().seenStamp != passStamp) {
-                entry.getValue().drop(manager);
-                it.remove();
+        if (distinctSeen != nodes.size()) {
+            Iterator<Map.Entry<Sprite, MirrorNode>> it = nodes.entrySet().iterator();
+            while (it.hasNext()) {
+                Map.Entry<Sprite, MirrorNode> entry = it.next();
+                if (entry.getValue().seenStamp != passStamp) {
+                    entry.getValue().drop(manager);
+                    it.remove();
+                }
             }
         }
         syncNsTotal += System.nanoTime() - startNs;

@@ -29,6 +29,8 @@ final class MirrorNode {
     private boolean visible;
     private boolean visibleSet;
     private String texturePath;
+    private java.io.File cachedFile;
+    private String cachedPath;
 
     MirrorNode(Sprite sprite) {
         this.sprite = sprite;
@@ -63,7 +65,12 @@ final class MirrorNode {
         Color color = look.getColor();
         float alpha = color.a * look.getAlpha();
         boolean vis = look.isVisible() && look.isLookVisible() && alpha > 0f;
-        String path = data.getFile().getAbsolutePath();
+        java.io.File file = data.getFile();
+        if (file != cachedFile) {
+            cachedFile = file;
+            cachedPath = file.getAbsolutePath();
+        }
+        String path = cachedPath;
         if (!hasEntity) {
             manager.obtainEntityImmediate(entityId);
             manager.writeTransformImmediate(entityId, cx, cy, rot, sx, sy, z);
