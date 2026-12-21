@@ -74,6 +74,8 @@ class AddBrickFragment : ListFragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        val density = resources.displayMetrics.density
+        listView.dividerHeight = maxOf(1, (6 * density).toInt())
         addHelpHeader(LayoutInflater.from(requireContext()))
     }
 
