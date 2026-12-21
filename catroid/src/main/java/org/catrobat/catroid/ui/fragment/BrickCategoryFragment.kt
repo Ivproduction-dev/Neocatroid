@@ -134,6 +134,9 @@ class BrickCategoryFragment : ListFragment() {
             if (deckShuffleAnimator == null) {
                 deckShuffleAnimator = DeckShuffleAnimator(list)
             }
+            for (index in 0 until list.childCount) {
+                list.getChildAt(index).alpha = 1f
+            }
             val anchor = PointF(list.width / 2f, list.height.toFloat())
             deckShuffleAnimator?.animateIn(anchor) {}
         }
@@ -167,6 +170,10 @@ class BrickCategoryFragment : ListFragment() {
         deckShuffleAnimator?.animateOut(anchor) {
             exiting = false
             if (isAdded) {
+                list.visibility = View.VISIBLE
+                for (index in 0 until list.childCount) {
+                    list.getChildAt(index).alpha = 0f
+                }
                 then()
             }
         }

@@ -594,7 +594,7 @@ public class SpriteActivity extends BaseActivity {
 				SnackbarUtil.showHintSnackbar(this, R.string.hint_scripts);
 				((BrickCategoryFragment) currentFragment).animateExit(null, () -> {
 					if (!isFinishing() && !isDestroyed()) {
-						getSupportFragmentManager().popBackStack();
+						getSupportFragmentManager().popBackStackImmediate();
 					}
 					return kotlin.Unit.INSTANCE;
 				});
@@ -603,7 +603,7 @@ public class SpriteActivity extends BaseActivity {
 				SnackbarUtil.showHintSnackbar(this, R.string.hint_category);
 			}
 
-			getSupportFragmentManager().popBackStack();
+			getSupportFragmentManager().popBackStackImmediate();
 			Fragment categoryFragment = getSupportFragmentManager()
 					.findFragmentByTag(BrickCategoryFragment.BRICK_CATEGORY_FRAGMENT_TAG);
 			if (categoryFragment instanceof BrickCategoryFragment) {

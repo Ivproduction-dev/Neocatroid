@@ -834,6 +834,7 @@ public class ScriptFragment extends ListFragment implements
 				.add(R.id.fragment_container, fragment, tag)
 				.addToBackStack(null)
 				.commit();
+		getParentFragmentManager().executePendingTransactions();
 	}
 
 	protected void prepareActionMode(int type) {
