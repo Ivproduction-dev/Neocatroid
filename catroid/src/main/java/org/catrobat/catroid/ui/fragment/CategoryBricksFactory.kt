@@ -889,7 +889,6 @@ import org.catrobat.catroid.content.bricks.WhenConditionBrick
 import org.catrobat.catroid.content.bricks.WhenTimeReachedBrick
 import org.catrobat.catroid.content.bricks.WhenFirebaseChangedBrick
 import org.catrobat.catroid.content.bricks.WhenFirebaseChildChangedBrick
-import org.catrobat.catroid.content.bricks.WhenFirestoreChangedBrick
 import org.catrobat.catroid.content.bricks.WhenGamepadButtonBrick
 import org.catrobat.catroid.content.bricks.WhenMouseButtonClickedBrick
 import org.catrobat.catroid.content.bricks.WhenMouseWheelScrolledBrick
@@ -911,12 +910,6 @@ import org.catrobat.catroid.content.bricks.WhenSceneExitedBrick
 import org.catrobat.catroid.content.bricks.WhenShakeBrick
 import org.catrobat.catroid.content.bricks.WhenTouchDownBrick
 import org.catrobat.catroid.content.bricks.WriteBaseBrick
-import org.catrobat.catroid.content.bricks.WriteFirestoreBrick
-import org.catrobat.catroid.content.bricks.UpdateFirestoreBrick
-import org.catrobat.catroid.content.bricks.AddFirestoreDocumentBrick
-import org.catrobat.catroid.content.bricks.ReadFirestoreBrick
-import org.catrobat.catroid.content.bricks.DeleteFirestoreBrick
-import org.catrobat.catroid.content.bricks.QueryFirestoreBrick
 import org.catrobat.catroid.content.bricks.WriteEmbroideryToFileBrick
 import org.catrobat.catroid.content.bricks.WriteListOnDeviceBrick
 import org.catrobat.catroid.content.bricks.WriteToFilesBrick
@@ -1211,7 +1204,6 @@ open class CategoryBricksFactory {
                 addIfMissing(WhenTcpDisconnectedBrick("server"))
                 addIfMissing(WhenHttpResponseReceivedBrick())
                 addIfMissing(WhenHttpRequestFailedBrick())
-                addIfMissing(WhenFirestoreChangedBrick())
                 addIfMissing(WhenFirebaseChangedBrick())
                 addIfMissing(WhenFirebaseChildChangedBrick())
                 addIfMissing(WhenMqttMessageBrick(WhenMqttMessageScript(Formula("room_1"))))
@@ -1260,7 +1252,9 @@ open class CategoryBricksFactory {
         return libraryBricks
     }
 
-    fun setupRecentBricksCategoryList(isBackgroundSprite: Boolean): List<Brick> = RecentBrickListManager.getInstance().getRecentBricks(isBackgroundSprite)
+    fun setupRecentBricksCategoryList(isBackgroundSprite: Boolean): List<Brick> =
+        RecentBrickListManager.getInstance().getRecentBricks(isBackgroundSprite)
+            .filter { !it.javaClass.simpleName.contains("Firestore") }
 
     protected open fun setupEventCategoryList(
         context: Context,
@@ -1367,7 +1361,6 @@ open class CategoryBricksFactory {
                 eventBrickList.add(WhenTcpDisconnectedBrick("server"))
                 eventBrickList.add(WhenHttpResponseReceivedBrick())
                 eventBrickList.add(WhenHttpRequestFailedBrick())
-                eventBrickList.add(WhenFirestoreChangedBrick())
                 eventBrickList.add(WhenMouseButtonClickedBrick())
                 eventBrickList.add(WhenMouseWheelScrolledBrick())
                 eventBrickList.add(WhenAIResponseBrick())
@@ -1431,7 +1424,6 @@ open class CategoryBricksFactory {
         eventBrickList.add(WhenBackgroundChangesBrick())
         eventBrickList.add(WhenHttpResponseReceivedBrick())
         eventBrickList.add(WhenHttpRequestFailedBrick())
-        eventBrickList.add(WhenFirestoreChangedBrick())
         eventBrickList.add(WhenFirebaseChangedBrick())
         eventBrickList.add(WhenFirebaseChildChangedBrick())
         eventBrickList.add(WhenMouseButtonClickedBrick())
@@ -3910,12 +3902,6 @@ void main() {
         internetBrickList.add(PushBaseBrick("firebase_id", "messages", "hello"))
         internetBrickList.add(UpdateBaseBrick("firebase_id", "user/name", "{\"nick\":\"Tom\"}"))
         internetBrickList.add(QueryBaseBrick("firebase_id", "messages", "score", "10", ""))
-        internetBrickList.add(WriteFirestoreBrick("firebase_id", "users/user1", "{\"nick\":\"Tom\"}"))
-        internetBrickList.add(ReadFirestoreBrick("firebase_id", "users/user1"))
-        internetBrickList.add(UpdateFirestoreBrick("firebase_id", "users/user1", "{\"nick\":\"Tom\"}"))
-        internetBrickList.add(DeleteFirestoreBrick("firebase_id", "users/user1"))
-        internetBrickList.add(QueryFirestoreBrick("firebase_id", "users", "score", "==", "10", "10"))
-        internetBrickList.add(AddFirestoreDocumentBrick("firebase_id", "messages", "{\"text\":\"hello\"}"))
         internetBrickList.add(UploadFileBrick(Formula("https://"), Formula("file.txt"), 0, Formula("application/"), 0))
         internetBrickList.add(WebRequestBrick(context.getString(R.string.brick_web_request_default_value)))
         internetBrickList.add(PostWebRequestBrick("https://api.calfire.com/v2/texts?limit=50&offset=200",
