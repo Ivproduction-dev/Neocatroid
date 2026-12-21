@@ -3071,6 +3071,10 @@
 <string formatted="false" name="brick_ask_label5">Default value</string>
 <string formatted="false" name="brick_ask_store">and store written answer in</string>
 <string formatted="false" name="brick_ask_default_question">What\'s your name?</string>
+<string formatted="false" name="ask_default_placeholder">Enter answer:</string>
+<string formatted="false" name="ask_default_ok">OK</string>
+<string formatted="false" name="ask_default_cancel">Cancel</string>
+<string formatted="false" name="ask_default_answer_name">Your answer</string>
 <string formatted="false" name="brick_ask_dialog_hint">"Enter your answer:"</string>
 <string formatted="false" name="brick_ask_dialog_submit">Submit answer</string>
 <string formatted="false" name="brick_ask_speech_label">Ask</string>

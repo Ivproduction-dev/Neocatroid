@@ -3864,6 +3864,10 @@
     <string formatted="false" name="brick_ask_label5">Значение по умолчанию</string>
     <string formatted="false" name="brick_ask_store">и сохранить написанный ответ в</string>
     <string formatted="false" name="brick_ask_default_question">Как тебя зовут?</string>
+    <string formatted="false" name="ask_default_placeholder">Введите ответ:</string>
+    <string formatted="false" name="ask_default_ok">OK</string>
+    <string formatted="false" name="ask_default_cancel">Отмена</string>
+    <string formatted="false" name="ask_default_answer_name">Ваш ответ</string>
     <string formatted="false" name="brick_ask_dialog_hint">"Введите ответ:"</string>
     <string formatted="false" name="brick_ask_dialog_submit">ОК</string>
     <string formatted="false" name="brick_ask_speech_label">Спросить</string>
