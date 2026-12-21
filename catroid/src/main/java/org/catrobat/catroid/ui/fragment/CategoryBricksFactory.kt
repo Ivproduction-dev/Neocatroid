@@ -567,6 +567,8 @@ import org.catrobat.catroid.content.bricks.RunVm2Brick
 import org.catrobat.catroid.content.bricks.RunningStitchBrick
 import org.catrobat.catroid.content.bricks.SaveBufferBrick
 import org.catrobat.catroid.content.bricks.SaveLookBrick
+import org.catrobat.catroid.content.bricks.SayBubbleBrick
+import org.catrobat.catroid.content.bricks.SayForBubbleBrick
 import org.catrobat.catroid.content.bricks.SaveLookFilesBrick
 import org.catrobat.catroid.content.bricks.SavePlotBrick
 import org.catrobat.catroid.content.bricks.SaveToInternalStorageBrick
@@ -820,6 +822,8 @@ import org.catrobat.catroid.content.bricks.TableToFloatBrick
 import org.catrobat.catroid.content.bricks.TapAtBrick
 import org.catrobat.catroid.content.bricks.TapForBrick
 import org.catrobat.catroid.content.bricks.TestBrick
+import org.catrobat.catroid.content.bricks.ThinkBubbleBrick
+import org.catrobat.catroid.content.bricks.ThinkForBubbleBrick
 import org.catrobat.catroid.content.bricks.ThreedAlignNormalBrick
 import org.catrobat.catroid.content.bricks.ThreedAttachObjectToBoneBrick
 import org.catrobat.catroid.content.bricks.ThreedBindBoneToObjectBrick
@@ -2108,6 +2112,12 @@ open class CategoryBricksFactory {
                 looksBrickList.add(ShowBrick())
                 looksBrickList.add(AskBrick(context.getString(R.string.brick_ask_default_question)))
                 looksBrickList.add(BigAskBrick(context.getString(R.string.brick_ask_default_question), context.getString(R.string.ask_default_placeholder), context.getString(R.string.ask_default_ok), context.getString(R.string.ask_default_cancel), context.getString(R.string.ask_default_answer_name)))
+                if (!isBackgroundSprite) {
+                    looksBrickList.add(SayBubbleBrick(context.getString(R.string.brick_say_bubble_default_value)))
+                    looksBrickList.add(SayForBubbleBrick(context.getString(R.string.brick_say_bubble_default_value), 1.0f))
+                    looksBrickList.add(ThinkBubbleBrick(context.getString(R.string.brick_think_bubble_default_value)))
+                    looksBrickList.add(ThinkForBubbleBrick(context.getString(R.string.brick_think_bubble_default_value), 1.0f))
+                }
                 looksBrickList.add(SetSizeForAllBrick(BrickValues.SET_SIZE_TO))
                 looksBrickList.add(SetTransparencyForAllBrick(BrickValues.SET_TRANSPARENCY))
                 looksBrickList.add(SetBrightnessForAllBrick(BrickValues.SET_BRIGHTNESS_TO))
@@ -2294,6 +2304,12 @@ open class CategoryBricksFactory {
         looksBrickList.add(ClearGraphicEffectBrick())
 
         looksBrickList.add(SubCategoryHeaderBrick(context.getString(R.string.subcategory_looks_dialogs), template))
+        if (!isBackgroundSprite) {
+            looksBrickList.add(SayBubbleBrick(context.getString(R.string.brick_say_bubble_default_value)))
+            looksBrickList.add(SayForBubbleBrick(context.getString(R.string.brick_say_bubble_default_value), 1.0f))
+            looksBrickList.add(ThinkBubbleBrick(context.getString(R.string.brick_think_bubble_default_value)))
+            looksBrickList.add(ThinkForBubbleBrick(context.getString(R.string.brick_think_bubble_default_value), 1.0f))
+        }
         looksBrickList.add(AskBrick(context.getString(R.string.brick_ask_default_question)))
         looksBrickList.add(BigAskBrick(context.getString(R.string.brick_ask_default_question), context.getString(R.string.ask_default_placeholder), context.getString(R.string.ask_default_ok), context.getString(R.string.ask_default_cancel), context.getString(R.string.ask_default_answer_name)))
         looksBrickList.add(ShowTextBrick(BrickValues.X_POSITION, BrickValues.Y_POSITION))
