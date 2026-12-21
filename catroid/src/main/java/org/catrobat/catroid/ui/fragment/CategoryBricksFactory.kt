@@ -83,6 +83,7 @@ import org.catrobat.catroid.content.bricks.FlipLookBrick
 import org.catrobat.catroid.content.bricks.MoveTowardsPointBrick
 import org.catrobat.catroid.content.bricks.RotateTowardsTargetBrick
 import org.catrobat.catroid.content.bricks.WaitFramesBrick
+import org.catrobat.catroid.content.bricks.BigAskBrick
 import org.catrobat.catroid.content.bricks.BindVmOutputBrick
 import org.catrobat.catroid.content.bricks.Brick
 import org.catrobat.catroid.content.bricks.BroadcastBrick
@@ -2103,6 +2104,8 @@ open class CategoryBricksFactory {
                 looksBrickList.add(ChangeSizeByNBrick(BrickValues.CHANGE_SIZE_BY))
                 looksBrickList.add(HideBrick())
                 looksBrickList.add(ShowBrick())
+                looksBrickList.add(AskBrick(context.getString(R.string.brick_ask_default_question)))
+                looksBrickList.add(BigAskBrick(context.getString(R.string.brick_ask_default_question), context.getString(R.string.ask_default_placeholder), context.getString(R.string.ask_default_ok), context.getString(R.string.ask_default_cancel), context.getString(R.string.ask_default_answer_name)))
                 looksBrickList.add(SetSizeForAllBrick(BrickValues.SET_SIZE_TO))
                 looksBrickList.add(SetTransparencyForAllBrick(BrickValues.SET_TRANSPARENCY))
                 looksBrickList.add(SetBrightnessForAllBrick(BrickValues.SET_BRIGHTNESS_TO))
@@ -2281,6 +2284,8 @@ open class CategoryBricksFactory {
         looksBrickList.add(ClearGraphicEffectBrick())
 
         looksBrickList.add(SubCategoryHeaderBrick(context.getString(R.string.subcategory_looks_dialogs), template))
+        looksBrickList.add(AskBrick(context.getString(R.string.brick_ask_default_question)))
+        looksBrickList.add(BigAskBrick(context.getString(R.string.brick_ask_default_question), context.getString(R.string.ask_default_placeholder), context.getString(R.string.ask_default_ok), context.getString(R.string.ask_default_cancel), context.getString(R.string.ask_default_answer_name)))
         looksBrickList.add(ShowTextBrick(BrickValues.X_POSITION, BrickValues.Y_POSITION))
         looksBrickList.add(ShowTextColorSizeAlignmentBrick(BrickValues.X_POSITION, BrickValues.Y_POSITION, BrickValues.RELATIVE_SIZE_IN_PERCENT, BrickValues.SHOW_VARIABLE_COLOR))
         looksBrickList.add(ShowTextRotationBrick())
@@ -2527,6 +2532,7 @@ open class CategoryBricksFactory {
                     ProjectManager.getInstance().currentProject.xmlHeader.islandscapeMode() -> dataBrickList.add(BackgroundRequestBrick(BrickValues.BACKGROUND_REQUEST_LANDSCAPE))
                     else -> dataBrickList.add(BackgroundRequestBrick(BrickValues.BACKGROUND_REQUEST))
                 }
+                dataBrickList.add(AskBrick(context.getString(R.string.brick_ask_default_question)))
                 if (SettingsFragment.isAISpeechRecognitionSharedPreferenceEnabled(context)) {
                     dataBrickList.add(AskSpeechBrick(context.getString(R.string.brick_ask_speech_default_question)))
                 }
@@ -2653,6 +2659,7 @@ open class CategoryBricksFactory {
             ProjectManager.getInstance().currentProject.xmlHeader.islandscapeMode() -> dataBrickList.add(BackgroundRequestBrick(BrickValues.BACKGROUND_REQUEST_LANDSCAPE))
             else -> dataBrickList.add(BackgroundRequestBrick(BrickValues.BACKGROUND_REQUEST))
         }
+        dataBrickList.add(AskBrick(context.getString(R.string.brick_ask_default_question)))
         dataBrickList.add(ListenMicroBrick("100"))
         if (SettingsFragment.isAISpeechRecognitionSharedPreferenceEnabled(context)) {
             dataBrickList.add(AskSpeechBrick(context.getString(R.string.brick_ask_speech_default_question)))
@@ -2999,6 +3006,7 @@ bot.polling()""", "myVar"))
         deviceBrickList.add(ShowToastBrick("Hello World"))
         deviceBrickList.add(CopyTextBrick("Котлета"))
         deviceBrickList.add(ListenMicroBrick("100"))
+        deviceBrickList.add(AskBrick(context.getString(R.string.brick_ask_default_question)))
         if (SettingsFragment.isAISpeechSynthetizationSharedPreferenceEnabled(context)) {
             deviceBrickList.add(SpeakBrick(context.getString(R.string.brick_speak_default_value)))
             deviceBrickList.add(SpeakAndWaitBrick(context.getString(R.string.brick_speak_default_value)))
