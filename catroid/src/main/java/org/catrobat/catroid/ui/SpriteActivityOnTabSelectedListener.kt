@@ -85,9 +85,12 @@ fun Activity?.removeTabLayout() {
             return
         }
 
-        val tabLayout = findViewById<View>(R.id.tab_layout)
-        val viewGroup = findViewById<ViewGroup>(R.id.activity_sprite)
-        viewGroup?.removeView(tabLayout)
+        val viewGroup = findViewById<ViewGroup>(R.id.activity_sprite) ?: return
+        for (index in viewGroup.childCount - 1 downTo 0) {
+            if (viewGroup.getChildAt(index).id == R.id.tab_layout) {
+                viewGroup.removeViewAt(index)
+            }
+        }
     }
 }
 
@@ -99,9 +102,29 @@ fun Activity?.addTabLayout(selectedTabPosition: Int) {
             return
         }
 
+        val gv = findViewById<ViewGroup?>(R.id.activity_sprite) ?: return
+        var existing: TabLayout? = null
+        for (index in gv.childCount - 1 downTo 0) {
+            val child = gv.getChildAt(index)
+            if (child.id == R.id.tab_layout) {
+                if (existing == null && child is TabLayout) {
+                    existing = child
+                } else {
+                    gv.removeViewAt(index)
+                }
+            }
+        }
+        if (existing != null) {
+            if (selectedTabPosition in FRAGMENT_SCRIPTS..FRAGMENT_SOUNDS &&
+                existing.selectedTabPosition != selectedTabPosition
+            ) {
+                existing.getTabAt(selectedTabPosition)?.select()
+            }
+            return
+        }
+
         val tabLayoutView = layoutInflater.inflate(R.layout.layout_tabs_sprite_activity, null)
-        val gv = findViewById<ViewGroup?>(R.id.activity_sprite)
-        gv?.addView(tabLayoutView, 1)
+        gv.addView(tabLayoutView, 1)
         val tabLayout = findViewById<TabLayout?>(R.id.tab_layout)
         tabLayout?.getTabAt(FRAGMENT_SCRIPTS)?.contentDescription =
             getString(R.string.neo_tab_scripts)
