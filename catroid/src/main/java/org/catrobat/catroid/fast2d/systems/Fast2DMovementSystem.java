@@ -15,12 +15,22 @@ public class Fast2DMovementSystem extends IteratingSystem {
         super(Aspect.all(TransformComponent.class, MovementComponent.class));
     }
 
+    private float delta;
+    private boolean deltaFinite;
+
+    @Override
+    protected void begin() {
+        delta = world.getDelta();
+        deltaFinite = Float.isFinite(delta);
+    }
+
     @Override
     protected void process(int entityId) {
-        TransformComponent t = mTransform.get(entityId);
         MovementComponent m = mMovement.get(entityId);
-
-        float delta = world.getDelta();
+        if (deltaFinite && m.velocityX == 0f && m.velocityY == 0f && m.gravityY == 0f && m.angularVelocity == 0f) {
+            return;
+        }
+        TransformComponent t = mTransform.get(entityId);
 
         m.velocityY += m.gravityY * delta;
         t.x += m.velocityX * delta;

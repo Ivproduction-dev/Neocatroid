@@ -42,8 +42,11 @@ public class Fast2DPhysicsSystem extends IteratingSystem {
 
         int maxSteps = 3;
 
+        boolean hasBodies = physicsWorld.getBodyCount() > 0;
         while (accumulator >= TIME_STEP && maxSteps > 0) {
-            physicsWorld.step(TIME_STEP, 4, 1);
+            if (hasBodies) {
+                physicsWorld.step(TIME_STEP, 4, 1);
+            }
             accumulator -= TIME_STEP;
             maxSteps--;
         }
