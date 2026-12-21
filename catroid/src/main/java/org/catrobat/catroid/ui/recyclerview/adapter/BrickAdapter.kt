@@ -244,17 +244,28 @@ class BrickAdapter(val sprite: Sprite) :
         val useIndentation = getUseIndentation(parent.context)
         val depth = if (useIndentation) getBrickDepth(item) else 0
 
+        val reusableChild: View? = when {
+            item is GhostSuggestionBrick -> null
+            convertView == null || convertView.tag !== item -> null
+            convertView.getTag(R.id.brick_view_data_version) as? Long != dataVersion -> null
+            convertView is IndentedBrickLayout ->
+                if (convertView.childCount == 1) convertView.getChildAt(0) else null
+            depth <= 0 -> convertView
+            else -> null
+        }
         val itemView: View =
-            if (convertView != null && convertView.tag === item
-                && convertView.getTag(R.id.brick_view_data_version) as? Long == dataVersion
-                && convertView !is IndentedBrickLayout && depth <= 0) {
-                convertView
+            if (reusableChild != null) {
+                if (item is FormulaBrick && item.view === reusableChild) {
+                    item.refreshFormulaViews()
+                }
+                reusableChild
             } else try {
                 item.getView(parent.context)
             } catch (e: Exception) {
                 Log.e("BrickAdapter", "Failed to render ${item.javaClass.name}", e)
                 createUnknownView(item.javaClass.name, parent)
             }
+        itemView.tag = item
         itemView.setTag(R.id.brick_view_data_version, dataVersion)
 
         clearHighlights(itemView as ViewGroup)
@@ -386,6 +397,8 @@ class BrickAdapter(val sprite: Sprite) :
             val existingParent = itemView.parent
             if (existingParent is IndentedBrickLayout) {
                 existingParent.setDepth(depthForWrapper)
+                existingParent.tag = item
+                existingParent.setTag(R.id.brick_view_data_version, dataVersion)
                 return sanitizeListViewReturn(existingParent)
             } else {
                 (existingParent as? ViewGroup)?.removeView(itemView)
@@ -406,6 +419,7 @@ class BrickAdapter(val sprite: Sprite) :
                 indentedLayout.layout(0, 0, indentedLayout.measuredWidth, indentedLayout.measuredHeight)
 
                 indentedLayout.tag = item
+                indentedLayout.setTag(R.id.brick_view_data_version, dataVersion)
                 return sanitizeListViewReturn(indentedLayout)
             }
         }

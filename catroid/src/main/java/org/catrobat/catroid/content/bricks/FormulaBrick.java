@@ -216,6 +216,15 @@ public abstract class FormulaBrick extends BrickBaseType implements View.OnClick
 	@Override
 	public View getView(Context context) {
 		super.getView(context);
+		refreshFormulaViews();
+		return view;
+	}
+
+	public void refreshFormulaViews() {
+		if (view == null) {
+			return;
+		}
+		Context context = view.getContext();
 		for (BiMap.Entry<FormulaField, Integer> entry : brickFieldToTextViewIdMap.entrySet()) {
 			TextView formulaFieldView = view.findViewById(entry.getValue());
 			if (formulaFieldView == null) {
@@ -230,7 +239,6 @@ public abstract class FormulaBrick extends BrickBaseType implements View.OnClick
 					FormulaSpannableStringBuilder.buildSpannableFormulaString(view.getContext(), text,
 							formulaFieldView.getTextSize()), TextView.BufferType.SPANNABLE);
 		}
-		return view;
 	}
 
 	public void setClickListeners() {
