@@ -133,8 +133,8 @@ public class PhysicsLook extends Look {
 			return;
 		}
 		if (null != physicsObject) {
-			physicsObject.setX(applyCenterOffset(x, true, true));
-			physicsObject.setY(applyCenterOffset(y, false, true));
+			physicsObject.setPosition(applyCenterOffset(x, true, true),
+					applyCenterOffset(y, false, true));
 		}
 	}
 
@@ -191,11 +191,12 @@ public class PhysicsLook extends Look {
 
 	@Override
 	public float getMotionDirectionInUserInterfaceDimensionUnit() {
-		if (physicsObject == null || physicsObject.getVelocity() == null || !isLookMoving()) {
+		Vector2 velocity = physicsObject != null ? physicsObject.getVelocity() : null;
+		if (velocity == null || !isLookMoving()) {
 			return super.getMotionDirectionInUserInterfaceDimensionUnit();
 		}
 		float motionDirection = DEGREE_UI_OFFSET - (float) Math.toDegrees(
-				Math.atan2(physicsObject.getVelocity().y, physicsObject.getVelocity().x));
+				Math.atan2(velocity.y, velocity.x));
 		return breakDownCatroidAngle(motionDirection);
 	}
 
@@ -235,9 +236,9 @@ public class PhysicsLook extends Look {
 		if(physicsObject == null) {
 			return super.getRotation();
 		}
-		super.setRotation((physicsObject.getDirection() % FULL_CIRCLE_DEGREE));
-		float rotation = super.getRotation();
 		float realRotation = physicsObject.getDirection() % FULL_CIRCLE_DEGREE;
+		super.setRotation(realRotation);
+		float rotation = super.getRotation();
 		if (realRotation < 0) {
 			realRotation += FULL_CIRCLE_DEGREE;
 		}
@@ -290,13 +291,11 @@ public class PhysicsLook extends Look {
 
 	@Override
 	public void setScale(float scaleX, float scaleY) {
-		Vector2 oldScales = new Vector2(getScaleX(), getScaleY());
-
 		int scaleXComp = Math.round(scaleX * SCALE_FACTOR_ACCURACY);
 		int scaleYComp = Math.round(scaleY * SCALE_FACTOR_ACCURACY);
 
-		int oldScaleXComp = Math.round(oldScales.x * SCALE_FACTOR_ACCURACY);
-		int oldScaleYComp = Math.round(oldScales.y * SCALE_FACTOR_ACCURACY);
+		int oldScaleXComp = Math.round(getScaleX() * SCALE_FACTOR_ACCURACY);
+		int oldScaleYComp = Math.round(getScaleY() * SCALE_FACTOR_ACCURACY);
 		if (scaleXComp == oldScaleXComp && scaleYComp == oldScaleYComp) {
 			return;
 		}
