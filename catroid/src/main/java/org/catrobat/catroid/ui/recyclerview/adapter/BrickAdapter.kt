@@ -525,24 +525,29 @@ class BrickAdapter(val sprite: Sprite) :
         }
 
         (brickViewContainer as? BrickLayout)?.let { brickLayout ->
-            fun neighbourDepth(from: Int, step: Int): Int? {
+            fun neighbourItem(from: Int, step: Int): Brick? {
                 var index = from
                 while (index in items.indices) {
                     val neighbour = items[index]
                     if (neighbour !is GhostSuggestionBrick) {
-                        return if (useIndentation) getBrickDepth(neighbour) else 0
+                        return neighbour
                     }
                     index += step
                 }
                 return null
             }
+            fun neighbourDepth(neighbour: Brick?): Int? {
+                return neighbour?.let { if (useIndentation) getBrickDepth(it) else 0 }
+            }
             val excluded = item is GhostSuggestionBrick || item is NoneBrick ||
                 item is EmptyEventBrick || item.javaClass.simpleName == "NoteBrick"
-            val previousDepth = neighbourDepth(position - 1, -1)
-            val nextDepth = neighbourDepth(position + 1, 1)
+            val previousItem = neighbourItem(position - 1, -1)
+            val nextItem = neighbourItem(position + 1, 1)
+            val previousDepth = neighbourDepth(previousItem)
+            val nextDepth = neighbourDepth(nextItem)
             brickLayout.setNotchClosed(
-                !excluded && item !is ScriptBrick && previousDepth != null && previousDepth != depth,
-                !excluded && nextDepth != null && nextDepth != depth
+                !excluded && item !is ScriptBrick && (previousDepth == null || previousDepth != depth),
+                !excluded && (nextDepth == null || nextDepth != depth || nextItem is ScriptBrick)
             )
         }
 

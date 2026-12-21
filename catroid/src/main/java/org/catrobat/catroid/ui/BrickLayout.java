@@ -40,13 +40,13 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Spinner;
 import android.graphics.drawable.Drawable;
-import android.graphics.drawable.NinePatchDrawable;
 import android.widget.Spinner;
 import android.widget.TextView;
 
 import androidx.core.content.ContextCompat;
 
 import org.catrobat.catroid.R;
+import org.catrobat.catroid.common.Constants;
 import org.catrobat.catroid.common.SharedPreferenceKeys;
 
 import java.util.LinkedList;
@@ -637,9 +637,10 @@ public class BrickLayout extends ViewGroup {
 		float density = getResources().getDisplayMetrics().density;
 		float notchLeft = 9.5f * density;
 		float notchRight = 36.5f * density;
-		boolean ninePatch = getBackground() instanceof NinePatchDrawable;
-		float topNotchDepth = (ninePatch ? 5.5f : 4.5f) * density;
-		float bottomNotchDepth = (ninePatch ? 8.5f : 4.5f) * density;
+		boolean soft = Constants.SOFT_BRICK_BACKGROUNDS == 1;
+		float topNotchDepth = (soft ? 10f : 6f) * density;
+		float bottomNotchDepth = (soft ? 8.5f : 4.5f) * density;
+		float bottomBaseDepth = (soft ? 3.5f : 2.5f) * density;
 		if (bottomNotchClose > 0f) {
 			int saveCount = canvas.save();
 			canvas.clipOutRect(notchLeft, getHeight() - bottomNotchDepth * bottomNotchClose,
@@ -647,6 +648,15 @@ public class BrickLayout extends ViewGroup {
 			super.draw(canvas);
 			canvas.restoreToCount(saveCount);
 			float borderY = getHeight() - bottomNotchDepth * bottomNotchClose;
+			Drawable bottomBackground = getBackground();
+			if (bottomBackground != null) {
+				int baseSaveCount = canvas.save();
+				canvas.clipRect(notchLeft, borderY - bottomBaseDepth * bottomNotchClose,
+						notchRight, borderY);
+				canvas.translate(0, bottomBaseDepth * 2f * bottomNotchClose);
+				bottomBackground.draw(canvas);
+				canvas.restoreToCount(baseSaveCount);
+			}
 			Paint shadowPaint = createPaint(0xFF000000);
 			shadowPaint.setAlpha((int) (70 * bottomNotchClose));
 			shadowPaint.setStrokeWidth(1.2f * density);
