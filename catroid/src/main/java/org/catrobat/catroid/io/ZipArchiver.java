@@ -86,6 +86,14 @@ public class ZipArchiver {
 	}
 
 	public void zipDedup(File archive, File[] files) throws IOException {
+		zipDedupWithExtraEntry(archive, files, null, null);
+	}
+
+	// Как zipDedup, но в архив добавляется одна запись из памяти, которой
+	// нет на диске, например author_signature.json. Файл с тем же именем в
+	// корне проекта при этом в архив не кладётся, чтобы не было дублей.
+	public void zipDedupWithExtraEntry(File archive, File[] files, String extraEntryName,
+			byte[] extraEntryBytes) throws IOException {
 		java.security.MessageDigest md5;
 		try {
 			md5 = java.security.MessageDigest.getInstance("MD5");
@@ -100,11 +108,17 @@ public class ZipArchiver {
 		ZipOutputStream zipOutputStream = new ZipOutputStream(fileOutputStream);
 		try {
 			zipOutputStream.setLevel(COMPRESSION_LEVEL);
-			writeDedupEntriesToStream(zipOutputStream, Arrays.asList(files), "", md5, seenHashes, duplicates);
+			writeDedupEntriesToStream(zipOutputStream, Arrays.asList(files), "", md5, seenHashes, duplicates,
+					extraEntryName);
 			if (!duplicates.isEmpty()) {
 				String manifest = buildDedupManifest(duplicates);
 				zipOutputStream.putNextEntry(new ZipEntry("dedup_manifest.json"));
 				zipOutputStream.write(manifest.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+				zipOutputStream.closeEntry();
+			}
+			if (extraEntryName != null && extraEntryBytes != null) {
+				zipOutputStream.putNextEntry(new ZipEntry(extraEntryName));
+				zipOutputStream.write(extraEntryBytes);
 				zipOutputStream.closeEntry();
 			}
 		} finally {
@@ -126,7 +140,8 @@ public class ZipArchiver {
 	}
 
 	private void writeDedupEntriesToStream(ZipOutputStream zipOutputStream, List<File> files, String parentDir,
-			java.security.MessageDigest md5, Map<String, String> seenHashes, List<String[]> duplicates) throws IOException {
+			java.security.MessageDigest md5, Map<String, String> seenHashes, List<String[]> duplicates,
+			String skipRootEntryName) throws IOException {
 		for (File file : files) {
 			if (!file.exists()) {
 				throw new FileNotFoundException("File: " + file.getAbsolutePath() + " does NOT exist.");
@@ -136,11 +151,14 @@ public class ZipArchiver {
 			}
 			if (file.isDirectory()) {
 				writeDedupEntriesToStream(zipOutputStream, Arrays.asList(file.listFiles()), parentDir
-						+ file.getName() + "/", md5, seenHashes, duplicates);
+						+ file.getName() + "/", md5, seenHashes, duplicates, skipRootEntryName);
 				continue;
 			}
 
 			String relativePath = parentDir + file.getName();
+			if (skipRootEntryName != null && relativePath.equals(skipRootEntryName)) {
+				continue;
+			}
 			String hash = computeMd5(file, md5);
 			String existingPath = seenHashes.get(hash);
 			if (existingPath != null) {

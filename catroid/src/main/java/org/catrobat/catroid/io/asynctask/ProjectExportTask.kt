@@ -6,6 +6,7 @@ import android.util.Log
 import kotlinx.coroutines.*
 
 import org.catrobat.catroid.utils.notifications.NotificationData
+import org.catrobat.catroid.io.AuthorSignature
 import org.catrobat.catroid.io.ZipArchiver
 import org.catrobat.catroid.utils.notifications.StatusBarNotificationManager
 import org.catrobat.catroid.R
@@ -51,7 +52,17 @@ class ProjectExportTask(
         }
         try {
             progressListener?.onPhaseChanged(ExportPhase.ZIPPING)
-            ZipArchiver().zipDedup(cacheFile, projectDir.listFiles() ?: emptyArray())
+            val signatureBytes = AuthorSignature.signProject(context, projectDir)
+            if (signatureBytes != null) {
+                ZipArchiver().zipDedupWithExtraEntry(
+                    cacheFile,
+                    projectDir.listFiles() ?: emptyArray(),
+                    AuthorSignature.SIGNATURE_FILE_NAME,
+                    signatureBytes
+                )
+            } else {
+                ZipArchiver().zipDedup(cacheFile, projectDir.listFiles() ?: emptyArray())
+            }
 
             if (password != null && password.isNotEmpty()) {
                 val encryptedFile = File(Constants.CACHE_DIRECTORY, "$projectFileName.enc")

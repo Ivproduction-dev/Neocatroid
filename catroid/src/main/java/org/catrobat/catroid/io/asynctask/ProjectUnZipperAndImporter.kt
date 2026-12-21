@@ -43,6 +43,7 @@ import org.catrobat.catroid.content.Project
 import org.catrobat.catroid.content.backwardcompatibility.ProjectMetaDataParser
 import org.catrobat.catroid.io.StorageOperations
 import org.catrobat.catroid.io.XstreamSerializer
+import org.catrobat.catroid.io.AuthorSignature
 import org.catrobat.catroid.io.ZipArchiver
 import org.catrobat.catroid.io.ProjectCrypto
 import org.catrobat.catroid.apkbuild.ProtectedProjectPayload
@@ -240,6 +241,9 @@ private fun ProjectUnZipperAndImporter.unzipAndImportProject(projectZipFile: Fil
         } catch (e: Exception) {
             Log.e(TAG, "Matryoshka check failed, continuing with raw project", e)
         }
+        // Подпись автора только помечается, импорт не блокируется ни для
+        // старых проектов без подписи, ни для битой подписи
+        showAuthorSignatureMark(cachedProjectDir)
         val codeXml = File(cachedProjectDir, Constants.CODE_XML_FILE_NAME)
         val initLunoTxt = File(cachedProjectDir, "init.luno.txt")
         val initLunoBin = File(cachedProjectDir, "init.bin")
@@ -400,6 +404,33 @@ private fun ProjectUnZipperAndImporter.importStandardProject(cachedProjectDir: F
         Log.e(TAG, "Copy failed at phase '${destinationDirectory.absolutePath}': ${e.message}", e)
         errorWhileImporting(cachedProjectDir, destinationDirectory)
         null
+    }
+}
+
+private fun ProjectUnZipperAndImporter.showAuthorSignatureMark(projectDir: File) {
+    val ctx = importContext ?: return
+    try {
+        val result = AuthorSignature.verifyProject(ctx, projectDir)
+        val fingerprint = result.fingerprint?.let { AuthorSignature.formatFingerprint(it) }
+        val message = when (result.status) {
+            AuthorSignature.Status.UNSIGNED -> "Проект без подписи автора"
+            AuthorSignature.Status.VALID_NEW_AUTHOR ->
+                "Новый автор, отпечаток запомнен:\n$fingerprint"
+            AuthorSignature.Status.VALID_KNOWN_AUTHOR ->
+                "Автор подтверждён по отпечатку:\n$fingerprint"
+            AuthorSignature.Status.INVALID ->
+                if (fingerprint != null) {
+                    "Подпись автора не совпала, проект импортируется без доверия:\n$fingerprint"
+                } else {
+                    "Подпись автора не совпала, проект импортируется без доверия"
+                }
+        }
+        Log.i(TAG, "Author signature: ${result.status} $fingerprint")
+        Handler(Looper.getMainLooper()).post {
+            Toast.makeText(ctx.applicationContext, message, Toast.LENGTH_LONG).show()
+        }
+    } catch (e: Exception) {
+        Log.w(TAG, "Author signature check failed, importing anyway", e)
     }
 }
 
