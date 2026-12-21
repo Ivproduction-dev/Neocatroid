@@ -3868,6 +3868,13 @@
     <string formatted="false" name="ask_default_ok">OK</string>
     <string formatted="false" name="ask_default_cancel">Отмена</string>
     <string formatted="false" name="ask_default_answer_name">Ваш ответ</string>
+    <string formatted="false" name="cbf_dialog_title">Фижма</string>
+    <string formatted="false" name="cbf_dialog_answer">введите ваш ответ</string>
+    <string formatted="false" name="cbf_dialog_yes">Да</string>
+    <string formatted="false" name="cbf_dialog_later">Позже</string>
+    <string formatted="false" name="cbf_dialog_no">Нет</string>
+    <string formatted="false" name="cbf_dialog_edit_hint">это текстовое поле</string>
+    <string formatted="false" name="cbf_dialog_radio_hint">это выбор</string>
     <string formatted="false" name="brick_ask_dialog_hint">"Введите ответ:"</string>
     <string formatted="false" name="brick_ask_dialog_submit">ОК</string>
     <string formatted="false" name="brick_ask_speech_label">Спросить</string>

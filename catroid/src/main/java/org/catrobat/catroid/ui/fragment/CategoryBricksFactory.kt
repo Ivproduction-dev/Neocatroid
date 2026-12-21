@@ -141,6 +141,7 @@ import org.catrobat.catroid.content.bricks.Create3dJumpButtonBrick
 import org.catrobat.catroid.content.bricks.Create3dObjectBrick
 import org.catrobat.catroid.content.bricks.CreateBufferBrick
 import org.catrobat.catroid.content.bricks.CreateCubeBrick
+import org.catrobat.catroid.content.bricks.CreateDialogBrick
 import org.catrobat.catroid.content.bricks.CreateDiskBrick
 import org.catrobat.catroid.content.bricks.CreateDistanceJointBrick
 import org.catrobat.catroid.content.bricks.CreateFloatBrick
@@ -715,6 +716,7 @@ import org.catrobat.catroid.content.bricks.SetYBrick
 import org.catrobat.catroid.content.bricks.SewUpBrick
 import org.catrobat.catroid.content.bricks.ShaderBrick
 import org.catrobat.catroid.content.bricks.ShowBrick
+import org.catrobat.catroid.content.bricks.ShowDialogBrick
 import org.catrobat.catroid.content.bricks.ShowNotificationBrick
 import org.catrobat.catroid.content.bricks.PlaySpritesheetBrick
 import org.catrobat.catroid.content.bricks.PrepareNotificationBrick
@@ -2176,6 +2178,14 @@ open class CategoryBricksFactory {
                 looksBrickList.add(EditLookBrick())
                 looksBrickList.add(CopyLookBrick(context.getString(R.string.brick_copy_look_name)))
                 looksBrickList.add(DeleteLookBrick())
+                looksBrickList.add(CreateDialogBrick("myDialog", context.getString(R.string.cbf_dialog_title), context.getString(R.string.cbf_dialog_answer)))
+                looksBrickList.add(SetPositiveBrick("myDialog", context.getString(R.string.cbf_dialog_yes)))
+                looksBrickList.add(SetNeutralBrick("myDialog", context.getString(R.string.cbf_dialog_later)))
+                looksBrickList.add(SetNegativeBrick("myDialog", context.getString(R.string.cbf_dialog_no)))
+                looksBrickList.add(AddEditBrick("myDialog", context.getString(R.string.cbf_dialog_edit_hint)))
+                looksBrickList.add(AddRadioBrick("myDialog", context.getString(R.string.cbf_dialog_radio_hint)))
+                looksBrickList.add(SetCallbackBrick("myDialog"))
+                looksBrickList.add(ShowDialogBrick("myDialog"))
                 looksBrickList.add(SquareBrick("square", "#ff0000", 0f, 0f, 100f, 100f, 1f, 0f, 0f))
                 looksBrickList.add(DelSquareBrick("square"))
 
@@ -2291,6 +2301,14 @@ open class CategoryBricksFactory {
         looksBrickList.add(ShowTextRotationBrick())
         looksBrickList.add(SetTextBrick(0, 0, "Hello!"))
         looksBrickList.add(LocalizeSpritesBrick())
+        looksBrickList.add(CreateDialogBrick("myDialog", context.getString(R.string.cbf_dialog_title), context.getString(R.string.cbf_dialog_answer)))
+        looksBrickList.add(SetPositiveBrick("myDialog", context.getString(R.string.cbf_dialog_yes)))
+        looksBrickList.add(SetNeutralBrick("myDialog", context.getString(R.string.cbf_dialog_later)))
+        looksBrickList.add(SetNegativeBrick("myDialog", context.getString(R.string.cbf_dialog_no)))
+        looksBrickList.add(AddEditBrick("myDialog", context.getString(R.string.cbf_dialog_edit_hint)))
+        looksBrickList.add(AddRadioBrick("myDialog", context.getString(R.string.cbf_dialog_radio_hint)))
+        looksBrickList.add(SetCallbackBrick("myDialog"))
+        looksBrickList.add(ShowDialogBrick("myDialog"))
 
         looksBrickList.add(SubCategoryHeaderBrick(context.getString(R.string.subcategory_looks_camera2d), template))
         looksBrickList.add(SetCameraFocusPointBrick())
