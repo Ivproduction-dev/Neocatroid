@@ -42,6 +42,7 @@ import java.util.Locale;
 public class ProjectAdapter extends ExtendedRVAdapter<ProjectData> {
 
 	private ProjectAndSceneScreenshotLoader loader;
+	private final java.util.Map<String, Object[]> detailsCache = new java.util.HashMap<>();
 
 	public ProjectAdapter(List<ProjectData> items) {
 		super(items);
@@ -58,8 +59,19 @@ public class ProjectAdapter extends ExtendedRVAdapter<ProjectData> {
 		ProjectData item = items.get(position);
 
 		holder.title.setText(item.getName());
+		String cacheKey = item.getDirectory().getAbsolutePath();
+		long dirModified = item.getDirectory().lastModified();
+		Object[] cached = detailsCache.get(cacheKey);
+		if (cached == null || (Long) cached[0] != dirModified) {
+			cached = new Object[] {dirModified,
+					loader.getScreenshotSceneName(item.getDirectory()), null};
+			if (detailsCache.size() > 512) {
+				detailsCache.clear();
+			}
+			detailsCache.put(cacheKey, cached);
+		}
 		loader.loadAndShowScreenshot(item.getDirectory().getName(),
-				loader.getScreenshotSceneName(item.getDirectory()),
+				(String) cached[1],
 				false,
 				holder.image);
 
@@ -78,10 +90,13 @@ public class ProjectAdapter extends ExtendedRVAdapter<ProjectData> {
 				lastAccess = DateFormat.getDateInstance(DateFormat.MEDIUM).format(lastModified);
 			}
 
+			if (cached[2] == null) {
+				cached[2] = FileMetaDataExtractor.getSizeAsString(item.getDirectory(), context);
+			}
 			holder.details.setText(String.format(Locale.getDefault(),
 					context.getString(R.string.project_details),
 					lastAccess,
-					FileMetaDataExtractor.getSizeAsString(item.getDirectory(), context)));
+					(String) cached[2]));
 			holder.details.setVisibility(View.VISIBLE);
 		} else {
 			holder.details.setVisibility(View.GONE);
