@@ -32,7 +32,9 @@ import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 
 import ar.com.hjg.pngj.IImageLine;
 import ar.com.hjg.pngj.PngReader;
@@ -250,6 +252,68 @@ public final class ImageEditing {
 		}
 		pngr.close();
 		return "";
+	}
+
+	public static Map<String, String> readMetaDataStringsFromPNG(String absolutePath, String... keys) throws PngjException {
+		Map<String, String> result = new HashMap<>();
+		java.util.Set<String> seen = new java.util.HashSet<>();
+		for (String key : keys) {
+			result.put(key, "");
+		}
+		PngReader pngr = new PngReader(new File(absolutePath));
+		try {
+			pngr.readSkippingAllRows();
+			for (PngChunk c : pngr.getChunksList().getChunks()) {
+				if (!ChunkHelper.isText(c)) {
+					continue;
+				}
+				PngChunkTextVar ct = (PngChunkTextVar) c;
+				if (result.containsKey(ct.getKey()) && seen.add(ct.getKey())) {
+					result.put(ct.getKey(), ct.getVal());
+				}
+			}
+		} finally {
+			pngr.close();
+		}
+		return result;
+	}
+
+	public static synchronized void writeMetaDataStringsToPNG(String absolutePath, Map<String, String> values) {
+		if (values.size() == 1) {
+			Map.Entry<String, String> entry = values.entrySet().iterator().next();
+			writeMetaDataStringToPNG(absolutePath, entry.getKey(), entry.getValue());
+			return;
+		}
+		File oldFile = new File(absolutePath);
+		if (!absolutePath.toLowerCase(Locale.US).endsWith(".png")) {
+			return;
+		}
+		try {
+			String tempFilename = absolutePath.substring(0, absolutePath.length() - 4) + "___temp.png";
+			File newFile = new File(tempFilename);
+			PngReader pngr = new PngReader(oldFile);
+			PngWriter pngw = new PngWriter(newFile, pngr.imgInfo, true);
+			pngw.copyChunksFrom(pngr.getChunksList(), ChunkCopyBehaviour.COPY_ALL);
+			for (Map.Entry<String, String> entry : values.entrySet()) {
+				pngw.getMetadata().setText(entry.getKey(), entry.getValue());
+			}
+			for (int row = 0; row < pngr.imgInfo.rows; row++) {
+				IImageLine l1 = pngr.readRow();
+				pngw.writeRow(l1);
+			}
+			pngr.end();
+			pngw.end();
+			if (!oldFile.delete()) {
+				Log.e(TAG, "writeMetaDataStringsToPNG: Failed to delete old file");
+			}
+			if (!newFile.renameTo(new File(absolutePath))) {
+				Log.e(TAG, "writeMetaDataStringsToPNG: Failed to rename new file");
+			}
+		} catch (PngjInputException e) {
+			Log.w(TAG, "Tried to write metadata to a non-PNG or corrupted file: " + absolutePath);
+		} catch (Exception e) {
+			Log.e(TAG, "Generic error while writing PNG metadata for: " + absolutePath, e);
+		}
 	}
 
 	public static synchronized void writeMetaDataStringToPNG(String absolutePath, String key, String value) {

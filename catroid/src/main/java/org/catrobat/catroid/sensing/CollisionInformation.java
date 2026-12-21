@@ -43,7 +43,9 @@ import org.catrobat.catroid.utils.PolygonDecomposer;
 import java.lang.reflect.Array;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -56,9 +58,9 @@ public class CollisionInformation {
 	private static final String TAG = CollisionInformation.class.getSimpleName();
 	private static final String TAG_COLLISION_POLYGON = "CollisionPolygon";
 
-	public Polygon[] collisionPolygons;
+	public volatile Polygon[] collisionPolygons;
 	public Thread collisionPolygonCalculationThread;
-	private boolean isCalculationThreadCancelled = true;
+	private volatile boolean isCalculationThreadCancelled = true;
 	private LookData lookData;
 
 	private Pair<Integer, Integer> leftBubblePos;
@@ -171,7 +173,7 @@ public class CollisionInformation {
 
 		final int MIN_SIZE_FOR_COMPLEX_COLLISION = 100;
 
-		ArrayList<ArrayList<CollisionPolygonVertex>> boundingPolygon = createBoundingPolygonVertices(path, lookData);
+		ArrayList<ArrayList<CollisionPolygonVertex>> boundingPolygon = createBoundingPolygonVertices(path, lookData, bitmap);
 		if (boundingPolygon.size() == 0) {
 			if (bitmap != null) {
 				collisionPolygons = createCollisionPolygonByHitbox(bitmap);
@@ -279,7 +281,12 @@ public class CollisionInformation {
 
 	public static ArrayList<ArrayList<CollisionPolygonVertex>> createBoundingPolygonVertices(String absoluteBitmapPath,
 			LookData lookData) {
-		Bitmap bitmap = BitmapFactory.decodeFile(absoluteBitmapPath);
+		return createBoundingPolygonVertices(absoluteBitmapPath, lookData, null);
+	}
+
+	public static ArrayList<ArrayList<CollisionPolygonVertex>> createBoundingPolygonVertices(String absoluteBitmapPath,
+			LookData lookData, Bitmap decodedBitmap) {
+		Bitmap bitmap = decodedBitmap != null ? decodedBitmap : BitmapFactory.decodeFile(absoluteBitmapPath);
 		if (bitmap == null) {
 			Log.e(TAG_COLLISION_POLYGON, "bitmap " + absoluteBitmapPath + " is null. Cannot create Collision " + "polygon");
 			return new ArrayList<>();
@@ -529,8 +536,10 @@ public class CollisionInformation {
 		}
 		if (metaToWrite.length() > 0) {
 			metaToWrite = new StringBuilder(metaToWrite.substring(0, metaToWrite.length() - 1));
-			ImageEditing.writeMetaDataStringToPNG(absolutePath, Constants.COLLISION_PNG_META_TAG_KEY, metaToWrite.toString());
-			ImageEditing.writeMetaDataStringToPNG(absolutePath, Constants.COLLISION_PNG_META_VERSION_KEY, Constants.LATEST_COLLISION_VERSION);
+			Map<String, String> meta = new LinkedHashMap<>();
+			meta.put(Constants.COLLISION_PNG_META_TAG_KEY, metaToWrite.toString());
+			meta.put(Constants.COLLISION_PNG_META_VERSION_KEY, Constants.LATEST_COLLISION_VERSION);
+			ImageEditing.writeMetaDataStringsToPNG(absolutePath, meta);
 		}
 	}
 
@@ -538,15 +547,16 @@ public class CollisionInformation {
 		String metadata;
 		String version;
 		try {
-			version = ImageEditing.readMetaDataStringFromPNG(absolutePath, Constants.COLLISION_PNG_META_VERSION_KEY);
+			Map<String, String> meta = ImageEditing.readMetaDataStringsFromPNG(absolutePath,
+					Constants.COLLISION_PNG_META_VERSION_KEY, Constants.COLLISION_PNG_META_TAG_KEY);
+			version = meta.get(Constants.COLLISION_PNG_META_VERSION_KEY);
 
 			if (!Constants.LATEST_COLLISION_VERSION.equals(version)) {
 				Log.i(TAG, "Old or invalid collision cache version detected. Forcing regeneration.");
 				return new Polygon[0];
 			}
 
-
-			metadata = ImageEditing.readMetaDataStringFromPNG(absolutePath, Constants.COLLISION_PNG_META_TAG_KEY);
+			metadata = meta.get(Constants.COLLISION_PNG_META_TAG_KEY);
 		} catch (PngjInputException e) {
 			Log.e(TAG, "Error reading metadata from png!");
 			return new Polygon[0];
