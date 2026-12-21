@@ -153,6 +153,7 @@ public final class XstreamSerializer {
 	private static final String PROGRAM_NAME_END_TAG = "</programName>";
 
 	private BackwardCompatibleCatrobatLanguageXStream xstream;
+	private final java.util.Map<String, Object[]> xstreamCache = new java.util.HashMap<>();
 	private Lock loadSaveLock = new ReentrantLock();
 
 	private XstreamSerializer() {
@@ -167,6 +168,14 @@ public final class XstreamSerializer {
 	}
 
 	private void prepareXstream(Class projectClass, Class sceneClass) {
+		String cacheKey = projectClass.getName() + "|" + sceneClass.getName();
+		java.util.List<XStreamSetupListener> listenersSnapshot = new ArrayList<>(pluginListeners);
+		Object[] cached = xstreamCache.get(cacheKey);
+		if (cached != null && cached[1].equals(listenersSnapshot)
+				&& cached[2] == org.catrobat.catroid.CatroidApplication.globalPluginClassLoader) {
+			xstream = (BackwardCompatibleCatrobatLanguageXStream) cached[0];
+			return;
+		}
 		xstream = new BackwardCompatibleCatrobatLanguageXStream(
 				new PureJavaReflectionProvider(new FieldDictionary(new CatroidFieldKeySorter())));
 
@@ -1138,9 +1147,11 @@ public final class XstreamSerializer {
         xstream.alias("brick", LoadGameBrick.class);
         xstream.alias("brick", AskAIVisionBrick.class);
 
-        for (XStreamSetupListener listener : pluginListeners) {
+        for (XStreamSetupListener listener : listenersSnapshot) {
             listener.onSetup(xstream);
         }
+		xstreamCache.put(cacheKey, new Object[] {xstream, listenersSnapshot,
+				org.catrobat.catroid.CatroidApplication.globalPluginClassLoader});
 	}
 
 	public Project loadProject(File projectDir, Context context) throws IOException, LoadingProjectException {

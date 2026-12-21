@@ -32,6 +32,10 @@ import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.Serializable;
+import java.io.BufferedReader;
+import java.io.FileInputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 
 public class ProjectMetaDataParser {
 
@@ -50,17 +54,56 @@ public class ProjectMetaDataParser {
 		xstream.allowTypes(new Class[] { ProjectMetaData.class });
 		xstream.processAnnotations(ProjectMetaData.class);
 		xstream.ignoreUnknownElements();
-		ProjectMetaData metaData;
-		try {
-			metaData = (ProjectMetaData) xstream.fromXML(xmlFile);
-		} catch (Exception e) {
-			throw new IOException("Project metadata invalid", e);
+		ProjectMetaData metaData = null;
+		String headerXml = readHeaderXml();
+		if (headerXml != null) {
+			try {
+				metaData = (ProjectMetaData) xstream.fromXML(headerXml);
+				if (metaData == null || metaData.header == null) {
+					metaData = null;
+				}
+			} catch (Exception e) {
+				metaData = null;
+			}
+		}
+		if (metaData == null) {
+			try {
+				metaData = (ProjectMetaData) xstream.fromXML(xmlFile);
+			} catch (Exception e) {
+				throw new IOException("Project metadata invalid", e);
+			}
 		}
 		metaData.setFile(xmlFile);
 		return new ProjectData(metaData.getName(),
 				metaData.getDirectory(),
 				metaData.getLanguageVersion(),
 				metaData.hasScenes());
+	}
+
+	private String readHeaderXml() {
+		StringBuilder builder = new StringBuilder();
+		try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+				new FileInputStream(xmlFile), StandardCharsets.UTF_8))) {
+			char[] buffer = new char[8192];
+			int read;
+			while ((read = reader.read(buffer)) != -1) {
+				builder.append(buffer, 0, read);
+				int headerEnd = builder.indexOf("</header>");
+				if (headerEnd != -1) {
+					int headerStart = builder.indexOf("<header>");
+					if (headerStart == -1 || headerStart > headerEnd) {
+						return null;
+					}
+					return "<program>" + builder.substring(headerStart, headerEnd + 9) + "</program>";
+				}
+				if (builder.length() > 262144) {
+					return null;
+				}
+			}
+		} catch (IOException e) {
+			return null;
+		}
+		return null;
 	}
 
 	@XStreamAlias("program")
