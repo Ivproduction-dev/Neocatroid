@@ -890,8 +890,6 @@ import org.catrobat.catroid.content.bricks.WhenTimeReachedBrick
 import org.catrobat.catroid.content.bricks.WhenFirebaseChangedBrick
 import org.catrobat.catroid.content.bricks.WhenFirebaseChildChangedBrick
 import org.catrobat.catroid.content.bricks.WhenGamepadButtonBrick
-import org.catrobat.catroid.content.bricks.WhenMouseButtonClickedBrick
-import org.catrobat.catroid.content.bricks.WhenMouseWheelScrolledBrick
 import org.catrobat.catroid.content.bricks.WhenMqttMessageBrick
 import org.catrobat.catroid.content.bricks.WhenNfcBrick
 import org.catrobat.catroid.content.bricks.WhenAppMinimizedBrick
@@ -1181,8 +1179,6 @@ open class CategoryBricksFactory {
                     addIfMissing(WhenNfcBrick())
                 }
                 addIfMissing(WhenGamepadButtonBrick(WhenGamepadButtonScript(context.getString(R.string.cast_gamepad_A))))
-                addIfMissing(WhenMouseButtonClickedBrick())
-                addIfMissing(WhenMouseWheelScrolledBrick())
                 addIfMissing(WhenWindowResizedBrick())
                 addIfMissing(WhenNotificationActionClickedBrick())
                 addIfMissing(WhenNotificationReplyBrick())
@@ -1254,7 +1250,7 @@ open class CategoryBricksFactory {
 
     fun setupRecentBricksCategoryList(isBackgroundSprite: Boolean): List<Brick> =
         RecentBrickListManager.getInstance().getRecentBricks(isBackgroundSprite)
-            .filter { !it.javaClass.simpleName.contains("Firestore") }
+            .filter { !it.javaClass.simpleName.contains("Firestore") && !it.javaClass.simpleName.contains("WhenMouse") }
 
     protected open fun setupEventCategoryList(
         context: Context,
@@ -1361,8 +1357,6 @@ open class CategoryBricksFactory {
                 eventBrickList.add(WhenTcpDisconnectedBrick("server"))
                 eventBrickList.add(WhenHttpResponseReceivedBrick())
                 eventBrickList.add(WhenHttpRequestFailedBrick())
-                eventBrickList.add(WhenMouseButtonClickedBrick())
-                eventBrickList.add(WhenMouseWheelScrolledBrick())
                 eventBrickList.add(WhenAIResponseBrick())
                 eventBrickList.add(WhenFirebaseChangedBrick())
                 eventBrickList.add(WhenFirebaseChildChangedBrick())
@@ -1426,8 +1420,6 @@ open class CategoryBricksFactory {
         eventBrickList.add(WhenHttpRequestFailedBrick())
         eventBrickList.add(WhenFirebaseChangedBrick())
         eventBrickList.add(WhenFirebaseChildChangedBrick())
-        eventBrickList.add(WhenMouseButtonClickedBrick())
-        eventBrickList.add(WhenMouseWheelScrolledBrick())
         eventBrickList.add(WhenAIResponseBrick())
 
         eventBrickList.add(SubCategoryHeaderBrick(context.getString(R.string.subcategory_event_cloning), template))
