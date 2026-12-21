@@ -162,7 +162,8 @@ object V3ApkAssembler {
             keyMaterial = keyMaterial,
             packageName = config.packageName,
             versionCode = config.versionCode.toLong(),
-            certSha256 = certSha256
+            certSha256 = certSha256,
+            pepper = nativePepper
         )
 
         Log.i(TAG, "APK собран: ${signedApk.absolutePath} (${signedApk.length() / (1024 * 1024)} MB)")
@@ -996,7 +997,8 @@ object V3ApkAssembler {
         keyMaterial: ByteArray,
         packageName: String,
         versionCode: Long,
-        certSha256: ByteArray
+        certSha256: ByteArray,
+        pepper: ByteArray
     ) {
         require(signedApk.exists() && signedApk.length() > 0) {
             "Собранный APK пуст: ${signedApk.absolutePath}"
@@ -1047,7 +1049,8 @@ object V3ApkAssembler {
                         packageName = packageName,
                         versionCode = versionCode,
                         keyMaterial = keyMaterial,
-                        blob = keyBlob
+                        blob = keyBlob,
+                        pepper = pepper
                     )
                 ) {
                     "Ключевой блок payload не соответствует ключу подписи или пакету"
