@@ -134,13 +134,13 @@
             android:viewportHeight="18">
             <path
                 android:fillColor="#351922"
-                android:pathData="M0,0 L48,0 L48,9 L34,9 C30.5,12.3 26,16.6 22.6,18 C19.2,16.6 14.7,12.3 11.2,9 L3.5,9 Q0,9 0,5.5 Z" />
+                android:pathData="M0,0 L48,0 L48,9 L3.5,9 Q0,9 0,5.5 Z" />
             <path
                 android:fillColor="#46478E"
-                android:pathData="M1.5,0 L48,0 L48,7.5 L34,7.5 C30.5,10.8 26,15.1 22.6,16.5 C19.2,15.1 14.7,10.8 11.2,7.5 L3.5,7.5 Q1.5,7.5 1.5,5.5 Z" />
+                android:pathData="M1.5,0 L48,0 L48,7.5 L3.5,7.5 Q1.5,7.5 1.5,5.5 Z" />
             <path
                 android:fillColor="#5D91E5"
-                android:pathData="M1.5,0 L48,0 L48,5.5 L34,5.5 C30.5,8.8 26,13.1 22.6,14.5 C19.2,13.1 14.7,8.8 11.2,5.5 L1.5,5.5 Z" />
+                android:pathData="M1.5,0 L48,0 L48,5.5 L1.5,5.5 Z" />
         </vector>
     </item>
     <item
