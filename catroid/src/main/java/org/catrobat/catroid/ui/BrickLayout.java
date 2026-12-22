@@ -613,12 +613,12 @@ public class BrickLayout extends ViewGroup {
 	}
 
 	private void applyScratchAppearance() {
-		finishMorph();
 		boolean scratch = redrawnMode && scratchFillColor != 0;
 		if (scratch == scratchApplied) {
 			invalidate();
 			return;
 		}
+		finishMorph();
 		scratchApplied = scratch;
 		if (scratch) {
 			if (savedPaddingTop < 0) {
@@ -687,7 +687,6 @@ public class BrickLayout extends ViewGroup {
 
 	@Override
 	protected void onDetachedFromWindow() {
-		finishMorph();
 		if (redrawnPreferences != null) {
 			redrawnPreferences.unregisterOnSharedPreferenceChangeListener(redrawnModeListener);
 			redrawnPreferences = null;
