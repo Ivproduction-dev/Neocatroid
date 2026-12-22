@@ -23,7 +23,6 @@
 
 package org.catrobat.catroid.ui;
 
-import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.Resources;
@@ -32,7 +31,6 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
-import android.view.animation.DecelerateInterpolator;
 import android.preference.PreferenceManager;
 import android.util.AttributeSet;
 import android.util.TypedValue;
@@ -46,7 +44,6 @@ import android.widget.TextView;
 import androidx.core.content.ContextCompat;
 
 import org.catrobat.catroid.R;
-import org.catrobat.catroid.common.Constants;
 import org.catrobat.catroid.common.SharedPreferenceKeys;
 
 import java.util.LinkedList;
@@ -78,12 +75,8 @@ public class BrickLayout extends ViewGroup {
 	private Drawable savedBrickBackground;
 	private int savedPaddingTop = -1;
 	private boolean scratchApplied;
-	private boolean notchStateSet;
-	private boolean topNotchClosedTarget;
-	private boolean bottomNotchClosedTarget;
-	private float topNotchClose;
-	private float bottomNotchClose;
-	private ValueAnimator notchAnimator;
+	private int baseSoftBackgroundResourceId;
+	private int currentSoftBackgroundResourceId;
 
 	private static final int TAG_SAVED_BACKGROUND = R.id.scratch_saved_background;
 	private static final int TAG_SAVED_TEXT_COLOR = R.id.scratch_saved_text_color;
@@ -465,37 +458,24 @@ public class BrickLayout extends ViewGroup {
 		}
 	}
 
-	public void setNotchClosed(boolean topClosed, boolean bottomClosed) {
-		boolean changed = !notchStateSet || topClosed != topNotchClosedTarget
-				|| bottomClosed != bottomNotchClosedTarget;
-		boolean animate = notchStateSet && changed && isAttachedToWindow();
-		notchStateSet = true;
-		topNotchClosedTarget = topClosed;
-		bottomNotchClosedTarget = bottomClosed;
-		if (notchAnimator != null) {
-			notchAnimator.cancel();
-			notchAnimator = null;
-		}
-		if (!animate) {
-			topNotchClose = topClosed ? 1f : 0f;
-			bottomNotchClose = bottomClosed ? 1f : 0f;
-			invalidate();
+	public void setBaseSoftBackgroundResourceId(int resourceId) {
+		baseSoftBackgroundResourceId = resourceId;
+	}
+
+	public int getBaseSoftBackgroundResourceId() {
+		return baseSoftBackgroundResourceId;
+	}
+
+	public void setSoftBackgroundVariantResource(int resourceId) {
+		if (resourceId == 0 || resourceId == currentSoftBackgroundResourceId) {
 			return;
 		}
-		final float startTop = topNotchClose;
-		final float startBottom = bottomNotchClose;
-		final float endTop = topClosed ? 1f : 0f;
-		final float endBottom = bottomClosed ? 1f : 0f;
-		notchAnimator = ValueAnimator.ofFloat(0f, 1f);
-		notchAnimator.setDuration(220);
-		notchAnimator.setInterpolator(new DecelerateInterpolator());
-		notchAnimator.addUpdateListener(animation -> {
-			float fraction = (float) animation.getAnimatedValue();
-			topNotchClose = startTop + (endTop - startTop) * fraction;
-			bottomNotchClose = startBottom + (endBottom - startBottom) * fraction;
-			invalidate();
-		});
-		notchAnimator.start();
+		currentSoftBackgroundResourceId = resourceId;
+		if (scratchApplied) {
+			savedBrickBackground = ContextCompat.getDrawable(getContext(), resourceId);
+		} else {
+			setBackgroundResource(resourceId);
+		}
 	}
 
 	@Override
@@ -582,12 +562,6 @@ public class BrickLayout extends ViewGroup {
 
 	@Override
 	protected void onDetachedFromWindow() {
-		if (notchAnimator != null) {
-			notchAnimator.cancel();
-			notchAnimator = null;
-			topNotchClose = topNotchClosedTarget ? 1f : 0f;
-			bottomNotchClose = bottomNotchClosedTarget ? 1f : 0f;
-		}
 		if (redrawnPreferences != null) {
 			redrawnPreferences.unregisterOnSharedPreferenceChangeListener(redrawnModeListener);
 			redrawnPreferences = null;
@@ -602,7 +576,7 @@ public class BrickLayout extends ViewGroup {
 			return;
 		}
 		if (!redrawnMode) {
-			drawWithNotchState(canvas);
+			super.draw(canvas);
 			return;
 		}
 
@@ -631,67 +605,6 @@ public class BrickLayout extends ViewGroup {
 		highlightPaint.setStrokeWidth(1.0f);
 		RectF highlightBounds = new RectF(2.0f, 2.0f, getWidth() - 2.0f, getHeight() - 2.0f);
 		canvas.drawRoundRect(highlightBounds, cornerRadius - 1.0f, cornerRadius - 1.0f, highlightPaint);
-	}
-
-	private void drawWithNotchState(Canvas canvas) {
-		float density = getResources().getDisplayMetrics().density;
-		float notchLeft = 9.5f * density;
-		float notchRight = 36.5f * density;
-		boolean soft = Constants.SOFT_BRICK_BACKGROUNDS == 1;
-		float topNotchDepth = (soft ? 10f : 6f) * density;
-		float bottomNotchDepth = (soft ? 8.5f : 4.5f) * density;
-		float bottomBaseDepth = (soft ? 3.5f : 2.5f) * density;
-		if (bottomNotchClose > 0f) {
-			float borderY = getHeight() - bottomNotchDepth * bottomNotchClose;
-			int saveCount = canvas.save();
-			canvas.clipRect(0, 0, getWidth(), borderY);
-			super.draw(canvas);
-			canvas.restoreToCount(saveCount);
-			saveCount = canvas.save();
-			canvas.clipRect(0, borderY, notchLeft, getHeight());
-			super.draw(canvas);
-			canvas.restoreToCount(saveCount);
-			saveCount = canvas.save();
-			canvas.clipRect(notchRight, borderY, getWidth(), getHeight());
-			super.draw(canvas);
-			canvas.restoreToCount(saveCount);
-			Drawable bottomBackground = getBackground();
-			if (bottomBackground != null) {
-				int baseSaveCount = canvas.save();
-				canvas.clipRect(notchLeft, borderY - bottomBaseDepth * bottomNotchClose,
-						notchRight, borderY);
-				canvas.translate(0, bottomBaseDepth * 2f * bottomNotchClose);
-				bottomBackground.draw(canvas);
-				canvas.restoreToCount(baseSaveCount);
-			}
-			Paint shadowPaint = createPaint(0xFF000000);
-			shadowPaint.setAlpha((int) (70 * bottomNotchClose));
-			shadowPaint.setStrokeWidth(1.2f * density);
-			canvas.drawLine(notchLeft, borderY - 2.2f * density, notchRight,
-					borderY - 2.2f * density, shadowPaint);
-			Paint borderPaint = createPaint(0xFF383838);
-			borderPaint.setAlpha((int) (255 * bottomNotchClose));
-			borderPaint.setStrokeWidth(1.8f * density);
-			canvas.drawLine(notchLeft, borderY, notchRight, borderY, borderPaint);
-		} else {
-			super.draw(canvas);
-		}
-		Drawable background = getBackground();
-		if (topNotchClose > 0f && background != null) {
-			int saveCount = canvas.save();
-			canvas.clipRect(notchLeft, 0, notchRight, topNotchDepth * topNotchClose + density);
-			canvas.translate(0, -topNotchDepth * topNotchClose);
-			background.draw(canvas);
-			canvas.restoreToCount(saveCount);
-			Paint shadowPaint = createPaint(0xFF000000);
-			shadowPaint.setAlpha((int) (70 * topNotchClose));
-			shadowPaint.setStrokeWidth(1.2f * density);
-			canvas.drawLine(notchLeft, 3.2f * density, notchRight, 3.2f * density, shadowPaint);
-			Paint borderPaint = createPaint(0xFF383838);
-			borderPaint.setAlpha((int) (255 * topNotchClose));
-			borderPaint.setStrokeWidth(1.8f * density);
-			canvas.drawLine(notchLeft, density, notchRight, density, borderPaint);
-		}
 	}
 
 	@Override

@@ -34,9 +34,12 @@ import org.catrobat.catroid.common.Constants;
 public final class BrickBackgrounds {
 
 	private static final SparseIntArray SOFT_BACKGROUNDS = new SparseIntArray();
+	private static final SparseIntArray SOFT_TO_NO_BOTTOM = new SparseIntArray();
+	private static final SparseIntArray SOFT_TO_FLAT_TOP = new SparseIntArray();
+	private static final SparseIntArray SOFT_TO_FLAT_BOTH = new SparseIntArray();
+	private static final SparseIntArray SOFT_TO_EVENT_FLAT_BOTH = new SparseIntArray();
 
 	static {
-		// legacy base drawables (old PNG names)
 		SOFT_BACKGROUNDS.put(R.drawable.brick_1h_blue, R.drawable.brick_1h_blue_soft);
 		SOFT_BACKGROUNDS.put(R.drawable.brick_1h_cyan, R.drawable.brick_1h_cyan_soft);
 		SOFT_BACKGROUNDS.put(R.drawable.brick_1h_darkblue, R.drawable.brick_1h_darkblue_soft);
@@ -96,7 +99,6 @@ public final class BrickBackgrounds {
 		SOFT_BACKGROUNDS.put(R.drawable.brick_3h_admob, R.drawable.brick_3h_admob_soft);
 		SOFT_BACKGROUNDS.put(R.drawable.brick_note_1h, R.drawable.brick_note_1h_soft);
 
-		// v25 vector drawables
 		SOFT_BACKGROUNDS.put(R.drawable.brick_blue_1h, R.drawable.brick_1h_blue_soft);
 		SOFT_BACKGROUNDS.put(R.drawable.brick_blue_2h, R.drawable.brick_2h_blue_soft);
 		SOFT_BACKGROUNDS.put(R.drawable.brick_brightgreen_3h, R.drawable.brick_3h_phiro_green_soft);
@@ -145,6 +147,74 @@ public final class BrickBackgrounds {
 		SOFT_BACKGROUNDS.put(R.drawable.brick_yellow_1h, R.drawable.brick_1h_yellow_soft);
 		SOFT_BACKGROUNDS.put(R.drawable.brick_yellow_2h, R.drawable.brick_2h_yellow_soft);
 		SOFT_BACKGROUNDS.put(R.drawable.brick_yellow_3h, R.drawable.brick_3h_yellow_soft);
+
+		registerConnectionVariants();
+	}
+
+	private static void registerNormal(int soft, int noBottom, int flatTop, int flatBoth) {
+		SOFT_TO_NO_BOTTOM.put(soft, noBottom);
+		SOFT_TO_FLAT_TOP.put(soft, flatTop);
+		SOFT_TO_FLAT_BOTH.put(soft, flatBoth);
+	}
+
+	private static void registerEvent(int soft, int flatBoth) {
+		SOFT_TO_EVENT_FLAT_BOTH.put(soft, flatBoth);
+	}
+
+	private static void registerConnectionVariants() {
+		registerNormal(R.drawable.brick_1h_admob_soft, R.drawable.brick_1h_admob_soft_no_bottom, R.drawable.brick_1h_admob_soft_flat_top, R.drawable.brick_1h_admob_soft_no_top);
+		registerNormal(R.drawable.brick_1h_blue_soft, R.drawable.brick_1h_blue_soft_no_bottom, R.drawable.brick_1h_blue_soft_flat_top, R.drawable.brick_1h_blue_soft_no_top);
+		registerNormal(R.drawable.brick_1h_cyan_soft, R.drawable.brick_1h_cyan_soft_no_bottom, R.drawable.brick_1h_cyan_soft_flat_top, R.drawable.brick_1h_cyan_soft_no_top);
+		registerNormal(R.drawable.brick_1h_darkblue_soft, R.drawable.brick_1h_darkblue_soft_no_bottom, R.drawable.brick_1h_darkblue_soft_flat_top, R.drawable.brick_1h_darkblue_soft_no_top);
+		registerNormal(R.drawable.brick_1h_darkgreen_soft, R.drawable.brick_1h_darkgreen_soft_no_bottom, R.drawable.brick_1h_darkgreen_soft_flat_top, R.drawable.brick_1h_darkgreen_soft_no_top);
+		registerNormal(R.drawable.brick_1h_gold_soft, R.drawable.brick_1h_gold_soft_no_bottom, R.drawable.brick_1h_gold_soft_flat_top, R.drawable.brick_1h_gold_soft_no_top);
+		registerNormal(R.drawable.brick_1h_green_soft, R.drawable.brick_1h_green_soft_no_bottom, R.drawable.brick_1h_green_soft_flat_top, R.drawable.brick_1h_green_soft_no_top);
+		registerNormal(R.drawable.brick_1h_olive_soft, R.drawable.brick_1h_olive_soft_no_bottom, R.drawable.brick_1h_olive_soft_flat_top, R.drawable.brick_1h_olive_soft_no_top);
+		registerNormal(R.drawable.brick_1h_orange_soft, R.drawable.brick_1h_orange_soft_no_bottom, R.drawable.brick_1h_orange_soft_flat_top, R.drawable.brick_1h_orange_soft_no_top);
+		registerNormal(R.drawable.brick_1h_pink_soft, R.drawable.brick_1h_pink_soft_no_bottom, R.drawable.brick_1h_pink_soft_flat_top, R.drawable.brick_1h_pink_soft_no_top);
+		registerNormal(R.drawable.brick_1h_red_soft, R.drawable.brick_1h_red_soft_no_bottom, R.drawable.brick_1h_red_soft_flat_top, R.drawable.brick_1h_red_soft_no_top);
+		registerNormal(R.drawable.brick_1h_violet_soft, R.drawable.brick_1h_violet_soft_no_bottom, R.drawable.brick_1h_violet_soft_flat_top, R.drawable.brick_1h_violet_soft_no_top);
+		registerNormal(R.drawable.brick_1h_white_soft, R.drawable.brick_1h_white_soft_no_bottom, R.drawable.brick_1h_white_soft_flat_top, R.drawable.brick_1h_white_soft_no_top);
+		registerNormal(R.drawable.brick_1h_winered_soft, R.drawable.brick_1h_winered_soft_no_bottom, R.drawable.brick_1h_winered_soft_flat_top, R.drawable.brick_1h_winered_soft_no_top);
+		registerNormal(R.drawable.brick_1h_yellow_soft, R.drawable.brick_1h_yellow_soft_no_bottom, R.drawable.brick_1h_yellow_soft_flat_top, R.drawable.brick_1h_yellow_soft_no_top);
+		registerNormal(R.drawable.brick_2h_admob_soft, R.drawable.brick_2h_admob_soft_no_bottom, R.drawable.brick_2h_admob_soft_flat_top, R.drawable.brick_2h_admob_soft_no_top);
+		registerNormal(R.drawable.brick_2h_blue_soft, R.drawable.brick_2h_blue_soft_no_bottom, R.drawable.brick_2h_blue_soft_flat_top, R.drawable.brick_2h_blue_soft_no_top);
+		registerNormal(R.drawable.brick_2h_brown_9_soft, R.drawable.brick_2h_brown_9_soft_no_bottom, R.drawable.brick_2h_brown_9_soft_flat_top, R.drawable.brick_2h_brown_9_soft_no_top);
+		registerNormal(R.drawable.brick_2h_cyan_soft, R.drawable.brick_2h_cyan_soft_no_bottom, R.drawable.brick_2h_cyan_soft_flat_top, R.drawable.brick_2h_cyan_soft_no_top);
+		registerNormal(R.drawable.brick_2h_darkgreen_soft, R.drawable.brick_2h_darkgreen_soft_no_bottom, R.drawable.brick_2h_darkgreen_soft_flat_top, R.drawable.brick_2h_darkgreen_soft_no_top);
+		registerNormal(R.drawable.brick_2h_gold_soft, R.drawable.brick_2h_gold_soft_no_bottom, R.drawable.brick_2h_gold_soft_flat_top, R.drawable.brick_2h_gold_soft_no_top);
+		registerNormal(R.drawable.brick_2h_green_soft, R.drawable.brick_2h_green_soft_no_bottom, R.drawable.brick_2h_green_soft_flat_top, R.drawable.brick_2h_green_soft_no_top);
+		registerNormal(R.drawable.brick_2h_olive_soft, R.drawable.brick_2h_olive_soft_no_bottom, R.drawable.brick_2h_olive_soft_flat_top, R.drawable.brick_2h_olive_soft_no_top);
+		registerNormal(R.drawable.brick_2h_orange_soft, R.drawable.brick_2h_orange_soft_no_bottom, R.drawable.brick_2h_orange_soft_flat_top, R.drawable.brick_2h_orange_soft_no_top);
+		registerNormal(R.drawable.brick_2h_pink_soft, R.drawable.brick_2h_pink_soft_no_bottom, R.drawable.brick_2h_pink_soft_flat_top, R.drawable.brick_2h_pink_soft_no_top);
+		registerNormal(R.drawable.brick_2h_red_soft, R.drawable.brick_2h_red_soft_no_bottom, R.drawable.brick_2h_red_soft_flat_top, R.drawable.brick_2h_red_soft_no_top);
+		registerNormal(R.drawable.brick_2h_violet_soft, R.drawable.brick_2h_violet_soft_no_bottom, R.drawable.brick_2h_violet_soft_flat_top, R.drawable.brick_2h_violet_soft_no_top);
+		registerNormal(R.drawable.brick_2h_winered_soft, R.drawable.brick_2h_winered_soft_no_bottom, R.drawable.brick_2h_winered_soft_flat_top, R.drawable.brick_2h_winered_soft_no_top);
+		registerNormal(R.drawable.brick_2h_yellow_soft, R.drawable.brick_2h_yellow_soft_no_bottom, R.drawable.brick_2h_yellow_soft_flat_top, R.drawable.brick_2h_yellow_soft_no_top);
+		registerNormal(R.drawable.brick_3h_admob_soft, R.drawable.brick_3h_admob_soft_no_bottom, R.drawable.brick_3h_admob_soft_flat_top, R.drawable.brick_3h_admob_soft_no_top);
+		registerNormal(R.drawable.brick_3h_blue_soft, R.drawable.brick_3h_blue_soft_no_bottom, R.drawable.brick_3h_blue_soft_flat_top, R.drawable.brick_3h_blue_soft_no_top);
+		registerNormal(R.drawable.brick_3h_cyan_soft, R.drawable.brick_3h_cyan_soft_no_bottom, R.drawable.brick_3h_cyan_soft_flat_top, R.drawable.brick_3h_cyan_soft_no_top);
+		registerNormal(R.drawable.brick_3h_gold_soft, R.drawable.brick_3h_gold_soft_no_bottom, R.drawable.brick_3h_gold_soft_flat_top, R.drawable.brick_3h_gold_soft_no_top);
+		registerNormal(R.drawable.brick_3h_green_soft, R.drawable.brick_3h_green_soft_no_bottom, R.drawable.brick_3h_green_soft_flat_top, R.drawable.brick_3h_green_soft_no_top);
+		registerNormal(R.drawable.brick_3h_olive_soft, R.drawable.brick_3h_olive_soft_no_bottom, R.drawable.brick_3h_olive_soft_flat_top, R.drawable.brick_3h_olive_soft_no_top);
+		registerNormal(R.drawable.brick_3h_orange_soft, R.drawable.brick_3h_orange_soft_no_bottom, R.drawable.brick_3h_orange_soft_flat_top, R.drawable.brick_3h_orange_soft_no_top);
+		registerNormal(R.drawable.brick_3h_phiro_green_soft, R.drawable.brick_3h_phiro_green_soft_no_bottom, R.drawable.brick_3h_phiro_green_soft_flat_top, R.drawable.brick_3h_phiro_green_soft_no_top);
+		registerNormal(R.drawable.brick_3h_pink_soft, R.drawable.brick_3h_pink_soft_no_bottom, R.drawable.brick_3h_pink_soft_flat_top, R.drawable.brick_3h_pink_soft_no_top);
+		registerNormal(R.drawable.brick_3h_red_soft, R.drawable.brick_3h_red_soft_no_bottom, R.drawable.brick_3h_red_soft_flat_top, R.drawable.brick_3h_red_soft_no_top);
+		registerNormal(R.drawable.brick_3h_violet_soft, R.drawable.brick_3h_violet_soft_no_bottom, R.drawable.brick_3h_violet_soft_flat_top, R.drawable.brick_3h_violet_soft_no_top);
+		registerNormal(R.drawable.brick_3h_winered_soft, R.drawable.brick_3h_winered_soft_no_bottom, R.drawable.brick_3h_winered_soft_flat_top, R.drawable.brick_3h_winered_soft_no_top);
+		registerNormal(R.drawable.brick_3h_yellow_soft, R.drawable.brick_3h_yellow_soft_no_bottom, R.drawable.brick_3h_yellow_soft_flat_top, R.drawable.brick_3h_yellow_soft_no_top);
+		registerNormal(R.drawable.brick_1h_slate_soft, R.drawable.brick_1h_slate_soft_no_bottom, R.drawable.brick_1h_slate_soft_flat_top, R.drawable.brick_1h_slate_soft_no_top);
+		registerNormal(R.drawable.brick_2h_slate_soft, R.drawable.brick_2h_slate_soft_no_bottom, R.drawable.brick_2h_slate_soft_flat_top, R.drawable.brick_2h_slate_soft_no_top);
+		registerNormal(R.drawable.brick_3h_slate_soft, R.drawable.brick_3h_slate_soft_no_bottom, R.drawable.brick_3h_slate_soft_flat_top, R.drawable.brick_3h_slate_soft_no_top);
+		registerEvent(R.drawable.brick_blue_2h_when_9_soft, R.drawable.brick_blue_2h_when_9_soft_no_top);
+		registerEvent(R.drawable.brick_brown_1h_when_9_soft, R.drawable.brick_brown_1h_when_9_soft_no_top);
+		registerEvent(R.drawable.brick_brown_2h_when_9_soft, R.drawable.brick_brown_2h_when_9_soft_no_top);
+		registerEvent(R.drawable.brick_control_1h_soft, R.drawable.brick_control_1h_soft_no_top);
+		registerEvent(R.drawable.brick_control_2h_soft, R.drawable.brick_control_2h_soft_no_top);
+		registerEvent(R.drawable.brick_control_gold_1h_soft, R.drawable.brick_control_gold_1h_soft_no_top);
+		registerEvent(R.drawable.brick_control_gold_2h_soft, R.drawable.brick_control_gold_2h_soft_no_top);
+		registerEvent(R.drawable.brick_white_define_2h_soft, R.drawable.brick_white_define_2h_soft_no_top);
 	}
 
 	private BrickBackgrounds() {
@@ -167,11 +237,46 @@ public final class BrickBackgrounds {
 
 		int softBackgroundResourceId = SOFT_BACKGROUNDS.get(backgroundResourceId, 0);
 		if (softBackgroundResourceId != 0) {
-			layout.setBackgroundResource(softBackgroundResourceId);
+			layout.setBaseSoftBackgroundResourceId(softBackgroundResourceId);
+			layout.setSoftBackgroundVariantResource(softBackgroundResourceId);
 			if (layout.getPaddingTop() > layout.getPaddingBottom()) {
 				layout.setPadding(layout.getPaddingLeft(), layout.getPaddingBottom(),
 						layout.getPaddingRight(), layout.getPaddingBottom());
 			}
+		}
+	}
+
+	public static void applyDefaultSoftBackground(BrickLayout layout) {
+		if (Constants.SOFT_BRICK_BACKGROUNDS != 1) {
+			return;
+		}
+		int softResourceId = layout.getBaseSoftBackgroundResourceId();
+		if (softResourceId != 0) {
+			layout.setSoftBackgroundVariantResource(softResourceId);
+		}
+	}
+
+	public static void applyConnectionState(BrickLayout layout, boolean topNotch, boolean bottomTail) {
+		if (Constants.SOFT_BRICK_BACKGROUNDS != 1) {
+			return;
+		}
+		int baseResourceId = layout.getBaseSoftBackgroundResourceId();
+		if (baseResourceId == 0) {
+			return;
+		}
+		int resourceId = baseResourceId;
+		if (SOFT_TO_NO_BOTTOM.indexOfKey(baseResourceId) >= 0) {
+			if (topNotch) {
+				resourceId = bottomTail ? baseResourceId : SOFT_TO_NO_BOTTOM.get(baseResourceId);
+			} else {
+				resourceId = bottomTail ? SOFT_TO_FLAT_TOP.get(baseResourceId)
+						: SOFT_TO_FLAT_BOTH.get(baseResourceId);
+			}
+		} else if (SOFT_TO_EVENT_FLAT_BOTH.indexOfKey(baseResourceId) >= 0) {
+			resourceId = bottomTail ? baseResourceId : SOFT_TO_EVENT_FLAT_BOTH.get(baseResourceId);
+		}
+		if (resourceId != 0) {
+			layout.setSoftBackgroundVariantResource(resourceId);
 		}
 	}
 }

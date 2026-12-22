@@ -65,6 +65,7 @@ import org.catrobat.catroid.content.bricks.ScriptBrick
 import org.catrobat.catroid.content.bricks.GhostSuggestionBrick
 import org.catrobat.catroid.content.bricks.SetParticleColorBrick
 import org.catrobat.catroid.content.bricks.UserDefinedReceiverBrick
+import org.catrobat.catroid.ui.BrickBackgrounds
 import org.catrobat.catroid.ui.BrickLayout
 import org.catrobat.catroid.ui.dragndrop.BrickAdapterInterface
 import org.catrobat.catroid.ui.dragndrop.BrickListView
@@ -488,8 +489,6 @@ class BrickAdapter(val sprite: Sprite) :
             itemView.alpha = baseAlpha
         }
 
-        // getChildAt(1) can be toggle_wrapper (RelativeLayout added for CompositeBrick collapse)
-        // when the view is recycled — unwrap to the real brick container
         var brickViewContainer: View? = itemView.getChildAt(1)
         if (brickViewContainer?.tag == "toggle_wrapper" && brickViewContainer is ViewGroup) {
             brickViewContainer = brickViewContainer.getChildAt(0)
@@ -513,17 +512,6 @@ class BrickAdapter(val sprite: Sprite) :
         } else {
             if (brickViewContainer?.foreground is org.catrobat.catroid.collab.PresenceBorderDrawable) {
                 brickViewContainer?.foreground = null
-            }
-        }
-
-        val background = brickViewContainer?.background
-        if (background != null) {
-            if (item.isCommentedOut || item is EmptyEventBrick) {
-                colorAsCommentedOut(background)
-            } else if (item.isLocked) {
-                colorAsCommentedOut(background)
-            } else {
-                background.clearColorFilter()
             }
         }
 
@@ -558,17 +546,31 @@ class BrickAdapter(val sprite: Sprite) :
             }
             val excluded = item is GhostSuggestionBrick || item is NoneBrick ||
                 item is EmptyEventBrick || item.javaClass.simpleName == "NoteBrick"
-            val previousItem = neighbourItem(position - 1, -1)
-            val nextItem = neighbourItem(position + 1, 1)
-            val previousDepth = neighbourDepth(previousItem)
-            val nextDepth = neighbourDepth(nextItem)
-            brickLayout.setNotchClosed(
-                !excluded && item !is ScriptBrick && (previousItem == null ||
-                    previousItem is EmptyEventBrick || previousItem is NoneBrick ||
-                    previousDepth != depth),
-                !excluded && (nextItem == null || nextItem is ScriptBrick ||
-                    nextItem is NoneBrick || nextDepth != depth)
-            )
+            if (excluded) {
+                BrickBackgrounds.applyDefaultSoftBackground(brickLayout)
+            } else {
+                val previousItem = neighbourItem(position - 1, -1)
+                val nextItem = neighbourItem(position + 1, 1)
+                val previousDepth = neighbourDepth(previousItem)
+                val nextDepth = neighbourDepth(nextItem)
+                val topNotch = item !is ScriptBrick && previousItem != null &&
+                    previousItem !is EmptyEventBrick && previousItem !is NoneBrick &&
+                    previousDepth == depth
+                val bottomTail = nextItem != null && nextItem !is ScriptBrick &&
+                    nextItem !is NoneBrick && nextDepth == depth
+                BrickBackgrounds.applyConnectionState(brickLayout, topNotch, bottomTail)
+            }
+        }
+
+        val background = brickViewContainer?.background
+        if (background != null) {
+            if (item.isCommentedOut || item is EmptyEventBrick) {
+                colorAsCommentedOut(background)
+            } else if (item.isLocked) {
+                colorAsCommentedOut(background)
+            } else {
+                background.clearColorFilter()
+            }
         }
 
         if (item is CompositeBrick) {
