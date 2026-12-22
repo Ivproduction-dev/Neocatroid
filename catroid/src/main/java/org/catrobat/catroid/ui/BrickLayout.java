@@ -642,12 +642,19 @@ public class BrickLayout extends ViewGroup {
 		float bottomNotchDepth = (soft ? 8.5f : 4.5f) * density;
 		float bottomBaseDepth = (soft ? 3.5f : 2.5f) * density;
 		if (bottomNotchClose > 0f) {
+			float borderY = getHeight() - bottomNotchDepth * bottomNotchClose;
 			int saveCount = canvas.save();
-			canvas.clipOutRect(notchLeft, getHeight() - bottomNotchDepth * bottomNotchClose,
-					notchRight, getHeight());
+			canvas.clipRect(0, 0, getWidth(), borderY);
 			super.draw(canvas);
 			canvas.restoreToCount(saveCount);
-			float borderY = getHeight() - bottomNotchDepth * bottomNotchClose;
+			saveCount = canvas.save();
+			canvas.clipRect(0, borderY, notchLeft, getHeight());
+			super.draw(canvas);
+			canvas.restoreToCount(saveCount);
+			saveCount = canvas.save();
+			canvas.clipRect(notchRight, borderY, getWidth(), getHeight());
+			super.draw(canvas);
+			canvas.restoreToCount(saveCount);
 			Drawable bottomBackground = getBackground();
 			if (bottomBackground != null) {
 				int baseSaveCount = canvas.save();

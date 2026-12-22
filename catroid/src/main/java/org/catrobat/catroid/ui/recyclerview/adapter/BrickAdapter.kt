@@ -527,7 +527,21 @@ class BrickAdapter(val sprite: Sprite) :
             }
         }
 
-        (brickViewContainer as? BrickLayout)?.let { brickLayout ->
+        fun findBrickLayout(view: View?): BrickLayout? {
+            if (view is BrickLayout) {
+                return view
+            }
+            if (view is ViewGroup) {
+                for (index in 0 until view.childCount) {
+                    val found = findBrickLayout(view.getChildAt(index))
+                    if (found != null) {
+                        return found
+                    }
+                }
+            }
+            return null
+        }
+        findBrickLayout(itemView)?.let { brickLayout ->
             fun neighbourItem(from: Int, step: Int): Brick? {
                 var index = from
                 while (index in items.indices) {
@@ -549,8 +563,11 @@ class BrickAdapter(val sprite: Sprite) :
             val previousDepth = neighbourDepth(previousItem)
             val nextDepth = neighbourDepth(nextItem)
             brickLayout.setNotchClosed(
-                !excluded && item !is ScriptBrick && (previousDepth == null || previousDepth != depth),
-                !excluded && (nextDepth == null || nextDepth != depth || nextItem is ScriptBrick)
+                !excluded && item !is ScriptBrick && (previousItem == null ||
+                    previousItem is EmptyEventBrick || previousItem is NoneBrick ||
+                    previousDepth != depth),
+                !excluded && (nextItem == null || nextItem is ScriptBrick ||
+                    nextItem is NoneBrick || nextDepth != depth)
             )
         }
 
