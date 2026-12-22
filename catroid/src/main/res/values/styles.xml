@@ -1027,7 +1027,7 @@
     </style>
 
     <style name="BrickCategory.NeoScript">
-        <item name="android:background">@drawable/brick_categories_olive</item>
+        <item name="android:background">@drawable/brick_categories_slate</item>
     </style>
 
     <style name="BrickCategory.Dialogue">

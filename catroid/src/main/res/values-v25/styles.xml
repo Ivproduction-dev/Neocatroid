@@ -231,7 +231,9 @@
         <item name="android:scaleType">fitXY</item>
     </style>
 
-    <style name="BrickContainer.Motion" />
+    <style name="BrickContainer.Motion">
+        <item name="scratchFill">@color/scratch_brick_motion</item>
+    </style>
 
     <style name="BrickContainer.Motion.Small">
         <item name="android:minHeight">@dimen/brick_height_small</item>
@@ -254,7 +256,9 @@
         <item name="android:background">@drawable/brick_blue_3h</item>
     </style>
 
-    <style name="BrickContainer.Sound" />
+    <style name="BrickContainer.Sound">
+        <item name="scratchFill">@color/scratch_brick_sound</item>
+    </style>
 
     <style name="BrickContainer.Sound.Small">
         <item name="android:minHeight">@dimen/brick_height_small</item>
@@ -271,7 +275,9 @@
         <item name="android:background">@drawable/brick_violet_3h</item>
     </style>
 
-    <style name="BrickContainer.Look" />
+    <style name="BrickContainer.Look">
+        <item name="scratchFill">@color/scratch_brick_look</item>
+    </style>
 
     <style name="BrickContainer.Look.Small">
         <item name="android:minHeight">@dimen/brick_height_small</item>
@@ -288,7 +294,9 @@
         <item name="android:background">@drawable/brick_green_3h</item>
     </style>
 
-    <style name="BrickContainer.Device" />
+    <style name="BrickContainer.Device">
+        <item name="scratchFill">@color/scratch_brick_device</item>
+    </style>
 
     <style name="BrickContainer.Device.Small">
         <item name="android:minHeight">@dimen/brick_height_small</item>
@@ -317,7 +325,9 @@
         <item name="android:background">@drawable/brick_gold_3h</item>
     </style>
 
-    <style name="BrickContainer.Embroidery" />
+    <style name="BrickContainer.Embroidery">
+        <item name="scratchFill">@color/scratch_brick_embroidery</item>
+    </style>
 
     <style name="BrickContainer.Embroidery.Small">
         <item name="android:minHeight">@dimen/brick_height_small</item>
@@ -334,7 +344,9 @@
         <item name="android:background">@drawable/brick_pink_3h</item>
     </style>
 
-    <style name="BrickContainer.Pen" />
+    <style name="BrickContainer.Pen">
+        <item name="scratchFill">@color/scratch_brick_pen</item>
+    </style>
 
     <style name="BrickContainer.Pen.Small">
         <item name="android:minHeight">@dimen/brick_height_small</item>
@@ -351,7 +363,9 @@
         <item name="android:background">@drawable/brick_green_3h</item>
     </style>
 
-    <style name="BrickContainer.Plot" />
+    <style name="BrickContainer.Plot">
+        <item name="scratchFill">@color/scratch_brick_plot</item>
+    </style>
 
     <style name="BrickContainer.Plot.Small">
         <item name="android:minHeight">@dimen/brick_height_small</item>
@@ -368,7 +382,9 @@
         <item name="android:background">@drawable/brick_winered_3h</item>
     </style>
 
-    <style name="BrickContainer.Pocketensor" />
+    <style name="BrickContainer.Pocketensor">
+        <item name="scratchFill">@color/scratch_brick_pocketensor</item>
+    </style>
 
     <style name="BrickContainer.Pocketensor.Small">
         <item name="android:minHeight">@dimen/brick_height_small</item>
@@ -402,7 +418,9 @@
         <item name="android:background">@drawable/brick_green_3h</item>
     </style>
 
-    <style name="BrickContainer.File" />
+    <style name="BrickContainer.File">
+        <item name="scratchFill">@color/scratch_brick_file</item>
+    </style>
 
     <style name="BrickContainer.File.Small">
         <item name="android:minHeight">@dimen/brick_height_small</item>
@@ -419,7 +437,9 @@
         <item name="android:background">@drawable/brick_olive_3h</item>
     </style>
 
-    <style name="BrickContainer.Internet" />
+    <style name="BrickContainer.Internet">
+        <item name="scratchFill">@color/scratch_brick_internet</item>
+    </style>
 
     <style name="BrickContainer.Internet.Small">
         <item name="android:minHeight">@dimen/brick_height_small</item>
@@ -436,7 +456,9 @@
         <item name="android:background">@drawable/brick_orange_3h</item>
     </style>
 
-    <style name="BrickContainer.Libs" />
+    <style name="BrickContainer.Libs">
+        <item name="scratchFill">@color/scratch_brick_libs</item>
+    </style>
 
     <style name="BrickContainer.Libs.Small">
         <item name="android:minHeight">@dimen/brick_height_small</item>
@@ -453,7 +475,9 @@
         <item name="android:background">@drawable/brick_pink_3h</item>
     </style>
 
-    <style name="BrickContainer.Threed" />
+    <style name="BrickContainer.Threed">
+        <item name="scratchFill">@color/scratch_brick_threed</item>
+    </style>
 
     <style name="BrickContainer.Threed.Small">
         <item name="android:minHeight">@dimen/brick_height_small</item>
@@ -470,7 +494,9 @@
         <item name="android:background">@drawable/brick_yellow_3h</item>
     </style>
 
-    <style name="BrickContainer.Neural" />
+    <style name="BrickContainer.Neural">
+        <item name="scratchFill">@color/scratch_brick_neural</item>
+    </style>
 
     <style name="BrickContainer.Neural.Small">
         <item name="android:minHeight">@dimen/brick_height_small</item>
@@ -487,7 +513,9 @@
         <item name="android:background">@drawable/brick_cyan_3h</item>
     </style>
 
-    <style name="BrickContainer.UserVariables" />
+    <style name="BrickContainer.UserVariables">
+        <item name="scratchFill">@color/scratch_brick_user_variables</item>
+    </style>
 
     <style name="BrickContainer.UserVariables.Small" tools:ignore="UnusedResources">
         <item name="android:minHeight">@dimen/brick_height_small</item>
@@ -504,7 +532,9 @@
         <item name="android:background">@drawable/brick_red_3h</item>
     </style>
 
-    <style name="BrickContainer.UserList" />
+    <style name="BrickContainer.UserList">
+        <item name="scratchFill">@color/scratch_brick_user_list</item>
+    </style>
 
     <style name="BrickContainer.UserList.Medium">
         <item name="android:minHeight">@dimen/brick_height_medium</item>
@@ -528,7 +558,9 @@
         <item name="android:background">@drawable/brick_olive_3h</item>
     </style>
 
-    <style name="BrickContainer.Phiro" />
+    <style name="BrickContainer.Phiro">
+        <item name="scratchFill">@color/scratch_brick_phiro</item>
+    </style>
 
     <style name="BrickContainer.Phiro.Small" tools:ignore="UnusedResources">
         <item name="android:minHeight">@dimen/brick_height_small</item>
@@ -550,7 +582,9 @@
         <item name="android:background">@drawable/brick_brightgreen_3h</item>
     </style>
 
-    <style name="BrickContainer.Arduino" />
+    <style name="BrickContainer.Arduino">
+        <item name="scratchFill">@color/scratch_brick_arduino</item>
+    </style>
 
     <style name="BrickContainer.Arduino.Small" tools:ignore="UnusedResources">
         <item name="android:minHeight">@dimen/brick_height_small</item>
@@ -601,7 +635,9 @@
         <item name="android:background">@drawable/brick_cyan_3h</item>
     </style>
 
-    <style name="BrickContainer.Lego" />
+    <style name="BrickContainer.Lego">
+        <item name="scratchFill">@color/scratch_brick_lego</item>
+    </style>
 
     <style name="BrickContainer.Lego.Small" tools:ignore="UnusedResources">
         <item name="android:minHeight">@dimen/brick_height_small</item>
@@ -618,7 +654,9 @@
         <item name="android:background">@drawable/brick_yellow_3h</item>
     </style>
 
-    <style name="BrickContainer.Control" />
+    <style name="BrickContainer.Control">
+        <item name="scratchFill">@color/scratch_brick_control</item>
+    </style>
 
     <style name="BrickContainer.Control.Small">
         <item name="android:minHeight">@dimen/brick_height_small</item>
@@ -647,7 +685,9 @@
         <item name="android:background">@drawable/brick_darkblue_2h</item>
     </style>
 
-    <style name="BrickContainer.Event" />
+    <style name="BrickContainer.Event">
+        <item name="scratchFill">@color/scratch_brick_event</item>
+    </style>
 
     <style name="BrickContainer.Event.Small">
         <item name="android:minHeight">@dimen/brick_height_small</item>
@@ -661,7 +701,9 @@
         <item name="android:background">@drawable/brick_orange_2h_control</item>
     </style>
 
-    <style name="BrickContainer.Script" />
+    <style name="BrickContainer.Script">
+        <item name="scratchFill">@color/scratch_brick_script</item>
+    </style>
 
     <style name="BrickContainer.Script.Medium">
         <item name="android:minHeight">@dimen/brick_height_medium</item>
