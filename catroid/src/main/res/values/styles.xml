@@ -422,12 +422,12 @@
 
     <style name="BrickContainer.Event.Medium">
         <item name="android:minHeight">@dimen/brick_height_medium</item>
-        <item name="android:background">@drawable/brick_2h_yellow</item>
+        <item name="android:background">@drawable/brick_orange_2h_control</item>
     </style>
 
     <style name="BrickContainer.Event.Big" tools:ignore="UnusedResources">
         <item name="android:minHeight">@dimen/brick_height_big</item>
-        <item name="android:background">@drawable/brick_3h_yellow</item>
+        <item name="android:background">@drawable/brick_orange_2h_control</item>
     </style>
 
 

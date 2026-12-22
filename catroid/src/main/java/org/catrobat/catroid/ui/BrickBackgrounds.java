@@ -37,7 +37,7 @@ public final class BrickBackgrounds {
 	private static final SparseIntArray SOFT_TO_NO_BOTTOM = new SparseIntArray();
 	private static final SparseIntArray SOFT_TO_FLAT_TOP = new SparseIntArray();
 	private static final SparseIntArray SOFT_TO_FLAT_BOTH = new SparseIntArray();
-	private static final SparseIntArray SOFT_TO_EVENT_FLAT_BOTH = new SparseIntArray();
+	private static final SparseIntArray SOFT_TO_EVENT_NO_BOTTOM = new SparseIntArray();
 
 	static {
 		SOFT_BACKGROUNDS.put(R.drawable.brick_1h_blue, R.drawable.brick_1h_blue_soft);
@@ -157,8 +157,8 @@ public final class BrickBackgrounds {
 		SOFT_TO_FLAT_BOTH.put(soft, flatBoth);
 	}
 
-	private static void registerEvent(int soft, int flatBoth) {
-		SOFT_TO_EVENT_FLAT_BOTH.put(soft, flatBoth);
+	private static void registerEvent(int soft, int noBottom) {
+		SOFT_TO_EVENT_NO_BOTTOM.put(soft, noBottom);
 	}
 
 	private static void registerConnectionVariants() {
@@ -207,14 +207,14 @@ public final class BrickBackgrounds {
 		registerNormal(R.drawable.brick_1h_slate_soft, R.drawable.brick_1h_slate_soft_no_bottom, R.drawable.brick_1h_slate_soft_flat_top, R.drawable.brick_1h_slate_soft_no_top);
 		registerNormal(R.drawable.brick_2h_slate_soft, R.drawable.brick_2h_slate_soft_no_bottom, R.drawable.brick_2h_slate_soft_flat_top, R.drawable.brick_2h_slate_soft_no_top);
 		registerNormal(R.drawable.brick_3h_slate_soft, R.drawable.brick_3h_slate_soft_no_bottom, R.drawable.brick_3h_slate_soft_flat_top, R.drawable.brick_3h_slate_soft_no_top);
-		registerEvent(R.drawable.brick_blue_2h_when_9_soft, R.drawable.brick_blue_2h_when_9_soft_no_top);
-		registerEvent(R.drawable.brick_brown_1h_when_9_soft, R.drawable.brick_brown_1h_when_9_soft_no_top);
-		registerEvent(R.drawable.brick_brown_2h_when_9_soft, R.drawable.brick_brown_2h_when_9_soft_no_top);
-		registerEvent(R.drawable.brick_control_1h_soft, R.drawable.brick_control_1h_soft_no_top);
-		registerEvent(R.drawable.brick_control_2h_soft, R.drawable.brick_control_2h_soft_no_top);
-		registerEvent(R.drawable.brick_control_gold_1h_soft, R.drawable.brick_control_gold_1h_soft_no_top);
-		registerEvent(R.drawable.brick_control_gold_2h_soft, R.drawable.brick_control_gold_2h_soft_no_top);
-		registerEvent(R.drawable.brick_white_define_2h_soft, R.drawable.brick_white_define_2h_soft_no_top);
+		registerEvent(R.drawable.brick_blue_2h_when_9_soft, R.drawable.brick_blue_2h_when_9_soft_no_bottom);
+		registerEvent(R.drawable.brick_brown_1h_when_9_soft, R.drawable.brick_brown_1h_when_9_soft_no_bottom);
+		registerEvent(R.drawable.brick_brown_2h_when_9_soft, R.drawable.brick_brown_2h_when_9_soft_no_bottom);
+		registerEvent(R.drawable.brick_control_1h_soft, R.drawable.brick_control_1h_soft_no_bottom);
+		registerEvent(R.drawable.brick_control_2h_soft, R.drawable.brick_control_2h_soft_no_bottom);
+		registerEvent(R.drawable.brick_control_gold_1h_soft, R.drawable.brick_control_gold_1h_soft_no_bottom);
+		registerEvent(R.drawable.brick_control_gold_2h_soft, R.drawable.brick_control_gold_2h_soft_no_bottom);
+		registerEvent(R.drawable.brick_white_define_2h_soft, R.drawable.brick_white_define_2h_soft_no_bottom);
 	}
 
 	private BrickBackgrounds() {
@@ -272,8 +272,8 @@ public final class BrickBackgrounds {
 				resourceId = bottomTail ? SOFT_TO_FLAT_TOP.get(baseResourceId)
 						: SOFT_TO_FLAT_BOTH.get(baseResourceId);
 			}
-		} else if (SOFT_TO_EVENT_FLAT_BOTH.indexOfKey(baseResourceId) >= 0) {
-			resourceId = bottomTail ? baseResourceId : SOFT_TO_EVENT_FLAT_BOTH.get(baseResourceId);
+		} else if (SOFT_TO_EVENT_NO_BOTTOM.indexOfKey(baseResourceId) >= 0) {
+			resourceId = bottomTail ? baseResourceId : SOFT_TO_EVENT_NO_BOTTOM.get(baseResourceId);
 		}
 		if (resourceId != 0) {
 			layout.setSoftBackgroundVariantResource(resourceId);
