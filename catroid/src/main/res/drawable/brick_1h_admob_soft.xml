@@ -6,7 +6,7 @@
             <gradient
                 android:angle="270"
                 android:endColor="@color/brick_color_admob"
-                android:startColor="#6ea8fe" />
+                android:startColor="#92B7F8" />
         </shape>
     </item>
     <item
