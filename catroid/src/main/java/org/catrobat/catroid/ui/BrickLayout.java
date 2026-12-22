@@ -23,6 +23,9 @@
 
 package org.catrobat.catroid.ui;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.Resources;
@@ -36,6 +39,7 @@ import android.util.AttributeSet;
 import android.util.TypedValue;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.Spinner;
 import android.graphics.drawable.Drawable;
 import android.widget.Spinner;
@@ -77,6 +81,11 @@ public class BrickLayout extends ViewGroup {
 	private boolean scratchApplied;
 	private int baseSoftBackgroundResourceId;
 	private int currentSoftBackgroundResourceId;
+	private boolean softTopNotch = true;
+	private boolean softBottomTail = true;
+	private boolean softStateInitialized;
+	private ValueAnimator morphAnimator;
+	private Drawable morphTargetDrawable;
 
 	private static final int TAG_SAVED_BACKGROUND = R.id.scratch_saved_background;
 	private static final int TAG_SAVED_TEXT_COLOR = R.id.scratch_saved_text_color;
@@ -466,15 +475,99 @@ public class BrickLayout extends ViewGroup {
 		return baseSoftBackgroundResourceId;
 	}
 
-	public void setSoftBackgroundVariantResource(int resourceId) {
-		if (resourceId == 0 || resourceId == currentSoftBackgroundResourceId) {
+	public void setSoftBackgroundVariantResource(int resourceId, boolean topNotch, boolean bottomTail, boolean animate) {
+		if (resourceId == 0) {
 			return;
 		}
-		currentSoftBackgroundResourceId = resourceId;
+		boolean stateChanged = softStateInitialized && (topNotch != softTopNotch || bottomTail != softBottomTail);
+		boolean resourceChanged = resourceId != currentSoftBackgroundResourceId;
+		if (!stateChanged && !resourceChanged) {
+			return;
+		}
 		if (scratchApplied) {
+			finishMorph();
+			currentSoftBackgroundResourceId = resourceId;
+			softTopNotch = topNotch;
+			softBottomTail = bottomTail;
+			softStateInitialized = true;
 			savedBrickBackground = ContextCompat.getDrawable(getContext(), resourceId);
-		} else {
+			return;
+		}
+		if (animate && softStateInitialized && resourceChanged && isAttachedToWindow() && getBackground() != null) {
+			startMorph(resourceId, topNotch, bottomTail);
+			return;
+		}
+		finishMorph();
+		currentSoftBackgroundResourceId = resourceId;
+		softTopNotch = topNotch;
+		softBottomTail = bottomTail;
+		softStateInitialized = true;
+		if (resourceChanged) {
 			setBackgroundResource(resourceId);
+		}
+	}
+
+	private void startMorph(int resourceId, boolean topNotch, boolean bottomTail) {
+		finishMorph();
+		Drawable oldBackground = getBackground();
+		Drawable newBackground = ContextCompat.getDrawable(getContext(), resourceId);
+		if (oldBackground == null || newBackground == null) {
+			currentSoftBackgroundResourceId = resourceId;
+			softTopNotch = topNotch;
+			softBottomTail = bottomTail;
+			softStateInitialized = true;
+			setBackgroundResource(resourceId);
+			return;
+		}
+		MorphBackgroundDrawable morph = new MorphBackgroundDrawable(oldBackground, newBackground,
+				softTopNotch, softBottomTail, topNotch, bottomTail,
+				getResources().getDisplayMetrics().density);
+		currentSoftBackgroundResourceId = resourceId;
+		softTopNotch = topNotch;
+		softBottomTail = bottomTail;
+		softStateInitialized = true;
+		morphTargetDrawable = newBackground;
+		final ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
+		animator.setDuration(220L);
+		animator.setInterpolator(new DecelerateInterpolator());
+		animator.addUpdateListener(animation -> morph.setProgress((float) animation.getAnimatedValue()));
+		animator.addListener(new AnimatorListenerAdapter() {
+			@Override
+			public void onAnimationEnd(Animator animation) {
+				if (animation != morphAnimator) {
+					return;
+				}
+				morphAnimator = null;
+				Drawable target = morphTargetDrawable;
+				morphTargetDrawable = null;
+				if (target != null && getBackground() == morph) {
+					if (scratchApplied) {
+						savedBrickBackground = target;
+					} else {
+						setBackground(target);
+					}
+				}
+			}
+		});
+		morphAnimator = animator;
+		setBackground(morph);
+		animator.start();
+	}
+
+	private void finishMorph() {
+		if (morphAnimator != null) {
+			ValueAnimator animator = morphAnimator;
+			morphAnimator = null;
+			animator.cancel();
+		}
+		if (morphTargetDrawable != null) {
+			Drawable target = morphTargetDrawable;
+			morphTargetDrawable = null;
+			if (scratchApplied) {
+				savedBrickBackground = target;
+			} else if (getBackground() instanceof MorphBackgroundDrawable) {
+				setBackground(target);
+			}
 		}
 	}
 
@@ -489,6 +582,7 @@ public class BrickLayout extends ViewGroup {
 	}
 
 	private void applyScratchAppearance() {
+		finishMorph();
 		boolean scratch = redrawnMode && scratchFillColor != 0;
 		if (scratch == scratchApplied) {
 			invalidate();
@@ -562,6 +656,7 @@ public class BrickLayout extends ViewGroup {
 
 	@Override
 	protected void onDetachedFromWindow() {
+		finishMorph();
 		if (redrawnPreferences != null) {
 			redrawnPreferences.unregisterOnSharedPreferenceChangeListener(redrawnModeListener);
 			redrawnPreferences = null;

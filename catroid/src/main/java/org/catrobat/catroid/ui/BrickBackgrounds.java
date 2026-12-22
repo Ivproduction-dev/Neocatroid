@@ -237,13 +237,23 @@ public final class BrickBackgrounds {
 
 		int softBackgroundResourceId = SOFT_BACKGROUNDS.get(backgroundResourceId, 0);
 		if (softBackgroundResourceId != 0) {
+			boolean topNotch = isNormalSoft(softBackgroundResourceId);
+			boolean bottomTail = topNotch || isEventSoft(softBackgroundResourceId);
 			layout.setBaseSoftBackgroundResourceId(softBackgroundResourceId);
-			layout.setSoftBackgroundVariantResource(softBackgroundResourceId);
+			layout.setSoftBackgroundVariantResource(softBackgroundResourceId, topNotch, bottomTail, false);
 			if (layout.getPaddingTop() > layout.getPaddingBottom()) {
 				layout.setPadding(layout.getPaddingLeft(), layout.getPaddingBottom(),
 						layout.getPaddingRight(), layout.getPaddingBottom());
 			}
 		}
+	}
+
+	private static boolean isNormalSoft(int softResourceId) {
+		return SOFT_TO_NO_BOTTOM.indexOfKey(softResourceId) >= 0;
+	}
+
+	private static boolean isEventSoft(int softResourceId) {
+		return SOFT_TO_EVENT_NO_BOTTOM.indexOfKey(softResourceId) >= 0;
 	}
 
 	public static void applyDefaultSoftBackground(BrickLayout layout) {
@@ -252,7 +262,9 @@ public final class BrickBackgrounds {
 		}
 		int softResourceId = layout.getBaseSoftBackgroundResourceId();
 		if (softResourceId != 0) {
-			layout.setSoftBackgroundVariantResource(softResourceId);
+			boolean topNotch = isNormalSoft(softResourceId);
+			boolean bottomTail = topNotch || isEventSoft(softResourceId);
+			layout.setSoftBackgroundVariantResource(softResourceId, topNotch, bottomTail, false);
 		}
 	}
 
@@ -276,7 +288,7 @@ public final class BrickBackgrounds {
 			resourceId = bottomTail ? baseResourceId : SOFT_TO_EVENT_NO_BOTTOM.get(baseResourceId);
 		}
 		if (resourceId != 0) {
-			layout.setSoftBackgroundVariantResource(resourceId);
+			layout.setSoftBackgroundVariantResource(resourceId, topNotch, bottomTail, true);
 		}
 	}
 }
