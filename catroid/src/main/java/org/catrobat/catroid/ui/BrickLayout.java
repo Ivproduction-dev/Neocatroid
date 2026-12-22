@@ -507,10 +507,41 @@ public class BrickLayout extends ViewGroup {
 		}
 	}
 
+	public void setSoftBackgroundTransition(int resourceId, boolean topNotch, boolean bottomTail,
+			int previousResourceId, boolean previousTopNotch, boolean previousBottomTail) {
+		if (resourceId == 0) {
+			return;
+		}
+		if (scratchApplied) {
+			setSoftBackgroundVariantResource(resourceId, topNotch, bottomTail, false);
+			return;
+		}
+		finishMorph();
+		if (previousResourceId == 0 || previousResourceId == resourceId) {
+			currentSoftBackgroundResourceId = resourceId;
+			softTopNotch = topNotch;
+			softBottomTail = bottomTail;
+			softStateInitialized = true;
+			setBackgroundResource(resourceId);
+			return;
+		}
+		Drawable oldBackground = ContextCompat.getDrawable(getContext(), previousResourceId);
+		Drawable newBackground = ContextCompat.getDrawable(getContext(), resourceId);
+		startMorphDrawables(oldBackground, newBackground,
+				previousTopNotch, previousBottomTail, topNotch, bottomTail, resourceId);
+	}
+
 	private void startMorph(int resourceId, boolean topNotch, boolean bottomTail) {
 		finishMorph();
 		Drawable oldBackground = getBackground();
 		Drawable newBackground = ContextCompat.getDrawable(getContext(), resourceId);
+		startMorphDrawables(oldBackground, newBackground,
+				softTopNotch, softBottomTail, topNotch, bottomTail, resourceId);
+	}
+
+	private void startMorphDrawables(Drawable oldBackground, Drawable newBackground,
+			boolean oldTopNotch, boolean oldBottomTail,
+			boolean topNotch, boolean bottomTail, int resourceId) {
 		if (oldBackground == null || newBackground == null) {
 			currentSoftBackgroundResourceId = resourceId;
 			softTopNotch = topNotch;
@@ -520,7 +551,7 @@ public class BrickLayout extends ViewGroup {
 			return;
 		}
 		MorphBackgroundDrawable morph = new MorphBackgroundDrawable(oldBackground, newBackground,
-				softTopNotch, softBottomTail, topNotch, bottomTail,
+				oldTopNotch, oldBottomTail, topNotch, bottomTail,
 				getResources().getDisplayMetrics().density);
 		currentSoftBackgroundResourceId = resourceId;
 		softTopNotch = topNotch;

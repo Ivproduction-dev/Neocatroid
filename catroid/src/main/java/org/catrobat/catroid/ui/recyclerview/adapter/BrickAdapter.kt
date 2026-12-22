@@ -74,6 +74,7 @@ import org.catrobat.catroid.ui.recyclerview.adapter.multiselection.MultiSelectio
 import org.catrobat.catroid.ui.recyclerview.util.IndentedBrickLayout
 import java.util.ArrayList
 import java.util.Collections
+import java.util.IdentityHashMap
 
 class BrickAdapter(val sprite: Sprite) :
     BaseAdapter(),
@@ -108,6 +109,7 @@ class BrickAdapter(val sprite: Sprite) :
     private var selectionListener: SelectionListener? = null
 
     val items: MutableList<Brick> = ArrayList()
+    private val brickSoftStates = IdentityHashMap<Brick, Int>()
 
     private var useIndentationCached: Boolean? = null
 
@@ -214,6 +216,13 @@ class BrickAdapter(val sprite: Sprite) :
                         }
                     }
                 }
+            }
+        }
+
+        val stateIterator = brickSoftStates.keys.iterator()
+        while (stateIterator.hasNext()) {
+            if (stateIterator.next() !in items) {
+                stateIterator.remove()
             }
         }
 
@@ -547,6 +556,7 @@ class BrickAdapter(val sprite: Sprite) :
             val excluded = item is GhostSuggestionBrick || item is NoneBrick ||
                 item is EmptyEventBrick || item.javaClass.simpleName == "NoteBrick"
             if (excluded) {
+                brickSoftStates.remove(item)
                 BrickBackgrounds.applyDefaultSoftBackground(brickLayout)
             } else {
                 val previousItem = neighbourItem(position - 1, -1)
@@ -558,7 +568,17 @@ class BrickAdapter(val sprite: Sprite) :
                     previousDepth == depth
                 val bottomTail = nextItem != null && nextItem !is ScriptBrick &&
                     nextItem !is NoneBrick && nextDepth == depth
-                BrickBackgrounds.applyConnectionState(brickLayout, topNotch, bottomTail)
+                val state = (if (topNotch) 1 else 0) or (if (bottomTail) 2 else 0)
+                val previousState = brickSoftStates[item]
+                if (previousState != null && previousState != state) {
+                    BrickBackgrounds.applyConnectionStateAnimated(
+                        brickLayout, topNotch, bottomTail,
+                        (previousState and 1) != 0, (previousState and 2) != 0
+                    )
+                } else {
+                    BrickBackgrounds.applyConnectionState(brickLayout, topNotch, bottomTail)
+                }
+                brickSoftStates[item] = state
             }
         }
 

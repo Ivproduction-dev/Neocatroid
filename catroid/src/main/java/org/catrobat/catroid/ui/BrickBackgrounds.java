@@ -268,14 +268,7 @@ public final class BrickBackgrounds {
 		}
 	}
 
-	public static void applyConnectionState(BrickLayout layout, boolean topNotch, boolean bottomTail) {
-		if (Constants.SOFT_BRICK_BACKGROUNDS != 1) {
-			return;
-		}
-		int baseResourceId = layout.getBaseSoftBackgroundResourceId();
-		if (baseResourceId == 0) {
-			return;
-		}
+	private static int resolveVariantResource(int baseResourceId, boolean topNotch, boolean bottomTail) {
 		int resourceId = baseResourceId;
 		if (SOFT_TO_NO_BOTTOM.indexOfKey(baseResourceId) >= 0) {
 			if (topNotch) {
@@ -287,8 +280,39 @@ public final class BrickBackgrounds {
 		} else if (SOFT_TO_EVENT_NO_BOTTOM.indexOfKey(baseResourceId) >= 0) {
 			resourceId = bottomTail ? baseResourceId : SOFT_TO_EVENT_NO_BOTTOM.get(baseResourceId);
 		}
+		return resourceId;
+	}
+
+	public static void applyConnectionState(BrickLayout layout, boolean topNotch, boolean bottomTail) {
+		if (Constants.SOFT_BRICK_BACKGROUNDS != 1) {
+			return;
+		}
+		int baseResourceId = layout.getBaseSoftBackgroundResourceId();
+		if (baseResourceId == 0) {
+			return;
+		}
+		int resourceId = resolveVariantResource(baseResourceId, topNotch, bottomTail);
 		if (resourceId != 0) {
-			layout.setSoftBackgroundVariantResource(resourceId, topNotch, bottomTail, true);
+			layout.setSoftBackgroundVariantResource(resourceId, topNotch, bottomTail, false);
+		}
+	}
+
+	public static void applyConnectionStateAnimated(BrickLayout layout, boolean topNotch, boolean bottomTail,
+			boolean previousTopNotch, boolean previousBottomTail) {
+		if (Constants.SOFT_BRICK_BACKGROUNDS != 1) {
+			return;
+		}
+		int baseResourceId = layout.getBaseSoftBackgroundResourceId();
+		if (baseResourceId == 0) {
+			return;
+		}
+		int resourceId = resolveVariantResource(baseResourceId, topNotch, bottomTail);
+		int previousResourceId = resolveVariantResource(baseResourceId, previousTopNotch, previousBottomTail);
+		if (resourceId != 0 && previousResourceId != 0 && resourceId != previousResourceId) {
+			layout.setSoftBackgroundTransition(resourceId, topNotch, bottomTail,
+					previousResourceId, previousTopNotch, previousBottomTail);
+		} else if (resourceId != 0) {
+			layout.setSoftBackgroundVariantResource(resourceId, topNotch, bottomTail, false);
 		}
 	}
 }
