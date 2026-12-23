@@ -73,6 +73,7 @@ import com.danvexteam.lunoscript_annotations.LunoClass;
 import com.gaurav.avnc.vnc.VncClient;
 import com.google.common.collect.Multimap;
 
+import org.catrobat.catroid.BuildConfig;
 import org.catrobat.catroid.CatroidApplication;
 import org.catrobat.catroid.ProjectManager;
 import org.catrobat.catroid.camera.CameraManager;
@@ -1151,7 +1152,8 @@ public class StageListener implements ApplicationListener {
         com.badlogic.gdx.InputProcessor neo3DPickProcessor = new com.badlogic.gdx.InputAdapter() {
             @Override
             public boolean touchDown(int screenX, int screenY, int pointer, int button) {
-                if (pointer != 0 || !org.catrobat.catroid.neo3d.Neo3DFacade.isReady()
+                if (!BuildConfig.FEATURE_NEO3D_ENABLED
+                        || pointer != 0 || !org.catrobat.catroid.neo3d.Neo3DFacade.isReady()
                         || neo3DSceneId == null) {
                     neo3DHasDragPosition = false;
                     return false;
@@ -1177,7 +1179,8 @@ public class StageListener implements ApplicationListener {
 
             @Override
             public boolean touchDragged(int screenX, int screenY, int pointer) {
-                if (pointer != 0 || !org.catrobat.catroid.neo3d.Neo3DFacade.isReady()
+                if (!BuildConfig.FEATURE_NEO3D_ENABLED
+                        || pointer != 0 || !org.catrobat.catroid.neo3d.Neo3DFacade.isReady()
                         || neo3DSceneId == null || !neo3DHasDragPosition) {
                     return false;
                 }
@@ -2308,6 +2311,13 @@ public class StageListener implements ApplicationListener {
 	}
 
 	private void setupNeo3DEngine() {
+		if (!BuildConfig.FEATURE_NEO3D_ENABLED) {
+			neo3DSceneId = null;
+			neo3DCollisionFired.clear();
+			neo3DTouchFired.clear();
+			neo3DRayHitFired.clear();
+			return;
+		}
 		try {
 			if (neo3DSceneId != null && Neo3DFacade.isReady()) {
 				Neo3DFacade.facadeDeleteScene(neo3DSceneId);
@@ -2341,6 +2351,13 @@ public class StageListener implements ApplicationListener {
 	}
 
 	private void teardownNeo3DEngine() {
+		if (!BuildConfig.FEATURE_NEO3D_ENABLED) {
+			neo3DSceneId = null;
+			neo3DCollisionFired.clear();
+			neo3DTouchFired.clear();
+			neo3DRayHitFired.clear();
+			return;
+		}
 		try {
 			if (neo3DSceneId != null && Neo3DFacade.isReady()) {
 				Neo3DFacade.facadeDeleteScene(neo3DSceneId);
@@ -2858,7 +2875,8 @@ public class StageListener implements ApplicationListener {
                     } catch (Exception e) {
 						Log.e("3DRENDER", "ERROR: " + e);
                     }
-                    if (neo3DSceneId != null && !paused && Neo3DFacade.isReady()) {
+                    if (BuildConfig.FEATURE_NEO3D_ENABLED
+                            && neo3DSceneId != null && !paused && Neo3DFacade.isReady()) {
                         try {
                             Neo3DFacade.facadeUpdate(neo3DSceneId, deltaTime, System.nanoTime());
                         } catch (Throwable t) {

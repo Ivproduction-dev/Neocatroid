@@ -1,6 +1,7 @@
 package org.catrobat.catroid.neo3d.backend;
 
 import android.content.Context;
+import android.view.SurfaceView;
 
 import org.catrobat.catroid.neo3d.Neo3DGameObject;
 import org.catrobat.catroid.neo3d.Neo3DScene;
@@ -11,6 +12,16 @@ import java.util.Map;
 public interface INeo3DBackend {
 
     String getName();
+
+    default boolean isFilament() {
+        return false;
+    }
+
+    default void attachSurfaceView(SurfaceView view) {
+    }
+
+    default void detachSurfaceView() {
+    }
 
     boolean isAvailable();
 

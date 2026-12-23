@@ -101,6 +101,11 @@ public class Neo3DFilamentBackend implements INeo3DBackend {
     }
 
     @Override
+    public boolean isFilament() {
+        return true;
+    }
+
+    @Override
     public boolean isAvailable() {
         try {
             Class.forName("com.google.android.filament.Engine");

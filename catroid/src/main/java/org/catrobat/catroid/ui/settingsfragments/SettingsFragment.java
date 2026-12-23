@@ -220,6 +220,13 @@ public class SettingsFragment extends PreferenceFragment {
 			screen.removePreference(internetPreference);
 		}
 
+		if (!BuildConfig.FEATURE_NEO3D_ENABLED) {
+			CheckBoxPreference neo3dPreference =
+					(CheckBoxPreference) findPreference(SETTINGS_SHOW_NEO3D_BRICKS);
+			neo3dPreference.setEnabled(false);
+			screen.removePreference(neo3dPreference);
+		}
+
 
 		if (!BuildConfig.FEATURE_PHIRO_ENABLED) {
 			CheckBoxPreference phiroPreference =
@@ -557,7 +564,7 @@ public class SettingsFragment extends PreferenceFragment {
 		return getBooleanSharedPreference(false, SETTINGS_SHOW_THREED_BRICKS, context);
 	}
 	public static boolean isNeo3dSharedPreferenceEnabled(Context context) {
-		return getBooleanSharedPreference(true, SETTINGS_SHOW_NEO3D_BRICKS, context);
+		return BuildConfig.FEATURE_NEO3D_ENABLED && getBooleanSharedPreference(true, SETTINGS_SHOW_NEO3D_BRICKS, context);
 	}
 	public static boolean isInternetSharedPreferenceEnabled(Context context) {
 		return getBooleanSharedPreference(false, SETTINGS_SHOW_INTERNET_BRICKS, context);

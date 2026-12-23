@@ -1067,15 +1067,23 @@ open class CategoryBricksFactory {
         }
     }
 
+    private fun filterNeo3DBricks(bricks: List<Brick>): List<Brick> {
+        if (BuildConfig.FEATURE_NEO3D_ENABLED) return bricks
+        return bricks.filter { brick ->
+            val name = brick.javaClass.simpleName
+            !name.startsWith("Neo") && !name.startsWith("WhenNeo3D")
+        }
+    }
+
     open fun getBricks(category: String, isBackgroundSprite: Boolean, context: Context): List<Brick> {
         if (category == context.getString(R.string.category_favorites)) {
-            return setupFavoriteBricksCategoryList(context, isBackgroundSprite)
+            return filterNeo3DBricks(setupFavoriteBricksCategoryList(context, isBackgroundSprite))
         }
         if (category == context.getString(R.string.category_recently_used)) {
-            return setupRecentBricksCategoryList(isBackgroundSprite)
+            return filterNeo3DBricks(setupRecentBricksCategoryList(isBackgroundSprite))
         }
         if (category == context.getString(R.string.category_pen)) {
-            return setupPenCategoryList(isBackgroundSprite)
+            return filterNeo3DBricks(setupPenCategoryList(isBackgroundSprite))
         }
 
         val bricks = when (category) {
@@ -1107,7 +1115,8 @@ open class CategoryBricksFactory {
             context.getString(R.string.category_neoscript) -> setupNeoScriptCategoryList(context)
             context.getString(R.string.category_transitions) -> setupTransitionsCategoryList(context)
             context.getString(R.string.category_threed) -> setupThreedCategoryList(context)
-            context.getString(R.string.category_neo3d) -> setupNeo3dCategoryList()
+            context.getString(R.string.category_neo3d) ->
+                if (BuildConfig.FEATURE_NEO3D_ENABLED) setupNeo3dCategoryList() else emptyList()
             context.getString(R.string.category_light2d) -> setupLight2DCategoryList(context)
             context.getString(R.string.category_preload) -> setupPreloadCategoryList(context)
             context.getString(R.string.category_internet) -> setupInternetCategoryList(context)
@@ -1117,7 +1126,9 @@ open class CategoryBricksFactory {
             else -> emptyList()
         }
 
-        val bricksWithV2 = appendGroupingV2Events(category, bricks, context, isBackgroundSprite)
+        val bricksWithV2 = filterNeo3DBricks(
+            appendGroupingV2Events(category, bricks, context, isBackgroundSprite)
+        )
 
         val prefKey = getPreferenceKeyForCategory(category, context)
         if (prefKey != null) {
@@ -1202,9 +1213,11 @@ open class CategoryBricksFactory {
                 addIfMissing(WhenAIResponseBrick())
             }
             context.getString(R.string.category_neo3d) -> {
-                addIfMissing(WhenNeo3DCollidesBrick())
-                addIfMissing(WhenNeo3DTouchBrick())
-                addIfMissing(WhenNeo3DRayHitBrick())
+                if (BuildConfig.FEATURE_NEO3D_ENABLED) {
+                    addIfMissing(WhenNeo3DCollidesBrick())
+                    addIfMissing(WhenNeo3DTouchBrick())
+                    addIfMissing(WhenNeo3DRayHitBrick())
+                }
             }
             context.getString(R.string.category_internet) -> {
                 addIfMissing(WhenTcpMessageBrick("server"))
@@ -1360,9 +1373,11 @@ open class CategoryBricksFactory {
                     eventBrickList.add(WhenTouchingSpriteBrick())
                     eventBrickList.add(WhenTouchingSpriteByNameBrick())
                 }
-                eventBrickList.add(WhenNeo3DCollidesBrick())
-                eventBrickList.add(WhenNeo3DTouchBrick())
-                eventBrickList.add(WhenNeo3DRayHitBrick())
+                if (BuildConfig.FEATURE_NEO3D_ENABLED) {
+                    eventBrickList.add(WhenNeo3DCollidesBrick())
+                    eventBrickList.add(WhenNeo3DTouchBrick())
+                    eventBrickList.add(WhenNeo3DRayHitBrick())
+                }
                 eventBrickList.add(WhenIntervalBrick(WhenIntervalScript(Formula(1))))
                 eventBrickList.add(WhenTcpMessageBrick("server"))
                 eventBrickList.add(WhenTcpDisconnectedBrick("server"))
@@ -1420,9 +1435,11 @@ open class CategoryBricksFactory {
             eventBrickList.add(WhenTouchingSpriteBrick())
             eventBrickList.add(WhenTouchingSpriteByNameBrick())
         }
-        eventBrickList.add(WhenNeo3DCollidesBrick())
-        eventBrickList.add(WhenNeo3DTouchBrick())
-        eventBrickList.add(WhenNeo3DRayHitBrick())
+        if (BuildConfig.FEATURE_NEO3D_ENABLED) {
+            eventBrickList.add(WhenNeo3DCollidesBrick())
+            eventBrickList.add(WhenNeo3DTouchBrick())
+            eventBrickList.add(WhenNeo3DRayHitBrick())
+        }
         eventBrickList.add(WhenIntervalBrick(WhenIntervalScript(Formula(1))))
         eventBrickList.add(WhenTcpMessageBrick("server"))
         eventBrickList.add(WhenTcpDisconnectedBrick("server"))
@@ -4256,7 +4273,9 @@ void main() {
         all.addAll(setupFast2dCategoryList(context))
         all.addAll(setupFileCategoryList(context))
         all.addAll(setupThreedCategoryList(context))
-        all.addAll(setupNeo3dCategoryList())
+        if (BuildConfig.FEATURE_NEO3D_ENABLED) {
+            all.addAll(setupNeo3dCategoryList())
+        }
         all.addAll(setupInternetCategoryList(context))
         all.addAll(setupAssertionsCategoryList(context))
         all.addAll(setupAdmobCategoryList(context))

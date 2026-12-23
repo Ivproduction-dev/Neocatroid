@@ -7,11 +7,9 @@ import android.view.SurfaceView;
 import org.catrobat.catroid.neo3d.assets.Neo3DAssetManager;
 import org.catrobat.catroid.neo3d.backend.INeo3DBackend;
 import org.catrobat.catroid.neo3d.physics.INeo3DPhysicsBackend;
-import org.catrobat.catroid.neo3d.physics.JoltPhysicsBackend;
 import org.catrobat.catroid.neo3d.physics.Neo3DNullPhysicsBackend;
 import org.catrobat.catroid.neo3d.backend.MainThreadRenderDispatcher;
 import org.catrobat.catroid.neo3d.backend.DirectRenderDispatcher;
-import org.catrobat.catroid.neo3d.backend.Neo3DFilamentBackend;
 import org.catrobat.catroid.neo3d.backend.Neo3DNullBackend;
 import org.catrobat.catroid.neo3d.backend.RenderDispatcher;
 
@@ -69,8 +67,10 @@ public class Neo3DEngine {
             INeo3DPhysicsBackend physicsBackend) {
         INeo3DBackend renderBackend = null;
         if (type != BackendType.NULL) {
-            Neo3DFilamentBackend filament = new Neo3DFilamentBackend();
-            if (type == BackendType.AUTO && !filament.isAvailable()) {
+            INeo3DBackend filament = createFilamentBackend();
+            if (filament == null) {
+                Log.i(TAG, "Filament backend not included, falling back to Null backend");
+            } else if (type == BackendType.AUTO && !filament.isAvailable()) {
                 Log.i(TAG, "Filament not available, falling back to Null backend");
             } else {
                 try {
@@ -89,6 +89,24 @@ public class Neo3DEngine {
         return createWithBackend(renderBackend, context, false, physicsBackend);
     }
 
+    private static INeo3DBackend createFilamentBackend() {
+        try {
+            Class<?> type = Class.forName("org.catrobat.catroid.neo3d.backend.Neo3DFilamentBackend");
+            return (INeo3DBackend) type.getDeclaredConstructor().newInstance();
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static INeo3DPhysicsBackend createJoltBackend() {
+        try {
+            Class<?> type = Class.forName("org.catrobat.catroid.neo3d.physics.JoltPhysicsBackend");
+            return (INeo3DPhysicsBackend) type.getDeclaredConstructor().newInstance();
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     private static Neo3DEngine createWithBackend(INeo3DBackend backend, Context context,
             boolean enableJolt, INeo3DPhysicsBackend requestedPhysicsBackend) {
         backend.initialize(context);
@@ -97,8 +115,8 @@ public class Neo3DEngine {
         }
         INeo3DPhysicsBackend selectedPhysicsBackend = requestedPhysicsBackend;
         if (selectedPhysicsBackend == null && enableJolt) {
-            JoltPhysicsBackend jolt = new JoltPhysicsBackend();
-            if (jolt.initialize()) {
+            INeo3DPhysicsBackend jolt = createJoltBackend();
+            if (jolt != null && jolt.initialize()) {
                 selectedPhysicsBackend = jolt;
             } else {
                 Log.w(TAG, "Jolt unavailable, Neo3D physics disabled");
@@ -112,7 +130,7 @@ public class Neo3DEngine {
             selectedPhysicsBackend = new Neo3DNullPhysicsBackend();
             selectedPhysicsBackend.initialize();
         }
-        RenderDispatcher dispatcher = backend instanceof Neo3DFilamentBackend
+        RenderDispatcher dispatcher = backend.isFilament()
                 ? new MainThreadRenderDispatcher()
                 : new DirectRenderDispatcher();
         Neo3DEngine engine = new Neo3DEngine(backend, selectedPhysicsBackend, dispatcher);
@@ -346,7 +364,7 @@ public class Neo3DEngine {
             applyPhysicsPoses(sceneId, scene, deltaSec);
             applyCameraFollow(sceneId, scene);
         }
-        if (backend instanceof Neo3DFilamentBackend && backend.getLoadedModelCount() == 0) {
+        if (backend.isFilament() && backend.getLoadedModelCount() == 0) {
             return 0f;
         }
         dispatcher.dispatch(() -> backend.renderFrame(deltaSec, frameTimeNanos));
@@ -883,17 +901,11 @@ public class Neo3DEngine {
     }
 
     public void attachSurfaceView(SurfaceView view) {
-        if (backend instanceof Neo3DFilamentBackend) {
-            Neo3DFilamentBackend filamentBackend = (Neo3DFilamentBackend) backend;
-            dispatcher.dispatch(() -> filamentBackend.attachSurfaceView(view));
-        }
+        dispatcher.dispatch(() -> backend.attachSurfaceView(view));
     }
 
     public void detachSurfaceView() {
-        if (backend instanceof Neo3DFilamentBackend) {
-            Neo3DFilamentBackend filamentBackend = (Neo3DFilamentBackend) backend;
-            dispatcher.dispatch(() -> filamentBackend.detachSurfaceView());
-        }
+        dispatcher.dispatch(() -> backend.detachSurfaceView());
     }
 
     public void onResume() {

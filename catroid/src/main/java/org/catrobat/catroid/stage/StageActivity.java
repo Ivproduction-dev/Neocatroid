@@ -131,7 +131,6 @@ import org.catrobat.catroid.formulaeditor.UserVariable;
 import org.catrobat.catroid.io.StageAudioFocus;
 import org.catrobat.catroid.neo3d.Neo3DEngine;
 import org.catrobat.catroid.neo3d.Neo3DFacade;
-import org.catrobat.catroid.neo3d.backend.Neo3DFilamentBackend;
 import org.catrobat.catroid.nfc.NfcHandler;
 import org.catrobat.catroid.stage.event.EventManager;
 import org.catrobat.catroid.ui.MarketingActivity;
@@ -1666,6 +1665,9 @@ public class StageActivity extends AndroidApplication implements ContextProvider
 	}
 
 	private void setupNeo3DSurface(FrameLayout root, View gameView) {
+		if (!BuildConfig.FEATURE_NEO3D_ENABLED) {
+			return;
+		}
 		try {
 			neo3dSurfaceView = new SurfaceView(this);
 			neo3dSurfaceView.setZOrderOnTop(false);
@@ -1681,9 +1683,7 @@ public class StageActivity extends AndroidApplication implements ContextProvider
 			neo3dSurfaceShown = false;
 			neo3DEngine = Neo3DEngine.create(this, Neo3DEngine.BackendType.AUTO);
 			Neo3DFacade.install(neo3DEngine);
-			if (neo3DEngine.getBackend() instanceof Neo3DFilamentBackend) {
-				neo3DEngine.attachSurfaceView(neo3dSurfaceView);
-			}
+			neo3DEngine.attachSurfaceView(neo3dSurfaceView);
 		} catch (Throwable t) {
 			Log.e(TAG, "neo3D setup failed", t);
 			neo3DEngine = null;
@@ -1692,12 +1692,12 @@ public class StageActivity extends AndroidApplication implements ContextProvider
 	}
 
 	public void updateNeo3DSurfaceVisibility() {
-		if (neo3dSurfaceView == null) {
+		if (!BuildConfig.FEATURE_NEO3D_ENABLED || neo3dSurfaceView == null) {
 			return;
 		}
 		Neo3DEngine engine = neo3DEngine;
 		boolean shouldShow = engine != null
-				&& engine.getBackend() instanceof Neo3DFilamentBackend
+				&& engine.getBackend().isFilament()
 				&& engine.getLoadedModelCount() > 0;
 		if (shouldShow == neo3dSurfaceShown) {
 			return;
@@ -1710,7 +1710,7 @@ public class StageActivity extends AndroidApplication implements ContextProvider
 				}
 				Neo3DEngine currentEngine = neo3DEngine;
 				boolean show = currentEngine != null
-						&& currentEngine.getBackend() instanceof Neo3DFilamentBackend
+						&& currentEngine.getBackend().isFilament()
 						&& currentEngine.getLoadedModelCount() > 0;
 				if (show == neo3dSurfaceShown) {
 					return;
@@ -1722,6 +1722,10 @@ public class StageActivity extends AndroidApplication implements ContextProvider
 	}
 
 	private void teardownNeo3DEngine() {
+		if (!BuildConfig.FEATURE_NEO3D_ENABLED) {
+			neo3dSurfaceView = null;
+			return;
+		}
 		if (neo3DEngine != null) {
 			try {
 				neo3DEngine.dispose();

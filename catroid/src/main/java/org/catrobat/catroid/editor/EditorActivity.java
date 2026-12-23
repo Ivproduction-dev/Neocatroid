@@ -51,6 +51,7 @@ import com.badlogic.gdx.utils.JsonWriter;
 import com.flask.colorpicker.ColorPickerView;
 import com.flask.colorpicker.builder.ColorPickerDialogBuilder;
 
+import org.catrobat.catroid.BuildConfig;
 import org.catrobat.catroid.ProjectManager;
 import org.catrobat.catroid.R;
 import org.catrobat.catroid.content.Project;
@@ -59,7 +60,6 @@ import org.catrobat.catroid.neo3d.Neo3DEngine;
 import org.catrobat.catroid.neo3d.Neo3DFacade;
 import org.catrobat.catroid.neo3d.Neo3DGameObject;
 import org.catrobat.catroid.neo3d.Neo3DScene;
-import org.catrobat.catroid.neo3d.backend.Neo3DFilamentBackend;
 import org.catrobat.catroid.raptor.GameObject;
 import org.catrobat.catroid.raptor.ParticleSystem3DComponent;
 import org.catrobat.catroid.raptor.SceneData;
@@ -1247,21 +1247,24 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
             allFiles = new File[0];
         }
 
-        String[] sceneNames = new String[allFiles.length + 1];
-        sceneNames[0] = getString(R.string.editor_3d_neo3d_entry);
+        int sceneOffset = BuildConfig.FEATURE_NEO3D_ENABLED ? 1 : 0;
+        String[] sceneNames = new String[allFiles.length + sceneOffset];
+        if (BuildConfig.FEATURE_NEO3D_ENABLED) {
+            sceneNames[0] = getString(R.string.editor_3d_neo3d_entry);
+        }
         for(int i = 0; i < allFiles.length; i++) {
-            sceneNames[i + 1] = allFiles[i].getName();
+            sceneNames[i + sceneOffset] = allFiles[i].getName();
         }
         final File[] rsceneFiles = allFiles;
 
         new AlertDialog.Builder(this, R.style.Theme_NeoCatroid_Dialog)
                 .setTitle(R.string.editor_3d_load_scene)
                 .setItems(sceneNames, (dialog, which) -> {
-                    if (which == 0) {
+                    if (BuildConfig.FEATURE_NEO3D_ENABLED && which == 0) {
                         openNeo3DMode();
                         return;
                     }
-                    File selectedFile = rsceneFiles[which - 1];
+                    File selectedFile = rsceneFiles[which - sceneOffset];
                     new AlertDialog.Builder(this, R.style.Theme_NeoCatroid_Dialog)
                             .setTitle(R.string.editor_3d_load_scene)
                             .setMessage(R.string.editor_3d_load_unsaved_msg)
@@ -1304,6 +1307,9 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
     }
 
     private void setupNeo3DEditorSurface() {
+        if (!BuildConfig.FEATURE_NEO3D_ENABLED) {
+            return;
+        }
         try {
             neo3DEngine = Neo3DEngine.create(this, Neo3DEngine.BackendType.AUTO);
             Neo3DFacade.install(neo3DEngine);
@@ -1332,9 +1338,7 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
                 }
                 return true;
             });
-            if (neo3DEngine.getBackend() instanceof Neo3DFilamentBackend) {
-                neo3DEngine.attachSurfaceView(neo3dSurfaceView);
-            }
+            neo3DEngine.attachSurfaceView(neo3dSurfaceView);
         } catch (Throwable t) {
             Log.e("EditorActivity", "Neo3D editor setup failed", t);
             neo3DEngine = null;
@@ -1368,7 +1372,7 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
         }
         boolean shouldShow = editorSceneMode == EditorSceneMode.NEO3D
                 && neo3DEngine != null
-                && neo3DEngine.getBackend() instanceof Neo3DFilamentBackend
+                && neo3DEngine.getBackend().isFilament()
                 && neo3DEngine.getLoadedModelCount() > 0;
         if (shouldShow == neo3dSurfaceShown) {
             return;
@@ -1378,7 +1382,7 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
     }
 
     private void openNeo3DMode() {
-        if (!Neo3DFacade.isReady()) {
+        if (!BuildConfig.FEATURE_NEO3D_ENABLED || !Neo3DFacade.isReady()) {
             Toast.makeText(this, R.string.editor_3d_neo3d_unavailable, Toast.LENGTH_LONG).show();
             return;
         }
@@ -1401,6 +1405,12 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
     }
 
     private void closeNeo3DMode() {
+        if (!BuildConfig.FEATURE_NEO3D_ENABLED) {
+            neo3DSceneId = null;
+            neo3DObjectIds.clear();
+            selectedNeo3DObjectId = null;
+            return;
+        }
         Choreographer.getInstance().removeFrameCallback(neo3DFrameCallback);
         try {
             if (neo3DSceneId != null && Neo3DFacade.isReady()) {

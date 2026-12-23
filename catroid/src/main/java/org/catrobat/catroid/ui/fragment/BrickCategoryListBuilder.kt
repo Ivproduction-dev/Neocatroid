@@ -27,6 +27,7 @@ import android.preference.PreferenceManager
 import android.view.View
 import androidx.fragment.app.FragmentActivity
 import com.danvexteam.lunoscript_annotations.LunoClass
+import org.catrobat.catroid.BuildConfig
 import org.catrobat.catroid.ProjectManager
 import org.catrobat.catroid.R
 import org.catrobat.catroid.ui.adapter.BrickCategoryAdapter
@@ -70,7 +71,7 @@ class BrickCategoryListBuilder(private val activity: FragmentActivity) {
         if (SettingsFragment.isThreedSharedPreferenceEnabled(activity)) {
             categories.add(inflater.inflate(R.layout.brick_category_threed, null))
         }
-        if (SettingsFragment.isNeo3dSharedPreferenceEnabled(activity)) {
+        if (BuildConfig.FEATURE_NEO3D_ENABLED && SettingsFragment.isNeo3dSharedPreferenceEnabled(activity)) {
             categories.add(inflater.inflate(R.layout.brick_category_neo3d, null))
         }
         if (SettingsFragment.isInternetSharedPreferenceEnabled(activity)) {

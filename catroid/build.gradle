@@ -165,6 +165,9 @@ if (isAssemble) {
     println "Auto-incremented Version to $newName ($newCode)"
 }
 
+def neo3dFlavors = ["danvex", "catroid", "createAtSchool", "embroideryDesigner", "lunaAndCat",
+                    "phiro", "pocketCodeBeta", "mindstorms", "standalone", "runtime", "chat", "debugChat"]
+
 android {
     compileSdk 35
     //buildToolsVersion = "33.0.2"
@@ -226,6 +229,7 @@ android {
         buildConfigField "boolean", "FEATURE_POCKETENSOR_ENABLED", "true"
         buildConfigField "boolean", "FEATURE_FAST2D_ENABLED", "true"
         buildConfigField "boolean", "FEATURE_THREED_ENABLED", "true"
+        buildConfigField "boolean", "FEATURE_NEO3D_ENABLED", "true"
         buildConfigField "boolean", "FEATURE_INTERNET_ENABLED", "true"
         buildConfigField "boolean", "FEATURE_LEGO_NXT_ENABLED", "true"
         buildConfigField "boolean", "FEATURE_LEGO_EV3_ENABLED", "true"
@@ -526,6 +530,21 @@ android {
                 abiFilters 'arm64-v8a'
             }
         }
+
+        chatNo3D {
+            applicationIdSuffix '.chat'
+            versionNameSuffix '-chat-no3d'
+            buildConfigField "boolean", "FEATURE_PYQEMU_BRICKS_ENABLED", "false"
+            buildConfigField "boolean", "FEATURE_NEO3D_ENABLED", "false"
+            externalNativeBuild {
+                cmake {
+                    arguments "-DNEO_WITH_LLAMA=OFF", "-DNEO_WITH_JOLT=OFF"
+                }
+            }
+            ndk {
+                abiFilters 'arm64-v8a'
+            }
+        }
     }
 
     sourceSets {
@@ -533,10 +552,21 @@ android {
             java.srcDirs += 'src/chat/java'
             res.srcDirs += 'src/chat/res'
         }
+        chatNo3D {
+            java.srcDirs += 'src/chat/java'
+            res.srcDirs += 'src/chat/res'
+        }
+        neo3dFlavors.each { flavorName ->
+            def ss = android.sourceSets.findByName(flavorName)
+            if (ss == null) {
+                ss = android.sourceSets.create(flavorName)
+            }
+            ss.java.srcDirs += 'src/neo3d/java'
+        }
     }
 
     def fullAssetsDir = 'src/full/assets'
-    def lightFlavors = ['chat', 'debugChat']
+    def lightFlavors = ['chat', 'debugChat', 'chatNo3D']
     android.productFlavors.all { flavor ->
         if (!(flavor.name in lightFlavors)) {
             def ss = android.sourceSets.findByName(flavor.name)
@@ -575,6 +605,14 @@ android {
     def runtimeGoogleServices = file("src/runtime/google-services.json")
     if (!runtimeGoogleServices.exists()) {
         copyGoogleServicesFile('runtime', 'org.DanVexTeam.NewCatroidRuntime')
+    }
+
+    def chatNo3DGoogleServices = file("src/chatNo3D/google-services.json")
+    if (!chatNo3DGoogleServices.exists()) {
+        copy {
+            from "src/chat/google-services.json"
+            into "src/chatNo3D"
+        }
     }
 }
 
@@ -646,7 +684,7 @@ android.applicationVariants.all { variant ->
         }
     }
 
-    if (variant.flavorName == 'chat' || variant.flavorName == 'debugChat') {
+    if (variant.flavorName == 'chat' || variant.flavorName == 'debugChat' || variant.flavorName == 'chatNo3D') {
         def mergeNativeLibsTask = tasks.findByName("merge${variant.name.capitalize()}NativeLibs")
         if (mergeNativeLibsTask != null) {
             mergeNativeLibsTask.doNotTrackState("chat strips native libs after merge")
@@ -703,9 +741,14 @@ dependencies {
     implementation 'com.crashinvaders.vfx:gdx-vfx-effects:0.5.4'
 
     def filamentVersion = "1.69.5"
-    implementation "com.google.android.filament:filament-android:$filamentVersion"
-    implementation "com.google.android.filament:gltfio-android:$filamentVersion"
-    implementation "com.google.android.filament:filament-utils-android:$filamentVersion"
+    def filamentArtifacts = [
+            "com.google.android.filament:filament-android:$filamentVersion",
+            "com.google.android.filament:gltfio-android:$filamentVersion",
+            "com.google.android.filament:filament-utils-android:$filamentVersion"
+    ]
+    neo3dFlavors.each { flavorName ->
+        filamentArtifacts.each { add("${flavorName}Implementation", it) }
+    }
 
     implementation('com.github.QuadFlask:colorpicker:0.0.13') {
         exclude group: 'com.android.support'

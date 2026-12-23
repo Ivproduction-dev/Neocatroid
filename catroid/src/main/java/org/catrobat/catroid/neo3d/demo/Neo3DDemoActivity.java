@@ -14,7 +14,6 @@ import org.catrobat.catroid.neo3d.Neo3DFacade;
 import org.catrobat.catroid.neo3d.Neo3DGameObject;
 import org.catrobat.catroid.neo3d.Neo3DScene;
 import org.catrobat.catroid.neo3d.backend.INeo3DBackend;
-import org.catrobat.catroid.neo3d.backend.Neo3DFilamentBackend;
 
 public class Neo3DDemoActivity extends Activity {
 
@@ -108,8 +107,8 @@ public class Neo3DDemoActivity extends Activity {
                 + " initialized=" + backend.isInitialized()
                 + " sceneLoadMs=" + loadMs
                 + " objects=" + scene.getObjectCount());
-        if (backend instanceof Neo3DFilamentBackend) {
-            ((Neo3DFilamentBackend) backend).attachSurfaceView(surfaceView);
+        if (backend.isFilament()) {
+            backend.attachSurfaceView(surfaceView);
         }
         surfaceView.getHolder().addCallback(new SurfaceHolder.Callback() {
             @Override

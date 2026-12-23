@@ -110,15 +110,19 @@ target_link_libraries(ai_agent_jni
 
 endif()
 
-set(PHYSICS_REPO_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/jolt)
-set(CROSS_PLATFORM_DETERMINISTIC OFF CACHE BOOL "" FORCE)
-set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
-include(${PHYSICS_REPO_ROOT}/Jolt/Jolt.cmake)
-target_compile_options(Jolt PRIVATE -O3)
+option(NEO_WITH_JOLT "Build Neo3D Jolt physics" ON)
 
-add_library(neo3d_jolt SHARED neo3d_jolt.cpp)
-target_compile_options(neo3d_jolt PRIVATE -O3)
-target_link_libraries(neo3d_jolt PRIVATE Jolt ${log-lib})
+if(NEO_WITH_JOLT)
+    set(PHYSICS_REPO_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/jolt)
+    set(CROSS_PLATFORM_DETERMINISTIC OFF CACHE BOOL "" FORCE)
+    set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+    include(${PHYSICS_REPO_ROOT}/Jolt/Jolt.cmake)
+    target_compile_options(Jolt PRIVATE -O3)
+
+    add_library(neo3d_jolt SHARED neo3d_jolt.cpp)
+    target_compile_options(neo3d_jolt PRIVATE -O3)
+    target_link_libraries(neo3d_jolt PRIVATE Jolt ${log-lib})
+endif()
 
 #
 # Box2D 3.1.1 (2D physics backend v2) + JNI bridge
