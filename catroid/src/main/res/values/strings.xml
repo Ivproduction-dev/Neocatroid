@@ -6564,6 +6564,10 @@ where it goes well
     <string name="project_files_loading_copy">Copying files</string>
     <string name="project_files_loading_pack">Packing files</string>
     <string name="project_files_loading_unpack">Unpacking files</string>
+    <string name="project_files_loading_open_explorer">Opening file explorer</string>
+    <string name="project_files_loading_add_file">Adding file</string>
+    <string name="project_files_picker_error">Couldn't open file explorer</string>
+    <string name="project_files_import_failed">Couldn't add the file</string>
     <string name="project_files_loading_more">Just a moment...</string>
     <string name="project_files_loading_done">Almost done</string>
     <string name="project_files_packed_toast">Packed.</string>

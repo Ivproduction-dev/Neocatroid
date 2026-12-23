@@ -26,11 +26,13 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.graphics.PointF
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.OpenableColumns
@@ -57,6 +59,7 @@ import androidx.core.view.doOnLayout
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.ConcatAdapter
+import androidx.recyclerview.widget.DefaultItemAnimator
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -702,6 +705,12 @@ class ProjectFilesFragment : Fragment() {
 
     private fun setupRecyclerView() {
         deckShuffle = DeckShuffleAnimator(recyclerView)
+        recyclerView.itemAnimator = DefaultItemAnimator().apply {
+            addDuration = 320L
+            removeDuration = 220L
+            moveDuration = 220L
+            changeDuration = 220L
+        }
         parentFolderAdapter = ProjectFilesParentAdapter { anchor -> navigateUp(anchor) }
         filesAdapter = FilesAdapter(
             project = project,
@@ -934,8 +943,8 @@ class ProjectFilesFragment : Fragment() {
         Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show()
     }
 
-    private fun createActionOverlay(labelRes: Int): ProjectFilesActionOverlay {
-        val overlay = ProjectFilesActionOverlay(requireContext(), labelRes)
+    private fun createActionOverlay(labelRes: Int, rotating: Boolean = true): ProjectFilesActionOverlay {
+        val overlay = ProjectFilesActionOverlay(requireContext(), labelRes, rotating = rotating)
         overlay.setOnDismissListener {
             if (actionOverlay === overlay) {
                 actionOverlay = null
@@ -1368,62 +1377,167 @@ class ProjectFilesFragment : Fragment() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != ADD_FILE_REQUEST) return
 
-        if (requestCode == ADD_FILE_REQUEST && resultCode == Activity.RESULT_OK) {
-            val uri: Uri? = data?.data
-            if (uri != null) {
-                saveFileToProject(uri)
+        val uri = if (resultCode == Activity.RESULT_OK) data?.data else null
+        if (uri == null) {
+            actionOverlay?.dismiss()
+            return
+        }
+        importFileWithOverlay(uri)
+    }
+
+    private fun importFileWithOverlay(uri: Uri) {
+        if (!isAdded || _binding == null) return
+        val context = requireContext().applicationContext
+        val overlay = actionOverlay ?: createActionOverlay(
+            R.string.project_files_loading_add_file,
+            rotating = false
+        )
+        overlay.setPhrase(R.string.project_files_loading_add_file)
+        viewLifecycleOwner.lifecycleScope.launch {
+            val started = SystemClock.uptimeMillis()
+            delay(260L)
+            val proj = project
+            val filesDir = currentDir ?: proj?.let { File(it.directory, "files") }
+            val imported = if (proj == null || filesDir == null) {
+                null
+            } else {
+                withContext(Dispatchers.IO) {
+                    saveFileToProject(uri, filesDir, context.contentResolver)
+                }
             }
+            val remaining = MIN_ACTION_OVERLAY_MS - (SystemClock.uptimeMillis() - started)
+            if (remaining > 0) delay(remaining)
+            if (!isAdded || _binding == null) {
+                if (actionOverlay === overlay) {
+                    overlay.dismissNow()
+                    actionOverlay = null
+                }
+                return@launch
+            }
+            if (imported == null) {
+                if (actionOverlay === overlay) overlay.dismiss()
+                Toast.makeText(requireContext(), R.string.project_files_import_failed, Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            if (filesDir != null && currentDir?.absolutePath == filesDir.absolutePath) {
+                addFileAnimated(filesDir, imported)
+            } else {
+                updateFilesList(currentDir ?: filesDir ?: return@launch)
+            }
+            if (actionOverlay === overlay) overlay.dismiss()
+            org.catrobat.catroid.collab.SyncWorker.markDirty()
+            Toast.makeText(requireContext(), getRandomMessage(), Toast.LENGTH_SHORT).show()
         }
     }
 
-    private fun saveFileToProject(uri: Uri) {
-        val proj = project ?: return
-        val fileName = getFileName(uri)
-
-        val filesDir = currentDir ?: File(proj.directory, "files")
-
+    private fun saveFileToProject(
+        uri: Uri,
+        filesDir: File,
+        resolver: ContentResolver
+    ): String? {
+        val fileName = File(getFileName(uri, resolver)).name.ifEmpty { "file" }
         if (!filesDir.exists()) {
             filesDir.mkdirs()
         }
-
         val destinationFile = File(filesDir, fileName)
-
-        try {
-            val inputStream = requireContext().contentResolver.openInputStream(uri)
-            if (inputStream == null) {
-                Toast.makeText(requireContext(), "Не удалось открыть файл", Toast.LENGTH_SHORT).show()
-                return
-            }
-
+        return try {
+            val inputStream = resolver.openInputStream(uri) ?: return null
             FileOutputStream(destinationFile).use { outputStream ->
                 inputStream.use { input ->
                     input.copyTo(outputStream)
                 }
             }
-
-            updateFilesList(filesDir)
-            org.catrobat.catroid.collab.SyncWorker.markDirty()
-
-            Toast.makeText(requireContext(), getRandomMessage(), Toast.LENGTH_SHORT).show()
             Log.d("ProjectFile", "File saved: ${destinationFile.absolutePath}")
-
+            fileName
         } catch (e: Exception) {
             Log.e("ProjectFile", "Error saving file", e)
-            Toast.makeText(requireContext(), "Ошибка при сохранении: ${e.localizedMessage}", Toast.LENGTH_SHORT).show()
+            destinationFile.delete()
+            null
+        }
+    }
+
+    private fun addFileAnimated(directory: File, fileName: String) {
+        val existing = filesList.indexOf(fileName)
+        if (existing >= 0) {
+            filesAdapter.notifyItemChanged(existing)
+            return
+        }
+        val sorted = orderedNames(directory, filesList + fileName)
+        filesList.clear()
+        filesList.addAll(sorted)
+        val position = filesList.indexOf(fileName)
+        if (position < 0) {
+            filesAdapter.notifyDataSetChanged()
+            return
+        }
+        filesAdapter.notifyItemInserted(position)
+        recyclerView.post {
+            if (!isAdded || _binding == null) return@post
+            val target = parentFolderAdapter.itemCount + position
+            val count = recyclerView.adapter?.itemCount ?: 0
+            if (target in 0 until count) {
+                recyclerView.smoothScrollToPosition(target)
+            }
         }
     }
 
     private fun handleAdd() {
+        if (!isAdded || _binding == null || actionOverlay != null) return
+        createActionOverlay(R.string.project_files_loading_open_explorer, rotating = false)
+        binding.root.postDelayed({
+            if (!isAdded || _binding == null) {
+                actionOverlay?.dismissNow()
+                actionOverlay = null
+                return@postDelayed
+            }
+            openFilePicker()
+        }, 240L)
+    }
 
-        val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
-            type = "*/*"
-            addCategory(Intent.CATEGORY_OPENABLE)
+    private fun openFilePicker() {
+        val direct = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+        try {
+            val intent = if (direct) {
+                openDocumentIntent()
+            } else {
+                Intent.createChooser(
+                    getContentIntent(),
+                    getString(R.string.project_files_action_add_file)
+                )
+            }
+            startActivityForResult(intent, ADD_FILE_REQUEST)
+        } catch (e: ActivityNotFoundException) {
+            Log.e(ProjectFilesFragment::class.java.simpleName, "File picker not found", e)
+            try {
+                val fallback = if (direct) {
+                    Intent.createChooser(
+                        getContentIntent(),
+                        getString(R.string.project_files_action_add_file)
+                    )
+                } else {
+                    openDocumentIntent()
+                }
+                startActivityForResult(fallback, ADD_FILE_REQUEST)
+            } catch (e2: ActivityNotFoundException) {
+                Log.e(ProjectFilesFragment::class.java.simpleName, "File picker fallback not found", e2)
+                actionOverlay?.dismiss()
+                Toast.makeText(requireContext(), R.string.project_files_picker_error, Toast.LENGTH_SHORT).show()
+            }
         }
+    }
 
+    private fun openDocumentIntent() = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+        addCategory(Intent.CATEGORY_OPENABLE)
+        type = "*/*"
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
 
-        val chooser = Intent.createChooser(intent, "Выберите файл")
-        startActivityForResult(chooser, ADD_FILE_REQUEST)
+    private fun getContentIntent() = Intent(Intent.ACTION_GET_CONTENT).apply {
+        addCategory(Intent.CATEGORY_OPENABLE)
+        type = "*/*"
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
 
     private fun handleText() {
@@ -1526,22 +1640,21 @@ class ProjectFilesFragment : Fragment() {
     }
 
 
-    private fun getFileName(uri: Uri): String {
+    private fun getFileName(uri: Uri, resolver: ContentResolver): String {
         var fileName = ""
         if (uri.scheme == "content") {
-            val cursor = requireActivity().contentResolver.query(uri, null, null, null, null)
+            val cursor = resolver.query(uri, null, null, null, null)
             cursor?.use {
                 val nameIndex = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
                 if (it.moveToFirst() && nameIndex != -1) {
-                    fileName = it.getString(nameIndex)
+                    fileName = it.getString(nameIndex) ?: ""
                 }
             }
         } else if (uri.scheme == "file") {
-            fileName = File(uri.path).name
+            fileName = File(uri.path ?: "").name
         }
-        return fileName.ifEmpty { "неизвестный_файл" }
+        return fileName.ifEmpty { "file" }
     }
-
 
     companion object {
         val TAG: String = ProjectFilesFragment::class.java.simpleName

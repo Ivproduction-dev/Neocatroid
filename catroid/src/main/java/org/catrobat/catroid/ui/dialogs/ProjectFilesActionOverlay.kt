@@ -22,7 +22,8 @@ import org.catrobat.catroid.databinding.DialogProjectFilesActionBinding
 class ProjectFilesActionOverlay(
     context: Context,
     actionRes: Int,
-    private val targetBackgroundColor: Int? = null
+    private val targetBackgroundColor: Int? = null,
+    private val rotating: Boolean = true
 ) : Dialog(context, R.style.NeoCatroid_Dialog_ProjectFilesActions) {
 
     private val binding = DialogProjectFilesActionBinding.inflate(layoutInflater)
@@ -118,11 +119,34 @@ class ProjectFilesActionOverlay(
                 start()
             }
         }
+        if (!rotating) {
+            showPhrase(phrases[0])
+            return
+        }
         handler.postDelayed({
             if (!isShowing || closing) return@postDelayed
             showPhrase(phrases[0])
             handler.postDelayed(rotatePhrase, PHRASE_INTERVAL_MS)
         }, PHRASE_DELAY_MS)
+    }
+
+    fun setPhrase(res: Int) {
+        if (closing) return
+        handler.removeCallbacks(rotatePhrase)
+        val phrase = binding.actionOverlayPhrase
+        phrase.animate().cancel()
+        phrase.animate()
+            .alpha(0f)
+            .scaleX(0.92f)
+            .scaleY(0.92f)
+            .setDuration(140L)
+            .setInterpolator(AccelerateInterpolator())
+            .withEndAction {
+                if (!closing) {
+                    showPhrase(res)
+                }
+            }
+            .start()
     }
 
     @Deprecated("Deprecated in Java")

@@ -7128,6 +7128,10 @@ Catrobat — это визуальный язык программировани
     <string name="project_files_loading_copy">Копируем файлы</string>
     <string name="project_files_loading_pack">Упаковываем файлы</string>
     <string name="project_files_loading_unpack">Распаковываем файлы</string>
+    <string name="project_files_loading_open_explorer">Открываем проводник</string>
+    <string name="project_files_loading_add_file">Добавляем файл</string>
+    <string name="project_files_picker_error">Не удалось открыть проводник</string>
+    <string name="project_files_import_failed">Не удалось добавить файл</string>
     <string name="project_files_loading_more">Ещё чуть-чуть...</string>
     <string name="project_files_loading_done">Почти готово</string>
     <string name="project_files_packed_toast">Упаковал.</string>
