@@ -615,6 +615,11 @@ android {
             into "src/chatNo3D"
         }
     }
+
+    def catroidGoogleServices = file("src/catroid/google-services.json")
+    if (!catroidGoogleServices.exists()) {
+        copyGoogleServicesFile('catroid', defaultConfig.applicationId)
+    }
 }
 
 tasks.withType(JavaCompile).configureEach {
