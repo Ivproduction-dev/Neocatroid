@@ -717,6 +717,7 @@ public class SpriteActivity extends BaseActivity {
 
 		if (resultCode != RESULT_OK) {
 			if (SettingsFragment.isCastSharedPreferenceEnabled(this)
+					&& projectManager.getCurrentProject() != null
 					&& projectManager.getCurrentProject().isCastProject()
 					&& !CastManager.getInstance().isConnected()) {
 

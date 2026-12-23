@@ -59,8 +59,6 @@ class AddBrickFragment : ListFragment() {
 
     private var masterBrickList: List<Brick> = emptyList()
 
-    private var previousVisibleListSize = 0
-
     private fun onlyBeginnerBricks(): Boolean = PreferenceManager.getDefaultSharedPreferences(activity).getBoolean(AccessibilityProfile.BEGINNER_BRICKS, false)
     private val projectManager: ProjectManager by inject(ProjectManager::class.java)
 
@@ -240,9 +238,6 @@ class AddBrickFragment : ListFragment() {
             }
         }
 
-        val isExpanding = visibleList.size > previousVisibleListSize
-        previousVisibleListSize = visibleList.size
-
         val visibleBricksBefore = mutableSetOf<Brick>()
         if (view != null) {
             try {
@@ -269,22 +264,13 @@ class AddBrickFragment : ListFragment() {
             try {
                 val list = view?.findViewById<android.widget.ListView>(android.R.id.list)
                 if (list != null) {
-                    val transition = if (isExpanding) {
-                        android.transition.TransitionSet().apply {
-                            ordering = android.transition.TransitionSet.ORDERING_TOGETHER
-                            addTransition(android.transition.ChangeBounds())
-                            val headerFade = android.transition.Fade().apply {
-                                addTarget(org.catrobat.catroid.content.bricks.SubCategoryHeaderView::class.java)
-                            }
-                            addTransition(headerFade)
-                            duration = 250
-                            interpolator = androidx.interpolator.view.animation.FastOutSlowInInterpolator()
-                        }
-                    } else {
-                        android.transition.AutoTransition().apply {
-                            duration = 250
-                            interpolator = androidx.interpolator.view.animation.FastOutSlowInInterpolator()
-                        }
+                    // Only ChangeBounds here. Fade and AutoTransition are Visibility
+                    // transitions, and for a disappearing direct child of the ListView
+                    // they copy it into the parent overlay, which calls removeView on
+                    // the AdapterView and crashes with UnsupportedOperationException.
+                    val transition = android.transition.ChangeBounds().apply {
+                        duration = 250
+                        interpolator = androidx.interpolator.view.animation.FastOutSlowInInterpolator()
                     }
                     android.transition.TransitionManager.beginDelayedTransition(list, transition)
                 }
