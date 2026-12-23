@@ -676,6 +676,7 @@
     <style name="BrickContainer.Control.NoteBrick">
         <item name="android:minHeight">@dimen/brick_height_small</item>
         <item name="android:background">@drawable/brick_note_1h</item>
+        <item name="scratchFill">@color/brick_color_black</item>
     </style>
 
     <style name ="BrickContainer.UserDefinedBrick" />

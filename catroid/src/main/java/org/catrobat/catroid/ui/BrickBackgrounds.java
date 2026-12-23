@@ -207,6 +207,7 @@ public final class BrickBackgrounds {
 		registerNormal(R.drawable.brick_1h_slate_soft, R.drawable.brick_1h_slate_soft_no_bottom, R.drawable.brick_1h_slate_soft_flat_top, R.drawable.brick_1h_slate_soft_no_top);
 		registerNormal(R.drawable.brick_2h_slate_soft, R.drawable.brick_2h_slate_soft_no_bottom, R.drawable.brick_2h_slate_soft_flat_top, R.drawable.brick_2h_slate_soft_no_top);
 		registerNormal(R.drawable.brick_3h_slate_soft, R.drawable.brick_3h_slate_soft_no_bottom, R.drawable.brick_3h_slate_soft_flat_top, R.drawable.brick_3h_slate_soft_no_top);
+		registerNormal(R.drawable.brick_note_1h_soft, R.drawable.brick_note_1h_soft_no_bottom, R.drawable.brick_note_1h_soft_flat_top, R.drawable.brick_note_1h_soft_no_top);
 		registerEvent(R.drawable.brick_blue_2h_when_9_soft, R.drawable.brick_blue_2h_when_9_soft_no_bottom);
 		registerEvent(R.drawable.brick_brown_1h_when_9_soft, R.drawable.brick_brown_1h_when_9_soft_no_bottom);
 		registerEvent(R.drawable.brick_brown_2h_when_9_soft, R.drawable.brick_brown_2h_when_9_soft_no_bottom);

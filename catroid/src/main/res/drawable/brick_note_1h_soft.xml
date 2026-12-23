@@ -1,24 +1,182 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:bottom="7dp">
+    <item
+        android:top="12dp"
+        android:bottom="18dp">
         <shape android:shape="rectangle">
-            <corners android:radius="12dp" />
-            <gradient
-                android:angle="270"
-                android:endColor="@color/brick_color_black"
-                android:startColor="#4a4d4a" />
+            <solid android:color="#323331" />
         </shape>
     </item>
     <item
-        android:width="34dp"
-        android:height="14dp"
-        android:gravity="bottom|left"
-        android:left="24dp">
+        android:left="47dp"
+        android:right="47dp"
+        android:height="12dp"
+        android:gravity="top">
         <shape android:shape="rectangle">
-            <corners
-                android:bottomLeftRadius="8dp"
-                android:bottomRightRadius="8dp" />
-            <solid android:color="@color/brick_color_black" />
+            <solid android:color="#323331" />
         </shape>
+    </item>
+    <item
+        android:left="47dp"
+        android:right="47dp"
+        android:top="2dp"
+        android:height="2dp"
+        android:gravity="top">
+        <shape android:shape="rectangle">
+            <solid android:color="#4A4D4A" />
+        </shape>
+    </item>
+    <item
+        android:left="47dp"
+        android:right="47dp"
+        android:height="1.5dp"
+        android:gravity="top">
+        <shape android:shape="rectangle">
+            <solid android:color="#1E1F1E" />
+        </shape>
+    </item>
+    <item
+        android:left="47dp"
+        android:right="47dp"
+        android:bottom="9dp"
+        android:height="9dp"
+        android:gravity="bottom">
+        <shape android:shape="rectangle">
+            <solid android:color="#323331" />
+        </shape>
+    </item>
+    <item
+        android:left="47dp"
+        android:right="47dp"
+        android:bottom="11dp"
+        android:height="2dp"
+        android:gravity="bottom">
+        <shape android:shape="rectangle">
+            <solid android:color="#4A4D4A" />
+        </shape>
+    </item>
+    <item
+        android:left="47dp"
+        android:right="47dp"
+        android:bottom="9dp"
+        android:height="1.5dp"
+        android:gravity="bottom">
+        <shape android:shape="rectangle">
+            <solid android:color="#1E1F1E" />
+        </shape>
+    </item>
+    <item
+        android:width="1.5dp"
+        android:top="12dp"
+        android:bottom="18dp"
+        android:gravity="left">
+        <shape android:shape="rectangle">
+            <solid android:color="#1E1F1E" />
+        </shape>
+    </item>
+    <item
+        android:width="1.5dp"
+        android:top="12dp"
+        android:bottom="18dp"
+        android:gravity="right">
+        <shape android:shape="rectangle">
+            <solid android:color="#1E1F1E" />
+        </shape>
+    </item>
+    <item
+        android:width="48dp"
+        android:height="12dp"
+        android:gravity="top|left">
+        <vector
+            android:width="48dp"
+            android:height="12dp"
+            android:viewportWidth="48"
+            android:viewportHeight="12">
+            <path
+                android:fillColor="#323331"
+                android:pathData="M6,0 L13,0 C16.5,3 19.5,7 22.75,7.5 C26,7 29,3 32.5,0 L48,0 L48,12 L0,12 L0,6 Q0,0 6,0 Z" />
+            <path
+                android:fillColor="#00000000"
+                android:strokeColor="#4A4D4A"
+                android:strokeWidth="2"
+                android:pathData="M0,3 L13,3 C16.5,6 19.5,10 22.75,10.5 C26,10 29,6 32.5,3 L48,3" />
+            <path
+                android:fillColor="#00000000"
+                android:strokeColor="#1E1F1E"
+                android:strokeWidth="1.5"
+                android:pathData="M0.75,12 L0.75,6 Q0.75,0.75 6,0.75 L13,0.75 C16.5,3.75 19.5,7.75 22.75,8.25 C26,7.75 29,3.75 32.5,0.75 L48,0.75" />
+        </vector>
+    </item>
+    <item
+        android:width="48dp"
+        android:height="12dp"
+        android:gravity="top|right">
+        <vector
+            android:width="48dp"
+            android:height="12dp"
+            android:viewportWidth="48"
+            android:viewportHeight="12">
+            <path
+                android:fillColor="#323331"
+                android:pathData="M0,0 L42,0 Q48,0 48,6 L48,12 L0,12 Z" />
+            <path
+                android:fillColor="#00000000"
+                android:strokeColor="#4A4D4A"
+                android:strokeWidth="2"
+                android:pathData="M0,3 L48,3" />
+            <path
+                android:fillColor="#00000000"
+                android:strokeColor="#1E1F1E"
+                android:strokeWidth="1.5"
+                android:pathData="M0,0.75 L42,0.75 Q47.25,0.75 47.25,6 L47.25,12" />
+        </vector>
+    </item>
+    <item
+        android:width="48dp"
+        android:height="18dp"
+        android:gravity="bottom|left">
+        <vector
+            android:width="48dp"
+            android:height="18dp"
+            android:viewportWidth="48"
+            android:viewportHeight="18">
+            <path
+                android:fillColor="#323331"
+                android:pathData="M0,0 L48,0 L48,9 L33.5,9 C30,12 26,16 22.75,17.5 C19.5,16 15.5,12 12,9 L6,9 Q0,9 0,3 Z" />
+            <path
+                android:fillColor="#00000000"
+                android:strokeColor="#4A4D4A"
+                android:strokeWidth="2"
+                android:pathData="M0,6 L12,6 C15.5,9 19.5,13 22.75,14.5 C26,13 30,9 33.5,6 L48,6" />
+            <path
+                android:fillColor="#00000000"
+                android:strokeColor="#1E1F1E"
+                android:strokeWidth="1.5"
+                android:pathData="M0.75,0 L0.75,3 Q0.75,8.25 6,8.25 L12,8.25 C15.5,11.25 19.5,15.25 22.75,16.75 C26,15.25 30,11.25 33.5,8.25 L48,8.25" />
+        </vector>
+    </item>
+    <item
+        android:width="48dp"
+        android:height="18dp"
+        android:gravity="bottom|right">
+        <vector
+            android:width="48dp"
+            android:height="18dp"
+            android:viewportWidth="48"
+            android:viewportHeight="18">
+            <path
+                android:fillColor="#323331"
+                android:pathData="M0,0 L48,0 L48,3 Q48,9 42,9 L0,9 Z" />
+            <path
+                android:fillColor="#00000000"
+                android:strokeColor="#4A4D4A"
+                android:strokeWidth="2"
+                android:pathData="M0,6 L48,6" />
+            <path
+                android:fillColor="#00000000"
+                android:strokeColor="#1E1F1E"
+                android:strokeWidth="1.5"
+                android:pathData="M0,8.25 L42,8.25 Q47.25,8.25 47.25,3 L47.25,0" />
+        </vector>
     </item>
 </layer-list>
