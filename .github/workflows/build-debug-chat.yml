@@ -197,3 +197,26 @@ jobs:
           path: artifacts/neocatroid-debug-chat.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Build runtime template APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash ./gradlew :catroid:copyTemplateApk --no-daemon --console=plain --stacktrace -x lint -x test -x uploadCrashlyticsMappingFileRuntimeTemplate
+
+          template_apk="catroid/build/template-runtime/template_runtime.apk"
+          if [[ ! -f "$template_apk" ]]; then
+            echo "copyTemplateApk succeeded, but template_runtime.apk was not created." >&2
+            find catroid/build -type f -name '*.apk' -print
+            exit 1
+          fi
+          mkdir -p artifacts
+          cp "$template_apk" artifacts/template_runtime.apk
+
+      - name: Upload runtime template APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: runtime-template-apk
+          path: artifacts/template_runtime.apk
+          if-no-files-found: error
+          retention-days: 14
