@@ -735,7 +735,7 @@ class BrickAdapter(val sprite: Sprite) :
 
     private fun clearHighlights(group: ViewGroup) {
         for (i in 0 until group.childCount) {
-            val child = group.getChildAt(i)
+            val child = group.getChildAt(i) ?: continue
             if (child is TextView) {
                 child.foreground = null
             } else if (child is ViewGroup) {
@@ -746,7 +746,7 @@ class BrickAdapter(val sprite: Sprite) :
 
     private fun applyHighlight(group: ViewGroup, severity: Severity) {
         for (i in 0 until group.childCount) {
-            val child = group.getChildAt(i)
+            val child = group.getChildAt(i) ?: continue
             if (child is TextView) {
                 val color = if (severity == Severity.ERROR) 0xFFFF4444.toInt() else 0xFFFFBB33.toInt()
 

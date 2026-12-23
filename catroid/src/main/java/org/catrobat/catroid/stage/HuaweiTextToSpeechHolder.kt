@@ -23,9 +23,11 @@
 
 package org.catrobat.catroid.stage
 
+import android.content.Context
 import android.util.Log
 import android.view.ContextThemeWrapper
 import androidx.appcompat.app.AlertDialog
+import com.huawei.agconnect.config.AGConnectServicesConfig
 import com.huawei.hms.mlsdk.model.download.MLLocalModelManager
 import com.huawei.hms.mlsdk.model.download.MLModelDownloadListener
 import com.huawei.hms.mlsdk.model.download.MLModelDownloadStrategy
@@ -47,34 +49,40 @@ class HuaweiTextToSpeechHolder {
         stageActivity: StageActivity,
         stageResourceHolder: StageResourceHolder
     ) {
-        mlTtsEngine.updateConfig(mlTtsConfig)
+        try {
+            mlTtsEngine.updateConfig(mlTtsConfig)
 
-        val localModelManager = MLLocalModelManager.getInstance()
-        val model =
-            MLTtsLocalModel.Factory(MLTtsConstants.TTS_SPEAKER_OFFLINE_EN_US_FEMALE_BEE).create()
-        localModelManager.isModelExist(model)
-            .addOnSuccessListener { isDownloaded ->
-                if (isDownloaded) {
-                    stageResourceHolder.resourceInitialized()
-                } else {
-                    val builder = AlertDialog.Builder(
-                        ContextThemeWrapper(stageActivity, R.style.Theme_NeoCatroid_Dialog)
-                    )
-                    builder.setMessage(R.string.prestage_text_to_speech_engine_not_installed)
-                        .setCancelable(false)
-                        .setPositiveButton(R.string.yes) { _, _ ->
-                            downloadModel(MLTtsConstants.TTS_SPEAKER_OFFLINE_EN_US_FEMALE_BEE)
-                        }
-                        .setNegativeButton(R.string.no) { _, _ ->
-                            stageResourceHolder.resourceFailed(Brick.TEXT_TO_SPEECH)
-                        }
-                    val alert = builder.create()
-                    alert.show()
+            val localModelManager = MLLocalModelManager.getInstance()
+            val model =
+                MLTtsLocalModel.Factory(MLTtsConstants.TTS_SPEAKER_OFFLINE_EN_US_FEMALE_BEE).create()
+            localModelManager.isModelExist(model)
+                .addOnSuccessListener { isDownloaded ->
+                    if (isDownloaded) {
+                        stageResourceHolder.resourceInitialized()
+                    } else {
+                        val builder = AlertDialog.Builder(
+                            ContextThemeWrapper(stageActivity, R.style.Theme_NeoCatroid_Dialog)
+                        )
+                        builder.setMessage(R.string.prestage_text_to_speech_engine_not_installed)
+                            .setCancelable(false)
+                            .setPositiveButton(R.string.yes) { _, _ ->
+                                downloadModel(MLTtsConstants.TTS_SPEAKER_OFFLINE_EN_US_FEMALE_BEE)
+                            }
+                            .setNegativeButton(R.string.no) { _, _ ->
+                                stageResourceHolder.resourceFailed(Brick.TEXT_TO_SPEECH)
+                            }
+                        val alert = builder.create()
+                        alert.show()
+                    }
+                }.addOnFailureListener { e ->
+                    initFailed = true
+                    Log.e(TAG, "Failed to download HMS Text-to-speech engine", e)
+                    stageResourceHolder.resourceFailed(Brick.TEXT_TO_SPEECH)
                 }
-            }.addOnFailureListener { e ->
-                Log.e(TAG, "Failed to download HMS Text-to-speech engine", e)
-                stageResourceHolder.resourceFailed(Brick.TEXT_TO_SPEECH)
-            }
+        } catch (t: Throwable) {
+            initFailed = true
+            throw t
+        }
     }
 
     fun textToSpeech(text: String) {
@@ -97,10 +105,23 @@ class HuaweiTextToSpeechHolder {
     companion object {
         @JvmStatic
         var instance = HuaweiTextToSpeechHolder()
+        @Volatile
+        var initFailed = false
         val mlTtsConfig: MLTtsConfig = MLTtsConfig()
             .setLanguage(MLTtsConstants.TTS_EN_US)
             .setPerson(MLTtsConstants.TTS_SPEAKER_OFFLINE_EN_US_FEMALE_BEE)
             .setSynthesizeMode(MLTtsConstants.TTS_OFFLINE_MODE)
-        val mlTtsEngine = MLTtsEngine(mlTtsConfig)
+        val mlTtsEngine: MLTtsEngine by lazy { MLTtsEngine(mlTtsConfig) }
+
+        @JvmStatic
+        fun isAvailable(context: Context): Boolean {
+            if (initFailed) return false
+            return try {
+                val apiKey = AGConnectServicesConfig.fromContext(context).getString("client/api_key")
+                !apiKey.isNullOrBlank()
+            } catch (t: Throwable) {
+                false
+            }
+        }
     }
 }

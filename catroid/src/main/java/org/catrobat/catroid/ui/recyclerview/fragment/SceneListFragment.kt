@@ -189,10 +189,12 @@ class SceneListFragment : RecyclerViewFragment<Scene?>(),
         sharedPreferenceDetailsKey = SharedPreferenceKeys.SHOW_DETAILS_SCENES_PREFERENCE_KEY
         val scenes = ArrayList<Scene?>()
         val project = projectManager.currentProject
-        if (project.hasGlobalScene()) {
-            scenes.add(project.globalScene)
+        if (project != null) {
+            if (project.hasGlobalScene()) {
+                scenes.add(project.globalScene)
+            }
+            scenes.addAll(project.sceneList)
         }
-        scenes.addAll(project.sceneList)
         adapter = SceneAdapter(scenes)
         onAdapterReady()
     }

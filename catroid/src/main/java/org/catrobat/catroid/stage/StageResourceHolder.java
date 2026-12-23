@@ -171,8 +171,16 @@ public class StageResourceHolder implements GatherCollisionInformationTask.OnPol
 			} catch (Exception e) {
 				Log.w(TAG, "MobileServiceAvailability not available: " + e.getMessage());
 			}
-			if (mobileServiceAvailability != null && mobileServiceAvailability.isHmsAvailable(stageActivity) && !mobileServiceAvailability.isGmsAvailable(stageActivity)) {
-				HuaweiTextToSpeechHolder.Companion.getInstance().initTextToSpeech(stageActivity, this);
+			if (mobileServiceAvailability != null
+					&& mobileServiceAvailability.isHmsAvailable(stageActivity)
+					&& !mobileServiceAvailability.isGmsAvailable(stageActivity)
+					&& HuaweiTextToSpeechHolder.isAvailable(stageActivity)) {
+				try {
+					HuaweiTextToSpeechHolder.Companion.getInstance().initTextToSpeech(stageActivity, this);
+				} catch (Throwable t) {
+					Log.e(TAG, "Huawei TTS failed, falling back to Android TTS", t);
+					TextToSpeechHolder.Companion.getInstance().initTextToSpeech(stageActivity, this);
+				}
 			} else {
 				TextToSpeechHolder.Companion.getInstance().initTextToSpeech(stageActivity, this);
 			}

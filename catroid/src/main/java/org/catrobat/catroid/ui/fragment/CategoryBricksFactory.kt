@@ -1783,15 +1783,20 @@ open class CategoryBricksFactory {
                 as? org.catrobat.catroid.ui.recyclerview.fragment.ScriptFragment ?: return null
         val listView = scriptFragment.listView ?: return null
         val adapter = scriptFragment.adapter ?: return null
-        if (adapter.count == 0) return null
-        val firstVisible = listView.firstVisiblePosition
-        val lastVisible = listView.lastVisiblePosition
+        val count = adapter.count
+        if (count <= 0) return null
+        val firstVisible = listView.firstVisiblePosition.coerceIn(0, count - 1)
+        val lastVisible = listView.lastVisiblePosition.coerceIn(firstVisible, count - 1)
         var pos = firstVisible + (lastVisible - firstVisible) / 2
-        if (pos < 0 || pos >= adapter.count) {
+        if (pos < 0 || pos >= count) {
             pos = 0
         }
         for (i in pos downTo 0) {
-            val brick = adapter.getItem(i) as? Brick
+            val brick = try {
+                adapter.getItem(i) as? Brick
+            } catch (e: IndexOutOfBoundsException) {
+                null
+            }
             if (brick is org.catrobat.catroid.content.bricks.ScriptBrick) {
                 return brick.script
             }

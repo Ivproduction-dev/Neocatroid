@@ -469,6 +469,7 @@ public class ThreeDManager implements Disposable {
     private ParticleSystem particleSystem;
 
     private final Map<String, ParticleEffect> activeParticleEffects = new HashMap<>();
+    private final Map<String, Integer> particleEffectGenerations = new HashMap<>();
     private Texture defaultParticleTexture;
 
     private final List<ParticleEffect> effectsNormal = new ArrayList<>();
@@ -1664,8 +1665,16 @@ public class ThreeDManager implements Disposable {
         removeParticleEffect(objectId);
         data.migrateOldDataIfNeeded();
         data.sortGraphs();
+        int generation = particleEffectGenerations.getOrDefault(objectId, 0) + 1;
+        particleEffectGenerations.put(objectId, generation);
 
         Gdx.app.postRunnable(() -> {
+            if (particleEffectGenerations.getOrDefault(objectId, 0) != generation) return;
+            ParticleEffect previous = activeParticleEffects.remove(objectId);
+            if (previous != null) {
+                if (particleSystem != null) particleSystem.remove(previous);
+                previous.dispose();
+            }
             Texture texture = defaultParticleTexture;
             if (data.texturePath != null && !data.texturePath.isEmpty()) {
                 Texture customTex = loadTexture(data.texturePath);
@@ -1683,7 +1692,7 @@ public class ThreeDManager implements Disposable {
             emitter.getDuration().setLow(data.duration * 1000f);
             emitter.getEmission().setHigh(data.emissionRate);
             emitter.getLife().setHigh(data.startLifetime * 1000f);
-            emitter.setMaxParticleCount(data.maxParticles);
+            emitter.setMaxParticleCount(Math.max(1, Math.min(data.maxParticles, 300)));
 
             PrimitiveSpawnShapeValue shapeValue = getPrimitiveSpawnShapeValue(data);
 
@@ -1830,10 +1839,12 @@ public class ThreeDManager implements Disposable {
 
 
     public void removeParticleEffect(String objectId) {
+        int generation = particleEffectGenerations.getOrDefault(objectId, 0) + 1;
+        particleEffectGenerations.put(objectId, generation);
         ParticleEffect effect = activeParticleEffects.remove(objectId);
         if (effect != null) {
             Gdx.app.log("ParticleLifecycle", "Removing effect: " + objectId);
-            particleSystem.remove(effect);
+            if (particleSystem != null) particleSystem.remove(effect);
             effect.dispose();
         }
     }
@@ -6421,6 +6432,7 @@ public class ThreeDManager implements Disposable {
 
         managedBatches.clear();
         activeParticleEffects.clear();
+        particleEffectGenerations.clear();
         effectsNormal.clear();
         effectsAdditive.clear();
         loadedModels.clear();

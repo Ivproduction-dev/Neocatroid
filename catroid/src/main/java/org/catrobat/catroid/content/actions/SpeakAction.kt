@@ -25,6 +25,7 @@ package org.catrobat.catroid.content.actions
 
 import android.content.Context
 import org.catrobat.catroid.io.SoundManager
+import org.catrobat.catroid.stage.HuaweiTextToSpeechHolder
 import org.catrobat.catroid.stage.SpeechSynthesizer
 import org.catrobat.catroid.utils.MobileServiceAvailability
 import org.catrobat.catroid.utils.ShowTextUtils.AndroidStringProvider
@@ -36,7 +37,7 @@ class SpeakAction : AsynchronousAction() {
     lateinit var speechSynthesizer: SpeechSynthesizer
 
     override fun initialize() {
-        if (mobileServiceAvailability.isGmsAvailable(context)) {
+        if (mobileServiceAvailability.isGmsAvailable(context) || !HuaweiTextToSpeechHolder.isAvailable(context)) {
             speechSynthesizer.setUtteranceProgressListener(this::onError, this::onDone)
         } else if (mobileServiceAvailability.isHmsAvailable(context)) {
             speechSynthesizer.setHuaweiTextToSpeechListener(this::onError, this::onDone)

@@ -152,11 +152,13 @@ class ColorPickerDialog : AppCompatDialogFragment(), OnColorChangedListener, OnC
         pipetteBtn = dialogView.findViewById(R.id.color_picker_pipette_btn)
 
         pipetteBtn.setOnClickListener {
+            if (view == null) return@setOnClickListener
             pipetteBtn.isEnabled = false
-            viewLifecycleOwner.lifecycleScope.launch {
+            lifecycleScope.launch {
                 withContext(Dispatchers.IO) {
                     ColorPickerPreviewActivity.pickableImage = currentBitmap
                 }
+                if (!isAdded) return@launch
                 pipetteBtn.isEnabled = true
                 val intent = Intent(it.context, ColorPickerPreviewActivity::class.java).apply {
                     putExtra(COLOR_EXTRA, colorToApply)

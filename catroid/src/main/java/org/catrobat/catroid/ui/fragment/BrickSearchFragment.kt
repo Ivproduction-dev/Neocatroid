@@ -255,7 +255,10 @@ class BrickSearchFragment : ListFragment() {
             val regexQuery = ".*" + escapedParts.joinToString(".*") + ".*"
             val pattern = regexQuery.toRegex()
             try {
-                val brickView = brick.getView(ctx)
+                val brickView: View? = brick.getView(ctx)
+                if (brickView == null) {
+                    return@forEach
+                }
                 if (pattern.containsMatchIn(findBrickString(brickView)) && !searchResultContains(brick)) {
                     searchResults.add(brick)
                 }

@@ -549,6 +549,7 @@ public class StageListener implements ApplicationListener {
 
 	private ThreeDManager threeDManager;
 	private boolean threeDInitScheduled = false;
+	private boolean threeDInitFailed = false;
 
 	private String neo3DSceneId;
 	private float neo3DLastDragX;
@@ -570,27 +571,36 @@ public class StageListener implements ApplicationListener {
 	}
 
 	private void ensureThreeDInitialized() {
-		if (threeDManager == null || threeDManager.isInitialized()) {
+		if (threeDManager == null || threeDManager.isInitialized() || threeDInitFailed) {
 			return;
 		}
-		if (!ThreeDManager.isGraphicsContextUsable()) {
-			scheduleThreeDInitialization();
-			return;
-		}
-		threeDManager.init();
-	}
-
-	private void scheduleThreeDInitialization() {
 		if (threeDInitScheduled) {
 			return;
 		}
 		threeDInitScheduled = true;
+		if (Gdx.app == null) {
+			threeDInitScheduled = false;
+			return;
+		}
 		Gdx.app.postRunnable(() -> {
 			threeDInitScheduled = false;
-			if (threeDManager != null && !threeDManager.isInitialized()) {
+			if (threeDManager == null || threeDManager.isInitialized() || threeDInitFailed) {
+				return;
+			}
+			if (!ThreeDManager.isGraphicsContextUsable()) {
+				return;
+			}
+			try {
 				threeDManager.init();
+			} catch (Throwable t) {
+				threeDInitFailed = true;
+				Log.e("StageListener", "3D engine initialization failed", t);
 			}
 		});
+	}
+
+	private void scheduleThreeDInitialization() {
+		ensureThreeDInitialized();
 	}
 
 	public SceneManager getSceneManager() {
@@ -631,6 +641,8 @@ public class StageListener implements ApplicationListener {
 		scene = ProjectManager.getInstance().getCurrentlyPlayingScene();
 
 		threeDManager = new ThreeDManager();
+		threeDInitScheduled = false;
+		threeDInitFailed = false;
 
 		sceneManager = new SceneManager(threeDManager);
 
@@ -2410,6 +2422,8 @@ public class StageListener implements ApplicationListener {
 		if (threeDManager != null) {
 			threeDManager = null;
 		}
+		threeDInitScheduled = false;
+		threeDInitFailed = false;
 
         if (fastTwoDManager != null) {
             org.catrobat.catroid.fast2d.mirror.MirrorScene.get().clear(fastTwoDManager);
@@ -2664,6 +2678,8 @@ public class StageListener implements ApplicationListener {
 			try {
 				RenderManager.INSTANCE.initialize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
 				threeDManager = new ThreeDManager();
+				threeDInitScheduled = false;
+				threeDInitFailed = false;
 			} catch (Exception e) {
 				Log.e("StageListener", "INITIALIZE ERROR: " + e);
 			}
@@ -3623,10 +3639,11 @@ public class StageListener implements ApplicationListener {
 		if (stage == null) {
 			return;
 		}
-		for (Actor actor : stage.getActors()) {
+		Array<Actor> actors = stage.getActors();
+		for (int i = 0; i < actors.size; i++) {
+			Actor actor = actors.get(i);
 			if (actor instanceof Look) {
-				Look look = (Look) actor;
-				look.setSchedulerState(state);
+				((Look) actor).setSchedulerState(state);
 			}
 		}
 	}

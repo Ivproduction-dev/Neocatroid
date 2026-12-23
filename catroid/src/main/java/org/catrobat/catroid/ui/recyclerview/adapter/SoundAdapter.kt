@@ -136,6 +136,9 @@ class SoundAdapter(items: List<SoundInfo?>?) : ExtendedRVAdapter<SoundInfo?>(ite
         if (cacheKey != null) {
             durationCache[cacheKey]?.let { return it }
         }
+        if (file == null || !file.exists()) {
+            return DateUtils.formatElapsedTime(0)
+        }
         val metadataRetriever = MediaMetadataRetriever()
         val result = try {
             metadataRetriever.setDataSource(sound.file?.absolutePath)

@@ -114,7 +114,9 @@ class SaveInformationDialog :
             .setTitle(R.string.dialog_save_image_title)
             .setView(customLayout)
             .setPositiveButton(R.string.save_button_text) { _, _ ->
-                FileIO.filename = imageName.text.toString()
+                val nameInput: AppCompatEditText? =
+                    customLayout.findViewById(R.id.pocketpaint_image_name_save_text)
+                FileIO.filename = nameInput?.text?.toString() ?: fileName
                 FileIO.storeImageUri = null
                 if (FileIO.checkFileExists(FileIO.fileType, FileIO.defaultFileName, requireContext().contentResolver)) {
                     presenter.showOverwriteDialog(permission, isExport)

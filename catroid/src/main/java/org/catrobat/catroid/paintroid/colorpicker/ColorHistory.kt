@@ -1,5 +1,6 @@
 package org.catrobat.catroid.paintroid.colorpicker
 
+import android.os.Build
 import java.io.Serializable
 
 const val COLOR_HISTORY_SIZE = 4
@@ -16,7 +17,11 @@ class ColorHistory : Serializable {
         }
 
         if (colorHistory.size > COLOR_HISTORY_SIZE) {
-            colorHistory.removeFirst()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                colorHistory.removeFirst()
+            } else {
+                colorHistory.removeAt(0)
+            }
         }
     }
 }

@@ -1215,12 +1215,24 @@ public class FormulaEditorFragment extends Fragment implements ViewTreeObserver.
 			int read1;
 			while ((read1 = in1.read(buffer1)) != -1) {
 				int read2 = in2.read(buffer2, 0, read1);
-				if (read2 != read1 || !java.util.Arrays.equals(buffer1, 0, read1, buffer2, 0, read2)) {
+				if (read2 != read1 || !buffersEqual(buffer1, buffer2, read1)) {
 					return false;
 				}
 			}
 			return in2.read() == -1;
 		}
+	}
+
+	private static boolean buffersEqual(byte[] first, byte[] second, int length) {
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+			return java.util.Arrays.equals(first, 0, length, second, 0, length);
+		}
+		for (int i = 0; i < length; i++) {
+			if (first[i] != second[i]) {
+				return false;
+			}
+		}
+		return true;
 	}
 
     public void exitFormulaEditorFragment() {
