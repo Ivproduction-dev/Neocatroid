@@ -23,7 +23,7 @@ jobs:
   build:
     name: Build and upload debug-chat APK
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 360
     env:
       ANDROID_NDK_VERSION: '27.2.12479018'
 
@@ -120,6 +120,56 @@ jobs:
         with:
           name: debug-chat-debug-apk
           path: artifacts/debug-chat-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Build catroid debug APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash ./gradlew :catroid:assembleCatroidDebug --no-daemon --console=plain --stacktrace -x lint -x test
+
+          mapfile -t apks < <(find catroid/build/outputs/apk/catroid/debug -type f -name '*.apk' 2>/dev/null)
+          printf 'Catroid debug APK files found after Gradle completed:\n%s\n' "${apks[@]:-<none>}"
+          mkdir -p artifacts
+          selected_apk="${apks[0]:-}"
+          if [[ -z "$selected_apk" ]]; then
+            echo "assembleCatroidDebug succeeded, but no APK exists in catroid/build/outputs/apk/catroid/debug." >&2
+            find . -path './.git' -prune -o -type f -name '*.apk' -print
+            exit 1
+          fi
+          cp "$selected_apk" artifacts/catroid-debug.apk
+
+      - name: Upload catroid debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: catroid-debug-apk
+          path: artifacts/catroid-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Build chat-no3d debug APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash ./gradlew :catroid:assembleChatNo3DDebug --no-daemon --console=plain --stacktrace -x lint -x test
+
+          mapfile -t apks < <(find catroid/build/outputs/apk/chatNo3D/debug -type f -name '*.apk' 2>/dev/null)
+          printf 'Chat No3D debug APK files found after Gradle completed:\n%s\n' "${apks[@]:-<none>}"
+          mkdir -p artifacts
+          selected_apk="${apks[0]:-}"
+          if [[ -z "$selected_apk" ]]; then
+            echo "assembleChatNo3DDebug succeeded, but no APK exists in catroid/build/outputs/apk/chatNo3D/debug." >&2
+            find . -path './.git' -prune -o -type f -name '*.apk' -print
+            exit 1
+          fi
+          cp "$selected_apk" artifacts/chat-no3d-debug.apk
+
+      - name: Upload chat-no3d debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: chat-no3d-debug-apk
+          path: artifacts/chat-no3d-debug.apk
           if-no-files-found: error
           retention-days: 14
 
