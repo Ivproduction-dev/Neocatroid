@@ -26,9 +26,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.ServerSocket
 import java.net.Socket
+import kotlin.concurrent.thread
 
 @RunWith(RobolectricTestRunner::class)
 class NamedNetTest {
@@ -405,5 +407,54 @@ class NamedNetTest {
         val port = endpoint.getPort()
         assertTrue(port != "0" && port != "NaN")
         assertTrue(port.toInt() > 0)
+    }
+
+    @Test
+    fun udpPingPeer_usesSamePortAsData() {
+        val server = DatagramSocket(0)
+        server.soTimeout = 5000
+        try {
+            val endpoint = UdpManager.node("ub")
+            endpoint.connect("127.0.0.1", server.localPort)
+            endpoint.clearMessages()
+
+            var pingOk = false
+            val pingThread = thread {
+                pingOk = endpoint.pingPeer(3000).ok
+            }
+            val pingPacket = DatagramPacket(ByteArray(256), 256)
+            server.receive(pingPacket)
+            val pingText = String(pingPacket.data, 0, pingPacket.length, Charsets.UTF_8)
+            assertTrue(pingText.startsWith("PING:"))
+            val pong = ("PONG:" + pingText.removePrefix("PING:")).toByteArray(Charsets.UTF_8)
+            server.send(DatagramPacket(pong, pong.size, pingPacket.socketAddress))
+            pingThread.join(5000)
+            assertTrue(pingOk)
+            assertTrue(endpoint.getMessages().none { it.startsWith("PONG:") })
+
+            assertTrue(endpoint.sendToPeer("hello"))
+            val dataPacket = DatagramPacket(ByteArray(256), 256)
+            server.receive(dataPacket)
+            assertEquals("hello", String(dataPacket.data, 0, dataPacket.length, Charsets.UTF_8))
+            assertEquals(pingPacket.port, dataPacket.port)
+        } finally {
+            server.close()
+        }
+    }
+
+    @Test
+    fun tcpPingPeer_overExistingConnectionThenServerDataArrives() {
+        val port = freeTcpPort()
+        LocalServer.startOrJoin("srvA", null, port.toString())
+        assertTrue(await { LocalServer.node("srvA").getPort() == port.toString() })
+        LocalServer.startOrJoin("a", "127.0.0.1", port.toString())
+        assertTrue(await { LocalServer.node("a").getPort() == port.toString() })
+
+        assertTrue(LocalServer.node("a").pingPeer(3000).ok)
+        assertTrue(LocalServer.node("a").pingPeer(3000).ok)
+
+        LocalServer.node("srvA").sendAll(listOf("helloAfterPing"))
+        assertTrue(await { LocalServer.getMessagesNamed("a").contains("helloAfterPing") })
+        assertTrue(LocalServer.getMessagesNamed("a").none { it.startsWith("PONG:") })
     }
 }

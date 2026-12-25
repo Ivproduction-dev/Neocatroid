@@ -18,6 +18,8 @@ import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.SocketTimeoutException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
@@ -45,6 +47,9 @@ class UdpEndpoint(val name: String) {
     @Volatile private var lastError: String = ""
 
     private data class StoredMessage(val seq: Long, val text: String)
+    private class PendingPing(val latch: CountDownLatch, val deadlineNanos: Long) {
+        @Volatile var ok = false
+    }
     private data class PendingSend(val ip: String, val port: Int, val text: String, val generation: Long)
     private data class DnsEntry(val ip: String?, val expiresAtMs: Long)
 
@@ -59,6 +64,9 @@ class UdpEndpoint(val name: String) {
     private var tokens = SEND_BURST.toDouble()
     private var lastRefillNanos = System.nanoTime()
     private val dnsCache = mutableMapOf<String, DnsEntry>()
+    private val drainLock = Any()
+    private val pendingPings = mutableMapOf<String, PendingPing>()
+    private val finishedPingTokens = mutableMapOf<String, Long>()
 
     private fun createTransport(): UdpTransport {
         if (UdpNative.available) {
@@ -152,6 +160,7 @@ class UdpEndpoint(val name: String) {
     }
 
     fun stop() {
+        failPendingPings()
         sendGeneration++
         pollingWanted = false
         listeningPort = null
@@ -178,6 +187,7 @@ class UdpEndpoint(val name: String) {
     }
 
     fun shutdown() {
+        failPendingPings()
         destroyed = true
         sendGeneration++
         pollingWanted = false
@@ -341,10 +351,111 @@ class UdpEndpoint(val name: String) {
     fun pingPeer(timeout: Int = timeoutMs): PingResult {
         val ip = getPeerIp()
         val port = getPeerPort()
-        if (ip.isEmpty() || port !in 1..65535) {
+        if (destroyed || ip.isEmpty() || port !in 1..65535) {
             return PingResult(false, -1)
         }
-        return pingHost(ip, port, timeout)
+        val token = LocalServer.newPingToken()
+        val startNanos = System.nanoTime()
+        val deadlineNanos = startNanos +
+            LocalServer.clampPingTimeoutMs(timeout).toLong() * 1_000_000L
+        val pending = PendingPing(CountDownLatch(1), deadlineNanos)
+        synchronized(pendingPings) {
+            pruneFinishedPingTokensLocked()
+            pendingPings[token] = pending
+        }
+        var sentTransport: UdpTransport? = null
+        try {
+            val resolved = resolveHost(ip) ?: return PingResult(false, -1)
+            if (destroyed || System.nanoTime() >= deadlineNanos) {
+                return PingResult(false, -1)
+            }
+            val active = activeTransport()
+            sentTransport = active
+            if (!active.sendTo(resolved, port, LocalServer.PING_PREFIX + token)) {
+                return PingResult(false, -1)
+            }
+            while (System.nanoTime() < deadlineNanos) {
+                if (pending.latch.await(2, TimeUnit.MILLISECONDS)) {
+                    return if (pending.ok) {
+                        PingResult(true, (System.nanoTime() - startNanos) / 1_000_000L)
+                    } else {
+                        PingResult(false, -1)
+                    }
+                }
+                if (destroyed) {
+                    return PingResult(false, -1)
+                }
+                drainTransport()
+                if (transport !== sentTransport) {
+                    return PingResult(false, -1)
+                }
+            }
+            return PingResult(false, -1)
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            return PingResult(false, -1)
+        } catch (e: Exception) {
+            Log.w(TAG, e.message.orEmpty())
+            return PingResult(false, -1)
+        } finally {
+            finishPingToken(token)
+        }
+    }
+
+    private fun finishPingToken(token: String) {
+        synchronized(pendingPings) {
+            pendingPings.remove(token)
+            finishedPingTokens[token] =
+                System.nanoTime() + FINISHED_PING_TOKEN_TTL_MS * 1_000_000L
+            pruneFinishedPingTokensLocked()
+        }
+    }
+
+    private fun pruneFinishedPingTokensLocked() {
+        val now = System.nanoTime()
+        finishedPingTokens.entries.removeIf { now >= it.value }
+    }
+
+    private fun failPendingPings() {
+        val pending: List<PendingPing>
+        synchronized(pendingPings) {
+            pending = pendingPings.values.toList()
+            for (token in pendingPings.keys) {
+                finishedPingTokens[token] =
+                    System.nanoTime() + FINISHED_PING_TOKEN_TTL_MS * 1_000_000L
+            }
+            pendingPings.clear()
+            pruneFinishedPingTokensLocked()
+        }
+        for (item in pending) {
+            item.latch.countDown()
+        }
+    }
+
+    private fun consumePingReply(text: String): Boolean {
+        if (!text.startsWith(LocalServer.PONG_PREFIX)) {
+            return false
+        }
+        val token = text.removePrefix(LocalServer.PONG_PREFIX)
+        val pending: PendingPing?
+        synchronized(pendingPings) {
+            pending = pendingPings.remove(token)
+            if (pending != null) {
+                finishedPingTokens[token] =
+                    System.nanoTime() + FINISHED_PING_TOKEN_TTL_MS * 1_000_000L
+                pruneFinishedPingTokensLocked()
+            } else {
+                pruneFinishedPingTokensLocked()
+                if (!finishedPingTokens.containsKey(token)) {
+                    return false
+                }
+            }
+        }
+        if (pending != null) {
+            pending.ok = true
+            pending.latch.countDown()
+        }
+        return true
     }
 
     private fun ensurePolling() {
@@ -463,7 +574,13 @@ class UdpEndpoint(val name: String) {
         return resolved
     }
 
-    private suspend fun drainTransport() {
+    private fun drainTransport() {
+        synchronized(drainLock) {
+            drainTransportLocked()
+        }
+    }
+
+    private fun drainTransportLocked() {
         val fresh = try {
             activeTransport().drain()
         } catch (e: CancellationException) {
@@ -476,8 +593,12 @@ class UdpEndpoint(val name: String) {
         if (fresh.isEmpty()) {
             return
         }
+        val visible = fresh.filter { !consumePingReply(it.text) }
+        if (visible.isEmpty()) {
+            return
+        }
         synchronized(messages) {
-            for (m in fresh) {
+            for (m in visible) {
                 receivedCount++
                 messages.addLast(StoredMessage(receivedCount, m.text))
                 while (messages.size > MAX_MESSAGES) {
@@ -485,7 +606,7 @@ class UdpEndpoint(val name: String) {
                 }
             }
         }
-        for (m in fresh) {
+        for (m in visible) {
             if (m.fromIp.isNotEmpty() && m.fromPort > 0) {
                 lastSenderIp = m.fromIp
                 lastSenderPort = m.fromPort
@@ -515,6 +636,7 @@ class UdpEndpoint(val name: String) {
         const val DNS_TTL_MS = 60_000L
         const val DNS_FAILURE_TTL_MS = 5_000L
         const val DNS_CACHE_CAPACITY = 64
+        const val FINISHED_PING_TOKEN_TTL_MS = 60_000L
 
         private val generationCounter = AtomicLong(0)
 

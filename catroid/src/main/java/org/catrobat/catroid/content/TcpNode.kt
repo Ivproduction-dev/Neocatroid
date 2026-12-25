@@ -20,6 +20,9 @@ import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 data class PingResult(val ok: Boolean, val ms: Long)
@@ -58,6 +61,13 @@ class TcpNode(val name: String) {
     private var messageCount = 0L
 
     private data class StoredMessage(val seq: Long, val text: String)
+
+    private class PendingPing(val socket: Socket, val deadlineNanos: Long) {
+        val latch = CountDownLatch(1)
+        @Volatile var ok = false
+    }
+
+    private val pendingPings = mutableMapOf<String, PendingPing>()
 
     private val recentMessages = ArrayDeque<StoredMessage>()
     private var generation = nextGeneration()
@@ -232,7 +242,87 @@ class TcpNode(val name: String) {
         if (ip == null || port == null || System.nanoTime() >= deadlineNanos) {
             return PingResult(false, -1)
         }
-        return pingHostUntil(ip, port, startNanos, deadlineNanos)
+        val socket = clientSocket
+        val connection = if (socket != null && !socket.isClosed) {
+            synchronized(clients) { clients[socket] }
+        } else {
+            null
+        }
+        if (socket == null || connection == null) {
+            return pingHostUntil(ip, port, startNanos, deadlineNanos)
+        }
+        return pingOverConnection(socket, connection, startNanos, deadlineNanos)
+    }
+
+    private fun pingOverConnection(
+        socket: Socket,
+        connection: ClientConnection,
+        startNanos: Long,
+        deadlineNanos: Long
+    ): PingResult {
+        val token = LocalServer.newPingToken() + LocalServer.PING_DATA_SUFFIX
+        val pending = PendingPing(socket, deadlineNanos)
+        synchronized(pendingPings) {
+            pendingPings[token] = pending
+        }
+        try {
+            if (socket.isClosed || clientSocket !== socket) {
+                return PingResult(false, -1)
+            }
+            val data = (LocalServer.PING_PREFIX + token + "\n").toByteArray(Charsets.UTF_8)
+            if (!connection.enqueue(data)) {
+                return PingResult(false, -1)
+            }
+            while (System.nanoTime() < deadlineNanos) {
+                val remainingMs = (deadlineNanos - System.nanoTime()) / 1_000_000L
+                if (remainingMs <= 0) {
+                    break
+                }
+                if (pending.latch.await(minOf(20L, remainingMs), TimeUnit.MILLISECONDS)) {
+                    return if (pending.ok) {
+                        PingResult(true, (System.nanoTime() - startNanos) / 1_000_000L)
+                    } else {
+                        PingResult(false, -1)
+                    }
+                }
+                if (socket.isClosed || clientSocket !== socket) {
+                    return PingResult(false, -1)
+                }
+                val stillConnected = synchronized(clients) { clients[socket] === connection }
+                if (!stillConnected) {
+                    return PingResult(false, -1)
+                }
+            }
+            return PingResult(false, -1)
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            return PingResult(false, -1)
+        } finally {
+            synchronized(pendingPings) {
+                pendingPings.remove(token)
+            }
+        }
+    }
+
+    private fun completePendingPing(token: String) {
+        val pending = synchronized(pendingPings) {
+            pendingPings.remove(token)
+        }
+        if (pending != null) {
+            pending.ok = true
+            pending.latch.countDown()
+        }
+    }
+
+    private fun failPendingPings(socket: Socket? = null) {
+        val failed: List<PendingPing>
+        synchronized(pendingPings) {
+            failed = pendingPings.values.filter { socket == null || it.socket === socket }
+            pendingPings.entries.removeIf { socket == null || it.value.socket === socket }
+        }
+        for (pending in failed) {
+            pending.latch.countDown()
+        }
     }
 
     @Synchronized
@@ -259,6 +349,7 @@ class TcpNode(val name: String) {
                 connection.close(true)
             }
             serverSocket?.close()
+            failPendingPings()
         } catch (e: IOException) {
             Log.w(TAG, e.message.orEmpty())
         } finally {
@@ -429,12 +520,26 @@ class TcpNode(val name: String) {
         @Volatile var pingOnly = false
         @Volatile var sawRegularMessage = false
         @Volatile var disconnectEventFired = false
+        private val queuedCount = AtomicInteger(0)
 
-        fun enqueue(data: ByteArray) {
-            if (queue.trySend(data).isFailure) {
+        fun enqueue(data: ByteArray): Boolean {
+            if (queuedCount.incrementAndGet() > SEND_QUEUE_CAPACITY) {
+                queuedCount.decrementAndGet()
                 droppedSendCount.incrementAndGet()
                 recordError("tcp send dropped: queue full")
+                return false
             }
+            if (queue.trySend(data).isFailure) {
+                queuedCount.decrementAndGet()
+                droppedSendCount.incrementAndGet()
+                recordError("tcp send dropped: queue full")
+                return false
+            }
+            return true
+        }
+
+        fun onDequeued() {
+            queuedCount.decrementAndGet()
         }
 
         fun close(suppressDisconnectEvent: Boolean) {
@@ -458,6 +563,7 @@ class TcpNode(val name: String) {
         connection.writerJob = coroutineScope.launch {
             try {
                 for (data in connection.queue) {
+                    connection.onDequeued()
                     connection.out.write(data)
                     connection.out.flush()
                 }
@@ -718,6 +824,7 @@ class TcpNode(val name: String) {
     }
 
     private fun removeClient(socket: Socket, suppressDisconnectEvent: Boolean = true) {
+        failPendingPings(socket)
         val connection: ClientConnection?
         synchronized(clients) {
             connection = clients.remove(socket)
@@ -769,7 +876,9 @@ class TcpNode(val name: String) {
                     continue
                 }
                 if (message.startsWith(LocalServer.PING_PREFIX)) {
-                    if (connection.serverSide && !connection.sawRegularMessage) {
+                    val pingToken = message.removePrefix(LocalServer.PING_PREFIX)
+                    if (connection.serverSide && !connection.sawRegularMessage &&
+                        !pingToken.endsWith(LocalServer.PING_DATA_SUFFIX)) {
                         connection.pingOnly = true
                     }
                     val data = (LocalServer.PONG_PREFIX + message.removePrefix(LocalServer.PING_PREFIX) + "\n").toByteArray(Charsets.UTF_8)
@@ -784,6 +893,7 @@ class TcpNode(val name: String) {
                     continue
                 }
                 if (message.startsWith(LocalServer.PONG_PREFIX)) {
+                    completePendingPing(message.removePrefix(LocalServer.PONG_PREFIX))
                     continue
                 }
                 connection.sawRegularMessage = true

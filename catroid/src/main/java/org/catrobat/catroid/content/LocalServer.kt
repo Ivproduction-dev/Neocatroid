@@ -11,6 +11,7 @@ class LocalServer private constructor() {
         const val VALUE_SEPARATOR: Char = '\u0001'
         const val PING_PREFIX = "PING:"
         const val PONG_PREFIX = "PONG:"
+        const val PING_DATA_SUFFIX = "~data"
         const val DEFAULT_NODE = ""
         const val MIN_PING_TIMEOUT_MS = 100
         const val MAX_PING_TIMEOUT_MS = 30000
