@@ -296,6 +296,15 @@ enum class ToolType(
         R.id.pocketpaint_tools_blur,
         INVALID_RESOURCE_ID,
         true
+    ),
+    EFFECTS(
+        R.string.button_effects,
+        R.string.help_content_effects,
+        R.drawable.ic_pocketpaint_tool_effects,
+        EnumSet.of(StateChange.ALL),
+        R.id.pocketpaint_tools_effects,
+        INVALID_RESOURCE_ID,
+        true
     );
 
     fun shouldReactToStateChange(stateChange: StateChange): Boolean =

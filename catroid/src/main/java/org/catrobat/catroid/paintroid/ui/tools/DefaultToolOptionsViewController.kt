@@ -105,7 +105,9 @@ class DefaultToolOptionsViewController(
         mainToolOptions.visibility = View.INVISIBLE
         mainToolOptions.post {
             val yDifference = if (isFullScreen) bottomNavigation.height else mainToolOptions.height
-            val yPos = bottomNavigation.y - yDifference
+            val sidePanel = mainToolOptions.parent !== bottomNavigation.parent &&
+                toolSpecificOptionsLayout.getChildAt(0)?.id == R.id.pocketpaint_fx_panel
+            val yPos = if (sidePanel) 0f else bottomNavigation.y - yDifference
             mainToolOptions.animate().y(yPos)
             mainToolOptions.visibility = View.VISIBLE
         }

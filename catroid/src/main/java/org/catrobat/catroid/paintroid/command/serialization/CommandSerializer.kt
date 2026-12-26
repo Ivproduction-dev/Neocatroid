@@ -41,6 +41,7 @@ import org.catrobat.catroid.paintroid.command.CommandManager
 import org.catrobat.catroid.paintroid.command.implementation.ClippingCommand
 import org.catrobat.catroid.paintroid.command.implementation.AddEmptyLayerCommand
 import org.catrobat.catroid.paintroid.command.implementation.BlurCommand
+import org.catrobat.catroid.paintroid.command.implementation.EffectsCommand
 import org.catrobat.catroid.paintroid.command.implementation.CompositeCommand
 import org.catrobat.catroid.paintroid.command.implementation.CropCommand
 import org.catrobat.catroid.paintroid.command.implementation.CutCommand
@@ -172,6 +173,7 @@ open class CommandSerializer(private val activityContext: Context, private val c
             put(TriangleDrawable::class.java, GeometricFillCommandSerializer.TriangleDrawableSerializer(version))
             put(LightDrawable::class.java, GeometricFillCommandSerializer.LightDrawableSerializer(version))
             put(BlurCommand::class.java, BlurCommandSerializer(version))
+            put(EffectsCommand::class.java, EffectsCommandSerializer(version))
         }
     }
 

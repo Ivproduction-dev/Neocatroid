@@ -30,6 +30,7 @@ import org.catrobat.catroid.paintroid.tools.ToolType
 import org.catrobat.catroid.paintroid.tools.Workspace
 import org.catrobat.catroid.paintroid.tools.options.ToolOptionsViewController
 import org.catrobat.catroid.paintroid.ui.tools.DefaultBrushToolOptionsView
+import org.catrobat.catroid.paintroid.ui.tools.DefaultEffectsToolOptionsView
 import org.catrobat.catroid.paintroid.ui.tools.DefaultFillToolOptionsView
 import org.catrobat.catroid.paintroid.ui.tools.DefaultShapeToolOptionsView
 import org.catrobat.catroid.paintroid.ui.tools.DefaultSprayToolOptionsView
@@ -128,6 +129,16 @@ class DefaultToolFactory(var mainActivity: MainActivity) : ToolFactory {
             )
             ToolType.BLUR -> BlurTool(
                 DefaultShapeToolOptionsView(toolLayout, forBlur = true),
+                contextCallback,
+                toolOptionsViewController,
+                toolPaint,
+                workspace,
+                idlingResource,
+                commandManager,
+                DRAW_TIME_INIT
+            )
+            ToolType.EFFECTS -> EffectsTool(
+                DefaultEffectsToolOptionsView(toolLayout, mainActivity),
                 contextCallback,
                 toolOptionsViewController,
                 toolPaint,

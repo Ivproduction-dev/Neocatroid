@@ -41,4 +41,21 @@
             style="@style/PocketPaintToolSelectionButtonTextView"
             android:text="@string/button_blur" />
     </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/pocketpaint_tools_effects"
+        style="@style/PocketPaintToolSelectionButton"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:minHeight="48dp">
+
+        <ImageView
+            style="@style/PocketPaintToolSelectionButtonImageView"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_pocketpaint_tool_effects" />
+
+        <TextView
+            style="@style/PocketPaintToolSelectionButtonTextView"
+            android:text="@string/button_effects" />
+    </LinearLayout>
 </LinearLayout>

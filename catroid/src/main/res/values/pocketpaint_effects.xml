@@ -1,0 +1,47 @@
+<resources>
+    <string name="button_effects">Effects</string>
+    <string name="help_content_effects">Choose an effect and adjust it on the canvas. Drag to move the vignette center. Turn on Area to move or resize a selection. Combine lets you enable several effects; tap the current tab again to turn it off. Hold the eye to compare. Tap the checkmark to apply or go back to discard.</string>
+    <string name="pocketpaint_fx_vignette">Vignette</string>
+    <string name="pocketpaint_fx_mono">B&amp;W</string>
+    <string name="pocketpaint_fx_noise">Noise</string>
+    <string name="pocketpaint_fx_glitch">Glitch</string>
+    <string name="pocketpaint_fx_enabled">%1$s, enabled</string>
+    <string name="pocketpaint_fx_area">Area</string>
+    <string name="pocketpaint_fx_combine">Combine</string>
+    <string name="pocketpaint_fx_reset">Reset effects</string>
+    <string name="pocketpaint_fx_compare">Show original</string>
+    <string name="pocketpaint_fx_resume">Showing original. Return to preview</string>
+    <string name="pocketpaint_fx_amount">Strength</string>
+    <string name="pocketpaint_fx_radius">Radius</string>
+    <string name="pocketpaint_fx_softness">Softness</string>
+    <string name="pocketpaint_fx_color">Vignette color</string>
+    <string name="pocketpaint_fx_invert">Invert vignette</string>
+    <string name="pocketpaint_fx_layer">Vignette on a new layer</string>
+    <string name="pocketpaint_fx_center">Recenter vignette</string>
+    <string name="pocketpaint_fx_contrast">Contrast</string>
+    <string name="pocketpaint_fx_brightness">Brightness</string>
+    <string name="pocketpaint_fx_threshold">Threshold</string>
+    <string name="pocketpaint_fx_grain_size">Grain size</string>
+    <string name="pocketpaint_fx_density">Density</string>
+    <string name="pocketpaint_fx_randomize">New pattern</string>
+    <string name="pocketpaint_fx_rgb">RGB shift</string>
+    <string name="pocketpaint_fx_bands">Stripes</string>
+    <string name="pocketpaint_fx_thickness">Thickness</string>
+    <string name="pocketpaint_fx_offset">Displacement</string>
+    <string name="pocketpaint_fx_static">Static</string>
+    <string name="pocketpaint_fx_scanlines">Scanlines</string>
+    <string name="pocketpaint_fx_percent">%1$d%%</string>
+    <string name="pocketpaint_fx_pixels">%1$d px</string>
+    <string-array name="pocketpaint_fx_shapes">
+        <item>Oval</item><item>Circle</item><item>Rectangle</item>
+    </string-array>
+    <string-array name="pocketpaint_fx_tones">
+        <item>Grayscale</item><item>Threshold</item><item>Sepia</item>
+    </string-array>
+    <string-array name="pocketpaint_fx_noises">
+        <item>Film grain</item><item>Monochrome</item><item>Color</item>
+    </string-array>
+    <string-array name="pocketpaint_fx_presets">
+        <item>VHS</item><item>Broken TV</item><item>Digital glitch</item><item>Cyberpunk</item>
+    </string-array>
+</resources>

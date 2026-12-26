@@ -73,7 +73,7 @@ class DefaultToolController(
         } else if (toolType != ToolType.CLIP) {
             toolOptionsViewController.removeToolViews()
         }
-        if (toolList.contains(toolType)) {
+        if (toolList.contains(toolType) || toolType == ToolType.EFFECTS) {
             toolOptionsViewController.showCheckmark()
         } else {
             toolOptionsViewController.hideCheckmark()

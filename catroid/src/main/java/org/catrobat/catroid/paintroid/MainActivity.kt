@@ -901,7 +901,7 @@ class MainActivity : AppCompatActivity(), MainView, CommandListener, Ui2Onboardi
 
     override fun commandPostExecute() {
         if (!finishing) {
-            if (commandManager.lastExecutedCommand !is LayerOpacityCommand) {
+            if (commandManager.lastExecutedCommand !is LayerOpacityCommand || commandManager.isRedoAvailable) {
                 layerPresenter.invalidate()
             }
             presenterMain.onCommandPostExecute()

@@ -1,0 +1,47 @@
+<resources>
+    <string name="button_effects">Эффекты</string>
+    <string name="help_content_effects">Выберите эффект и настройте его на холсте. Центр виньетки можно двигать пальцем. Включите «Область», чтобы переместить или растянуть рамку. В режиме «Совмещать» можно включить несколько эффектов. Повторное нажатие на текущую вкладку отключит эффект. Удерживайте глаз для сравнения. Галочка применяет изменения, кнопка «Назад» отменяет просмотр.</string>
+    <string name="pocketpaint_fx_vignette">Виньетка</string>
+    <string name="pocketpaint_fx_mono">Ч/Б</string>
+    <string name="pocketpaint_fx_noise">Шум</string>
+    <string name="pocketpaint_fx_glitch">Глитч</string>
+    <string name="pocketpaint_fx_enabled">%1$s, включено</string>
+    <string name="pocketpaint_fx_area">Область</string>
+    <string name="pocketpaint_fx_combine">Совмещать</string>
+    <string name="pocketpaint_fx_reset">Сбросить эффекты</string>
+    <string name="pocketpaint_fx_compare">Показать оригинал</string>
+    <string name="pocketpaint_fx_resume">Показан оригинал. Вернуться к предпросмотру</string>
+    <string name="pocketpaint_fx_amount">Сила</string>
+    <string name="pocketpaint_fx_radius">Радиус</string>
+    <string name="pocketpaint_fx_softness">Мягкость</string>
+    <string name="pocketpaint_fx_color">Цвет виньетки</string>
+    <string name="pocketpaint_fx_invert">Инверсия виньетки</string>
+    <string name="pocketpaint_fx_layer">Виньетка на новом слое</string>
+    <string name="pocketpaint_fx_center">Вернуть в центр</string>
+    <string name="pocketpaint_fx_contrast">Контраст</string>
+    <string name="pocketpaint_fx_brightness">Яркость</string>
+    <string name="pocketpaint_fx_threshold">Порог</string>
+    <string name="pocketpaint_fx_grain_size">Размер зерна</string>
+    <string name="pocketpaint_fx_density">Плотность</string>
+    <string name="pocketpaint_fx_randomize">Новый рисунок</string>
+    <string name="pocketpaint_fx_rgb">Сдвиг RGB</string>
+    <string name="pocketpaint_fx_bands">Полосы</string>
+    <string name="pocketpaint_fx_thickness">Толщина</string>
+    <string name="pocketpaint_fx_offset">Смещение</string>
+    <string name="pocketpaint_fx_static">Помехи</string>
+    <string name="pocketpaint_fx_scanlines">Линии развёртки</string>
+    <string name="pocketpaint_fx_percent">%1$d%%</string>
+    <string name="pocketpaint_fx_pixels">%1$d пикс.</string>
+    <string-array name="pocketpaint_fx_shapes">
+        <item>Овал</item><item>Круг</item><item>Прямоугольник</item>
+    </string-array>
+    <string-array name="pocketpaint_fx_tones">
+        <item>Оттенки серого</item><item>Порог</item><item>Сепия</item>
+    </string-array>
+    <string-array name="pocketpaint_fx_noises">
+        <item>Зерно плёнки</item><item>Монохромный</item><item>Цветной</item>
+    </string-array>
+    <string-array name="pocketpaint_fx_presets">
+        <item>VHS</item><item>Сломанный ТВ</item><item>Цифровой сбой</item><item>Киберпанк</item>
+    </string-array>
+</resources>

@@ -126,7 +126,7 @@ class DefaultCommandManager(
         val mergeLayerCommandRegex = MergeLayersCommand::class.java.simpleName.toRegex()
 
         var backupLayer: LayerContracts.Layer? = null
-        if (currentCommandName.matches(addEmptyLayerCommandRegex)) {
+        if (currentCommandName.matches(addEmptyLayerCommandRegex) || command is EffectsCommand && command.settings.addsLayer) {
             layerCount--
             backupLayer = layerModel.getLayerAt(0)
             success = layerModel.removeLayerAt(0)
@@ -387,18 +387,11 @@ class DefaultCommandManager(
         }
     }
 
-    override fun getCommandManagerModelForCatrobatImage(): CommandManagerModel? {
-        var adaptedModel: CommandManagerModel? = null
-        commandManagerModel?.let { it1 ->
-            adaptedModel = CommandManagerModel(
-                it1.initialCommand,
-                it1.commands.filter {
-                    it !is ColorChangedCommand
-                }.toMutableList()
-            )
+    override fun getCommandManagerModelForCatrobatImage(): CommandManagerModel? =
+        initialStateCommand?.let { initial ->
+            // The image reader replays every stored command; the format has no redo cursor.
+            CommandManagerModel(initial, undoCommandList.filterNotTo(mutableListOf()) { it is ColorChangedCommand })
         }
-        return adaptedModel
-    }
 
     override fun adjustUndoListForClippingTool() {
         if (isUndoAvailable && undoCommandList.first is ClippingCommand) {

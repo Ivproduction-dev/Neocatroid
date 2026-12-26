@@ -24,6 +24,7 @@ import android.graphics.Paint
 import org.catrobat.catroid.paintroid.contract.LayerContracts
 import org.catrobat.catroid.paintroid.tools.Tool
 import org.catrobat.catroid.paintroid.tools.implementation.BlurTool
+import org.catrobat.catroid.paintroid.tools.implementation.EffectsTool
 
 open class LayerModel : LayerContracts.Model {
     override var currentLayer: LayerContracts.Layer? = null
@@ -101,10 +102,19 @@ open class LayerModel : LayerContracts.Model {
         drawingBoardCanvas: Canvas?,
         tool: Tool?
     ) {
+        val effects = tool as? EffectsTool
+        val preview = if (effects != null && currentLayerIndex != null) {
+            getLayerAt(currentLayerIndex)?.takeIf { it.isVisible }?.let { effects.previewFor(it.bitmap) }
+        } else null
         for (layerIndex in layers.size - 1 downTo 0) {
             val layer = layers[layerIndex]
             if (layer.isVisible) {
                 updateAlphaPaint(layer)
+                if (layerIndex == currentLayerIndex && preview != null) {
+                    surfaceViewCanvas?.let { preview.drawLayer(it, layer.bitmap, alphaPaint) }
+                    drawingBoardCanvas?.let { preview.drawLayer(it, layer.bitmap, alphaPaint) }
+                    continue
+                }
                 if (layerIndex == currentLayerIndex && tool is BlurTool) {
                     surfaceViewCanvas?.let { tool.drawLayer(it, layer.bitmap, alphaPaint) }
                     drawingBoardCanvas?.let { tool.drawLayer(it, layer.bitmap, alphaPaint) }
@@ -112,12 +122,22 @@ open class LayerModel : LayerContracts.Model {
                 }
                 surfaceViewCanvas?.drawBitmap(layer.bitmap, 0f, 0f, alphaPaint)
                 drawingBoardCanvas?.drawBitmap(layer.bitmap, 0f, 0f, alphaPaint)
-                if (surfaceViewCanvas != null && layerIndex == currentLayerIndex) {
+                if (surfaceViewCanvas != null && layerIndex == currentLayerIndex && effects == null) {
                     tool?.draw(surfaceViewCanvas)
                 }
-                if (drawingBoardCanvas != null && layerIndex == currentLayerIndex) {
+                if (drawingBoardCanvas != null && layerIndex == currentLayerIndex && effects == null) {
                     tool?.draw(drawingBoardCanvas)
                 }
+            }
+        }
+        if (effects != null) {
+            surfaceViewCanvas?.let {
+                preview?.drawOverlay(it)
+                effects.draw(it)
+            }
+            drawingBoardCanvas?.let {
+                preview?.drawOverlay(it)
+                effects.draw(it)
             }
         }
     }
