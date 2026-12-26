@@ -1,7 +1,5 @@
 package org.catrobat.catroid.physics.shapebuilder;
 
-import android.graphics.BitmapFactory;
-
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.physics.box2d.PolygonShape;
@@ -45,12 +43,10 @@ public final class PhysicsShapeBuilderStrategyConcave implements PhysicsShapeBui
                 int rawImgHeight = imgHeight;
 
                 if (currentLookData != null && currentLookData.getFile() != null) {
-                    BitmapFactory.Options options = new BitmapFactory.Options();
-                    options.inJustDecodeBounds = true;
-                    BitmapFactory.decodeFile(currentLookData.getFile().getAbsolutePath(), options);
-                    if (options.outWidth > 0 && options.outHeight > 0) {
-                        rawImgWidth = options.outWidth;
-                        rawImgHeight = options.outHeight;
+                    int[] dimensions = currentLookData.getMeasure();
+                    if (dimensions[0] > 0 && dimensions[1] > 0) {
+                        rawImgWidth = dimensions[0];
+                        rawImgHeight = dimensions[1];
                     }
                 }
 

@@ -36,6 +36,7 @@ import com.badlogic.gdx.physics.box2d.RayCastCallback;
 import com.badlogic.gdx.physics.box2d.Shape;
 import com.badlogic.gdx.physics.box2d.World;
 import com.badlogic.gdx.physics.box2d.joints.DistanceJointDef;
+import com.badlogic.gdx.physics.box2d.joints.GearJoint;
 import com.badlogic.gdx.physics.box2d.joints.GearJointDef;
 import com.badlogic.gdx.physics.box2d.joints.PrismaticJointDef;
 import com.badlogic.gdx.physics.box2d.joints.PulleyJointDef;
@@ -50,10 +51,10 @@ import org.catrobat.catroid.content.Project;
 import org.catrobat.catroid.content.Sprite;
 import org.catrobat.catroid.content.XmlHeader;
 import org.catrobat.catroid.physics.shapebuilder.PhysicsShapeBuilder;
+import org.catrobat.catroid.sensing.CollisionGrid;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -89,7 +90,8 @@ public class PhysicsWorld implements IPhysicsWorld {
 	public static final int STABILIZING_STEPS = 6;
 
 	private boolean disposed = false;
-	private final World world = new World(PhysicsWorld.DEFAULT_GRAVITY, PhysicsWorld.IGNORE_SLEEPING_OBJECTS);
+	private long stepVersion;
+	private World world = new World(PhysicsWorld.DEFAULT_GRAVITY, PhysicsWorld.IGNORE_SLEEPING_OBJECTS);
 	private final ConcurrentHashMap<Sprite, PhysicsObject> physicsObjects = new ConcurrentHashMap<>();
 	private final List<Sprite> activeVerticalBounces = Collections.synchronizedList(new ArrayList<>());
 	private final List<Sprite> activeHorizontalBounces = Collections.synchronizedList(new ArrayList<>());
@@ -181,7 +183,14 @@ public class PhysicsWorld implements IPhysicsWorld {
 	private static final float FIXED_TIMESTEP = 1.0f / 60.0f;
 	private static final float MAX_FRAME_TIME = 1.0f / 30.0f;
 
+	long stepVersion() {
+		return stepVersion;
+	}
+
 	public void step(float deltaTime) {
+		if (disposed) {
+			return;
+		}
 		accumulator += Math.min(deltaTime, MAX_FRAME_TIME);
 		if (accumulator > MAX_FRAME_TIME * 5) {
 			accumulator = MAX_FRAME_TIME * 5;
@@ -191,6 +200,9 @@ public class PhysicsWorld implements IPhysicsWorld {
 				world.step(FIXED_TIMESTEP, PhysicsWorld.VELOCITY_ITERATIONS, PhysicsWorld.POSITION_ITERATIONS);
 			} catch (Exception exception) {
 				Log.e(TAG, "Box2D step exception: " + Log.getStackTraceString(exception));
+			} finally {
+				stepVersion++;
+				CollisionGrid.physicsStepped();
 			}
 			accumulator -= FIXED_TIMESTEP;
 		}
@@ -201,28 +213,30 @@ public class PhysicsWorld implements IPhysicsWorld {
 		if (disposed) return;
 		disposed = true;
 
-		for (Map.Entry<String, Joint> entry : joints.entrySet()) {
-			try {
-				world.destroyJoint(entry.getValue());
-			} catch (Exception ignored) {
-			}
-		}
+		world.setContactListener(null);
+		collisionListener.clear();
+		rayCastResults.clear();
+		// World.dispose owns all remaining native bodies and joints.
 		joints.clear();
-		for (PhysicsObject obj : new ArrayList<>(physicsObjects.values())) {
-			obj.dispose();
+		for (PhysicsObject obj : physicsObjects.values()) {
+			obj.detachBody();
 		}
 		physicsObjects.clear();
 		activeVerticalBounces.clear();
 		activeHorizontalBounces.clear();
+		boundaryBox = null;
+		world.dispose();
+		world = null;
 		if (renderer != null) {
 			renderer.dispose();
 			renderer = null;
 		}
-		boundaryBox = null;
-		world.dispose();
 	}
 
 	public void render(Matrix4 perspectiveMatrix) {
+		if (disposed) {
+			return;
+		}
 		if (renderer == null) {
 			synchronized (rendererLock) {
 				if (renderer == null) {
@@ -379,10 +393,23 @@ public class PhysicsWorld implements IPhysicsWorld {
 	}
 
 	public void destroyJoint(String jointId) {
-		if (jointId != null && joints.containsKey(jointId)) {
-			Joint joint = joints.remove(jointId);
-			if (joint != null) {
-				world.destroyJoint(joint);
+		Joint joint = jointId == null ? null : joints.remove(jointId);
+		if (joint == null) {
+			return;
+		}
+		if (!(joint instanceof GearJoint)) {
+			removeDependentGears(joint);
+		}
+		world.destroyJoint(joint);
+	}
+
+	private void removeDependentGears(Joint joint) {
+		for (Map.Entry<String, Joint> entry : joints.entrySet()) {
+			if (entry.getValue() instanceof GearJoint) {
+				GearJoint gear = (GearJoint) entry.getValue();
+				if (gear.getJoint1() == joint || gear.getJoint2() == joint) {
+					destroyJoint(entry.getKey());
+				}
 			}
 		}
 	}
@@ -427,8 +454,8 @@ public class PhysicsWorld implements IPhysicsWorld {
 		obj.body.applyAngularImpulse(impulse, true);
 	}
 
-	private static class PerCallRayCastCallback implements RayCastCallback {
-		final RayCastResult result = new RayCastResult();
+	private static class SpriteRayCastCallback implements RayCastCallback {
+		RayCastResult result;
 
 		@Override
 		public float reportRayFixture(Fixture fixture, Vector2 point, Vector2 normal, float fraction) {
@@ -438,7 +465,7 @@ public class PhysicsWorld implements IPhysicsWorld {
 				if (userData instanceof Sprite) {
 					result.hitSprite = (Sprite) userData;
 				}
-				result.hitPoint.set(PhysicsWorldConverter.convertBox2dToNormal(point));
+				PhysicsWorldConverter.convertBox2dToNormalVector(point, result.hitPoint);
 				result.hitNormal.set(normal);
 				result.hitFraction = fraction;
 			}
@@ -446,15 +473,22 @@ public class PhysicsWorld implements IPhysicsWorld {
 		}
 	}
 
+	private final SpriteRayCastCallback spriteRay = new SpriteRayCastCallback();
+
 	public void performRayCast(String rayId, Vector2 start, Vector2 end) {
-		PerCallRayCastCallback callback = new PerCallRayCastCallback();
-		callback.result.hitFraction = -1f;
-
-		world.rayCast(callback,
-				PhysicsWorldConverter.convertCatroidToBox2d(start),
-				PhysicsWorldConverter.convertCatroidToBox2d(end));
-
-		rayCastResults.put(rayId, callback.result);
+		if (disposed) {
+			return;
+		}
+		spriteRay.result = new RayCastResult();
+		try {
+			world.rayCast(spriteRay, PhysicsWorldConverter.convertNormalToBox2dCoordinate(start.x),
+					PhysicsWorldConverter.convertNormalToBox2dCoordinate(start.y),
+					PhysicsWorldConverter.convertNormalToBox2dCoordinate(end.x),
+					PhysicsWorldConverter.convertNormalToBox2dCoordinate(end.y));
+			rayCastResults.put(rayId, spriteRay.result);
+		} finally {
+			spriteRay.result = null;
+		}
 	}
 
 	public RayCastResult getRayCastResult(String rayId) {
@@ -508,6 +542,9 @@ public class PhysicsWorld implements IPhysicsWorld {
 
 	public float castLightRay(float startX, float startY, float endX, float endY,
 			java.util.Set<String> ignoredSpriteNames, float[] outHitPoint) {
+		if (disposed) {
+			return 1f;
+		}
 		LightRayCallback callback = lightRayCallback;
 		callback.reset(ignoredSpriteNames);
 		try {
@@ -536,15 +573,20 @@ public class PhysicsWorld implements IPhysicsWorld {
 
 	public void setGravity(float x, float y) {
 		gravityTemp.set(x, y);
-		world.setGravity(gravityTemp);
+		if (!disposed) {
+			world.setGravity(gravityTemp);
+		}
 	}
 
 	public Vector2 getGravity() {
-		return world.getGravity();
+		return disposed ? gravityTemp : world.getGravity();
 	}
 
 	@Override
 	public void changeLook(IPhysicsObject physicsObject, Look look) {
+		if (disposed || physicsObject.isDisposed()) {
+			return;
+		}
 		Shape[] shapes = null;
 		if (look.getLookData() != null && look.getLookData().getFile() != null) {
 			shapes = PhysicsShapeBuilder.getInstance().getScaledShapes(look.getLookData(),
@@ -555,11 +597,52 @@ public class PhysicsWorld implements IPhysicsWorld {
 
 	public PhysicsObject getPhysicsObject(Sprite sprite) {
 		Objects.requireNonNull(sprite, "sprite must not be null");
-		return physicsObjects.computeIfAbsent(sprite, this::createPhysicsObject);
+		if (disposed) {
+			throw new IllegalStateException("Physics world has been disposed");
+		}
+		PhysicsObject existing = physicsObjects.get(sprite);
+		return existing != null ? existing : physicsObjects.computeIfAbsent(sprite, this::createPhysicsObject);
 	}
 
 	public boolean hasPhysicsObject(Sprite sprite) {
 		return sprite != null && physicsObjects.containsKey(sprite);
+	}
+
+	@Override
+	public void removePhysicsObject(Sprite sprite) {
+		if (sprite == null || disposed) {
+			return;
+		}
+		PhysicsObject object = physicsObjects.remove(sprite);
+		if (object == null) {
+			return;
+		}
+		Body body = object.body;
+		if (!joints.isEmpty() && body.getJointList().size > 0) {
+			// Gear joints can reference this body only through the shared anchor.
+			for (Map.Entry<String, Joint> entry : joints.entrySet()) {
+				if (entry.getValue() instanceof GearJoint) {
+					GearJoint gear = (GearJoint) entry.getValue();
+					if (attachedTo(gear.getJoint1(), body) || attachedTo(gear.getJoint2(), body)) {
+						destroyJoint(entry.getKey());
+					}
+				}
+			}
+			joints.values().removeIf(joint -> attachedTo(joint, body));
+		}
+		object.releaseBody();
+		collisionListener.forget(sprite);
+		activeHorizontalBounces.removeIf(other -> other == sprite);
+		activeVerticalBounces.removeIf(other -> other == sprite);
+	}
+
+	private static boolean attachedTo(Joint joint, Body body) {
+		for (int i = 0; i < body.getJointList().size; i++) {
+			if (body.getJointList().get(i).joint == joint) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	public World getWorld() {
@@ -568,7 +651,7 @@ public class PhysicsWorld implements IPhysicsWorld {
 
 	@Override
 	public Object getNativeWorld() {
-		return world;
+		return disposed ? null : world;
 	}
 
 	private PhysicsObject createPhysicsObject(Sprite sprite) {
@@ -578,7 +661,7 @@ public class PhysicsWorld implements IPhysicsWorld {
 		bodyDef.fixedRotation = false;
 		Body body = world.createBody(bodyDef);
 		Objects.requireNonNull(body, "Box2D body creation failed");
-		return new PhysicsObject(body, sprite);
+		return new PhysicsObject(body, sprite, this);
 	}
 
 	public void bouncedOnEdge(Sprite sprite, PhysicsBoundaryBox.BoundaryBoxIdentifier boundaryBoxIdentifier) {

@@ -45,10 +45,33 @@ import androidx.annotation.VisibleForTesting;
 public class PhysicsObject implements IPhysicsObject {
 
 	public void dispose() {
-		if (body != null && body.getWorld() != null) {
-			body.getWorld().destroyBody(body);
+		if (body == null) {
+			return;
 		}
+		if (owner != null) {
+			owner.removePhysicsObject(sprite);
+		} else {
+			releaseBody();
+		}
+	}
+
+	void releaseBody() {
+		if (body != null) {
+			body.getWorld().destroyBody(body);
+			detachBody();
+		}
+	}
+
+	void detachBody() {
+		// libGDX pools Body instances. A stale action must never operate on the next clone.
+		body = null;
+		sprite = null;
 		disposeShapes();
+	}
+
+	@Override
+	public boolean isDisposed() {
+		return body == null;
 	}
 
 	private void disposeShapes() {
@@ -58,6 +81,8 @@ public class PhysicsObject implements IPhysicsObject {
 					shape.dispose();
 				}
 			}
+			shapes = null;
+			fixtureDef.shape = null;
 		}
 	}
 
@@ -79,7 +104,13 @@ public class PhysicsObject implements IPhysicsObject {
 	private short categoryMaskRecord = PhysicsWorld.CATEGORY_PHYSICSOBJECT;
 	private boolean nonCollidingActive = false;
 
-	final Body body;
+	Body body;
+	private final PhysicsWorld owner;
+	private Sprite sprite;
+	private final Vector2 position = new Vector2();
+	private float radians;
+	private long positionStep = -1;
+	private long angleStep = -1;
 	private final FixtureDef fixtureDef = new FixtureDef();
 	private Shape[] shapes;
 	private Type type;
@@ -93,12 +124,18 @@ public class PhysicsObject implements IPhysicsObject {
 	private Vector2 fixtureAabbUpperRight;
 	private Vector2 tmpVertice;
 
-	private Vector2 velocity = new Vector2();
+	private final Vector2 velocity = new Vector2();
 	private float rotationSpeed = 0;
 	private float gravityScale = 0;
 	private Type savedType = Type.NONE;
 
 	public PhysicsObject(Body b, Sprite sprite) {
+		this(b, sprite, null);
+	}
+
+	PhysicsObject(Body b, Sprite sprite, PhysicsWorld owner) {
+		this.owner = owner;
+		this.sprite = sprite;
 		body = b;
 		body.setUserData(sprite);
 		mass = PhysicsObject.DEFAULT_MASS;
@@ -167,6 +204,9 @@ public class PhysicsObject implements IPhysicsObject {
 
 	@Override
 	public void setShape(Object shapes) {
+		if (body == null) {
+			return;
+		}
 		disposeShapes();
 
 		Shape[] shapeArray = shapes instanceof Shape[] ? (Shape[]) shapes : null;
@@ -193,11 +233,13 @@ public class PhysicsObject implements IPhysicsObject {
 	}
 
 	public void setLinearDamping(float damping) {
+		if (body == null) return;
 		if (damping < 0) damping = 0;
 		body.setLinearDamping(damping);
 	}
 
 	public void setAngularDamping(float damping) {
+		if (body == null) return;
 		if (damping < 0) damping = 0;
 		body.setAngularDamping(damping);
 	}
@@ -215,7 +257,7 @@ public class PhysicsObject implements IPhysicsObject {
 	}
 
 	public void setType(Type type) {
-		if (this.type == type) {
+		if (this.type == type || body == null) {
 			return;
 		}
 		this.type = type;
@@ -250,24 +292,62 @@ public class PhysicsObject implements IPhysicsObject {
 		setCollisionBits(categoryMaskRecord, collisionMaskRecord);
 	}
 
+	private Vector2 readPosition() {
+		if (body != null && (owner == null || positionStep != owner.stepVersion())) {
+			position.set(body.getPosition());
+			if (owner != null) {
+				positionStep = owner.stepVersion();
+			}
+		}
+		return position;
+	}
+
+	private float readAngle() {
+		// Transform.getRotation() wraps at +/- pi. getAngle() preserves whole turns.
+		if (body != null && (owner == null || angleStep != owner.stepVersion())) {
+			radians = body.getAngle();
+			if (owner != null) {
+				angleStep = owner.stepVersion();
+			}
+		}
+		return radians;
+	}
+
+	private void setTransform(float x, float y, float angle) {
+		if (body != null) {
+			body.setTransform(x, y, angle);
+			positionStep = -1;
+			angleStep = -1;
+			if (sprite != null && sprite.look instanceof PhysicsLook) {
+				sprite.look.markCollisionDirty();
+			}
+		}
+	}
+
 	public float getDirection() {
-		return PhysicsWorldConverter.convertBox2dToNormalAngle(body.getAngle());
+		return PhysicsWorldConverter.convertBox2dToNormalAngle(readAngle());
 	}
 
 	public void setDirection(float degrees) {
-		body.setTransform(body.getPosition(), PhysicsWorldConverter.convertNormalToBox2dAngle(degrees));
+		Vector2 current = readPosition();
+		setTransform(current.x, current.y, PhysicsWorldConverter.convertNormalToBox2dAngle(degrees));
 	}
 
 	public float getX() {
-		return PhysicsWorldConverter.convertBox2dToNormalCoordinate(body.getPosition().x);
+		return PhysicsWorldConverter.convertBox2dToNormalCoordinate(readPosition().x);
 	}
 
 	public float getY() {
-		return PhysicsWorldConverter.convertBox2dToNormalCoordinate(body.getPosition().y);
+		return PhysicsWorldConverter.convertBox2dToNormalCoordinate(readPosition().y);
 	}
 
 	public Vector2 getMassCenter() {
-		return body.getWorldCenter();
+		return body == null ? new Vector2() : body.getWorldCenter();
+	}
+
+	@Override
+	public void readMassCenter(Vector2 out) {
+		out.set(getMassCenter());
 	}
 
 	public float getCircumference() {
@@ -275,23 +355,21 @@ public class PhysicsObject implements IPhysicsObject {
 	}
 
 	public Vector2 getPosition() {
-		return PhysicsWorldConverter.convertBox2dToNormalVector(body.getPosition());
+		return PhysicsWorldConverter.convertBox2dToNormalVector(readPosition());
 	}
 
 	public void setX(float x) {
-		body.setTransform(PhysicsWorldConverter.convertNormalToBox2dCoordinate(x), body.getPosition().y,
-				body.getAngle());
+		setTransform(PhysicsWorldConverter.convertNormalToBox2dCoordinate(x), readPosition().y, readAngle());
 	}
 
 	public void setY(float y) {
-		body.setTransform(body.getPosition().x, PhysicsWorldConverter.convertNormalToBox2dCoordinate(y),
-				body.getAngle());
+		setTransform(readPosition().x, PhysicsWorldConverter.convertNormalToBox2dCoordinate(y), readAngle());
 	}
 
 	public void setPosition(float x, float y) {
 		x = PhysicsWorldConverter.convertNormalToBox2dCoordinate(x);
 		y = PhysicsWorldConverter.convertNormalToBox2dCoordinate(y);
-		body.setTransform(x, y, body.getAngle());
+		setTransform(x, y, readAngle());
 	}
 
 	public void setPosition(Vector2 position) {
@@ -299,18 +377,30 @@ public class PhysicsObject implements IPhysicsObject {
 	}
 
 	public float getRotationSpeed() {
-		return (float) Math.toDegrees(body.getAngularVelocity());
+		return body == null ? 0f : (float) Math.toDegrees(body.getAngularVelocity());
 	}
 
 	public void setRotationSpeed(float degreesPerSecond) {
-		body.setAngularVelocity((float) Math.toRadians(degreesPerSecond));
+		setAngularVelocity((float) Math.toRadians(degreesPerSecond));
 	}
 
 	public Vector2 getVelocity() {
-		return PhysicsWorldConverter.convertBox2dToNormalVector(body.getLinearVelocity());
+		Vector2 result = new Vector2();
+		readVelocity(result);
+		return result;
+	}
+
+	@Override
+	public void readVelocity(Vector2 out) {
+		if (body == null) {
+			out.setZero();
+		} else {
+			PhysicsWorldConverter.convertBox2dToNormalVector(body.getLinearVelocity(), out);
+		}
 	}
 
 	public void setVelocity(float x, float y) {
+		if (body == null) return;
 		body.setLinearVelocity(PhysicsWorldConverter.convertNormalToBox2dCoordinate(x),
 				PhysicsWorldConverter.convertNormalToBox2dCoordinate(y));
 	}
@@ -320,26 +410,27 @@ public class PhysicsObject implements IPhysicsObject {
 	}
 
 	public void setAngularVelocity(float radiansPerSecond) {
-		body.setAngularVelocity(radiansPerSecond);
+		if (body != null) body.setAngularVelocity(radiansPerSecond);
 	}
 
 	public void setBullet(boolean bullet) {
-		body.setBullet(bullet);
+		if (body != null) body.setBullet(bullet);
 	}
 
 	public void setFixedRotation(boolean fixed) {
-		body.setFixedRotation(fixed);
+		if (body != null) body.setFixedRotation(fixed);
 	}
 
 	public void setGravityScale(float scale) {
-		body.setGravityScale(scale);
+		if (body != null) body.setGravityScale(scale);
 	}
 
 	public float getGravityScale() {
-		return body.getGravityScale();
+		return body == null ? 0f : body.getGravityScale();
 	}
 
 	public void setSensor(boolean sensor) {
+		if (body == null) return;
 		for (com.badlogic.gdx.physics.box2d.Fixture fixture : body.getFixtureList()) {
 			fixture.setSensor(sensor);
 		}
@@ -356,7 +447,7 @@ public class PhysicsObject implements IPhysicsObject {
 	public void setMass(float mass) {
 		this.mass = Math.max(mass, PhysicsObject.MIN_MASS);
 
-		if (type == Type.FIXED || type == Type.NONE) {
+		if (body == null || type == Type.FIXED || type == Type.NONE) {
 			return;
 		}
 
@@ -373,6 +464,7 @@ public class PhysicsObject implements IPhysicsObject {
 
 	@VisibleForTesting
 	public void setDensity(float density) {
+		if (body == null) return;
 		if (density < MIN_DENSITY) {
 			density = PhysicsObject.MIN_DENSITY;
 		}
@@ -388,6 +480,7 @@ public class PhysicsObject implements IPhysicsObject {
 	}
 
 	public void setFriction(float friction) {
+		if (body == null) return;
 		if (friction < MIN_FRICTION) {
 			friction = MIN_FRICTION;
 		}
@@ -402,6 +495,7 @@ public class PhysicsObject implements IPhysicsObject {
 	}
 
 	public void setBounceFactor(float bounceFactor) {
+		if (body == null) return;
 		if (bounceFactor < MIN_BOUNCE_FACTOR) {
 			bounceFactor = MIN_BOUNCE_FACTOR;
 		}
@@ -412,7 +506,7 @@ public class PhysicsObject implements IPhysicsObject {
 	}
 
 	public void setIfOnEdgeBounce(boolean bounce, Sprite sprite) {
-		if (ifOnEdgeBounce == bounce) {
+		if (body == null || ifOnEdgeBounce == bounce) {
 			return;
 		}
 		ifOnEdgeBounce = bounce;
@@ -433,6 +527,7 @@ public class PhysicsObject implements IPhysicsObject {
 	}
 
 	protected void setCollisionBits(short categoryBits, short maskBits, boolean updateState) {
+		if (body == null) return;
 		fixtureDef.filter.categoryBits = categoryBits;
 		fixtureDef.filter.maskBits = maskBits;
 
@@ -462,10 +557,8 @@ public class PhysicsObject implements IPhysicsObject {
 
 	public void getBoundaryBox(Vector2 lowerLeft, Vector2 upperRight) {
 		calculateAabb();
-		lowerLeft.x = PhysicsWorldConverter.convertBox2dToNormalVector(bodyAabbLowerLeft).x;
-		lowerLeft.y = PhysicsWorldConverter.convertBox2dToNormalVector(bodyAabbLowerLeft).y;
-		upperRight.x = PhysicsWorldConverter.convertBox2dToNormalVector(bodyAabbUpperRight).x;
-		upperRight.y = PhysicsWorldConverter.convertBox2dToNormalVector(bodyAabbUpperRight).y;
+		PhysicsWorldConverter.convertBox2dToNormalVector(bodyAabbLowerLeft, lowerLeft);
+		PhysicsWorldConverter.convertBox2dToNormalVector(bodyAabbUpperRight, upperRight);
 	}
 
 	public Vector2 getBoundaryBoxDimensions() {
@@ -476,7 +569,7 @@ public class PhysicsObject implements IPhysicsObject {
 	}
 
 	public void activateHangup() {
-		velocity = new Vector2(getVelocity());
+		readVelocity(velocity);
 		rotationSpeed = getRotationSpeed();
 		gravityScale = getGravityScale();
 
@@ -528,14 +621,15 @@ public class PhysicsObject implements IPhysicsObject {
 	}
 
 	private void calculateAabb() {
+		if (body == null || body.getFixtureList().size == 0) {
+			bodyAabbLowerLeft.setZero();
+			bodyAabbUpperRight.setZero();
+			return;
+		}
 		bodyAabbLowerLeft.set(Float.MAX_VALUE, Float.MAX_VALUE);
 		bodyAabbUpperRight.set(-Float.MAX_VALUE, -Float.MAX_VALUE);
 		Transform transform = body.getTransform();
 		Array<Fixture> fixtures = body.getFixtureList();
-		if (fixtures.size == 0) {
-			bodyAabbLowerLeft.set(0, 0);
-			bodyAabbUpperRight.set(0, 0);
-		}
 		for (int i = 0; i < fixtures.size; i++) {
 			Fixture fixture = fixtures.get(i);
 			calculateAabb(fixture, transform);
@@ -545,14 +639,15 @@ public class PhysicsObject implements IPhysicsObject {
 	private void calculateAabb(Fixture fixture, Transform transform) {
 		fixtureAabbLowerLeft.set(Float.MAX_VALUE, Float.MAX_VALUE);
 		fixtureAabbUpperRight.set(-Float.MAX_VALUE, -Float.MAX_VALUE);
-		if (fixture.getType() == Shape.Type.Circle) {
+		Shape.Type shapeType = fixture.getType();
+		if (shapeType == Shape.Type.Circle) {
 			CircleShape shape = (CircleShape) fixture.getShape();
 			float radius = shape.getRadius();
 			tmpVertice.set(shape.getPosition());
 			tmpVertice.rotate(transform.getRotation()).add(transform.getPosition());
 			fixtureAabbLowerLeft.set(tmpVertice.x - radius, tmpVertice.y - radius);
 			fixtureAabbUpperRight.set(tmpVertice.x + radius, tmpVertice.y + radius);
-		} else if (fixture.getType() == Shape.Type.Polygon) {
+		} else if (shapeType == Shape.Type.Polygon) {
 			PolygonShape shape = (PolygonShape) fixture.getShape();
 			int vertexCount = shape.getVertexCount();
 

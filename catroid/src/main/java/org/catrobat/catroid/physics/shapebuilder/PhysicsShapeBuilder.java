@@ -53,14 +53,17 @@ public final class PhysicsShapeBuilder {
 	}
 
 	private PhysicsShapeBuilderStrategy strategy = new PhysicsShapeBuilderStrategyFastHull();
-	private Map<String, ImageShapes> imageShapesMap = new HashMap<>();
+	private final Map<String, ImageShapes> imageShapesMap = new HashMap<>();
 
 	private PhysicsShapeBuilder() {
 	}
 
 	public synchronized void reset() {
 		strategy = new PhysicsShapeBuilderStrategyFastHull();
-		imageShapesMap = new HashMap<>();
+		for (ImageShapes image : imageShapesMap.values()) {
+			image.dispose();
+		}
+		imageShapesMap.clear();
 	}
 
 	public synchronized Shape[] getScaledShapes(LookData lookData, float scaleFactor) throws RuntimeException {
@@ -84,6 +87,9 @@ public final class PhysicsShapeBuilder {
 				? lookData.getFile().getAbsolutePath() : null;
 		ImageShapes imageShapes = imageShapesMap.get(imageIdentifier);
 		if (imageShapes == null || !imageShapes.hasPixmap(pixmap)) {
+			if (imageShapes != null) {
+				imageShapes.dispose();
+			}
 			imageShapes = new ImageShapes(pixmap);
 			imageShapesMap.put(imageIdentifier, imageShapes);
 		}
@@ -96,6 +102,9 @@ public final class PhysicsShapeBuilder {
 			return null;
 		}
 
+		if (scaleFactor == 0f) {
+			return null;
+		}
 		Shape[] shapesCopy = PhysicsShapeScaleUtils.copyShapes(shapes);
 		return PhysicsShapeScaleUtils.scaleShapes(shapesCopy, scaleFactor);
 	}
@@ -222,6 +231,15 @@ public final class PhysicsShapeBuilder {
 
 		public boolean hasPixmap(Pixmap currentPixmap) {
 			return pixmap == currentPixmap;
+		}
+
+		void dispose() {
+			for (Shape[] shapes : shapeMap.values()) {
+				for (Shape shape : shapes) {
+					shape.dispose();
+				}
+			}
+			shapeMap.clear();
 		}
 
 		public Shape[] getShapes(float accuracyLevel) throws RuntimeException {

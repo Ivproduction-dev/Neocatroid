@@ -8,6 +8,8 @@ public interface IPhysicsObject {
 
     void dispose();
 
+    boolean isDisposed();
+
     void copyTo(IPhysicsObject destination);
 
     void setShape(Object shapes);
@@ -30,6 +32,8 @@ public interface IPhysicsObject {
 
     Vector2 getMassCenter();
 
+    void readMassCenter(Vector2 out);
+
     float getCircumference();
 
     Vector2 getPosition();
@@ -47,6 +51,8 @@ public interface IPhysicsObject {
     void setRotationSpeed(float degreesPerSecond);
 
     Vector2 getVelocity();
+
+    void readVelocity(Vector2 out);
 
     void setVelocity(float x, float y);
 

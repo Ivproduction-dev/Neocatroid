@@ -74,9 +74,15 @@ final class Box2D31Bridge {
 
     static native void nGetAABB(long bodyHandle, float[] output);
 
-    static native long[] nPollContactEvents(long worldHandle);
+    // Keep these capacities in sync with neo2d_box2d.cpp.
+    static final int MAX_CONTACT_PAIRS = 1024;
+    static final int MAX_RAY_HITS = 32;
+    static final int RAY_HIT_STRIDE = 6;
 
-    static native long[] nCastRay(long worldHandle, float ox, float oy, float tx, float ty);
+    static native int nPollContactEventsInto(long worldHandle, long[] pairs);
+
+    static native int nCastRayInto(long worldHandle, float ox, float oy, float tx, float ty,
+            long[] hits);
 
     static native long nCreateDistanceJoint(long worldHandle, long bodyA, long bodyB,
             float anchorAx, float anchorAy, float anchorBx, float anchorBy,

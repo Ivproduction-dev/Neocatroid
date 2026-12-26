@@ -24,7 +24,6 @@
 package org.catrobat.catroid.sensing;
 
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.graphics.Matrix;
 import android.graphics.PointF;
 import android.util.Log;
@@ -94,12 +93,15 @@ public class CollisionInformation {
 	}
 
 	public void calculateBubblePositions() {
-		String path = lookData.getFile().getAbsolutePath();
-		Bitmap bitmap = BitmapFactory.decodeFile(path);
+		if (rightBubblePos != null) return;
+		Bitmap bitmap = lookData.decodeBitmap();
 		if (bitmap == null) return;
 
-		calculateBubblePositions(bitmap);
-		bitmap.recycle();
+		try {
+			calculateBubblePositions(bitmap);
+		} finally {
+			bitmap.recycle();
+		}
 	}
 
 	@VisibleForTesting
@@ -165,7 +167,7 @@ public class CollisionInformation {
 			return;
 		}
 
-		Bitmap bitmap = BitmapFactory.decodeFile(path);
+		Bitmap bitmap = lookData.decodeBitmap();
 		if (bitmap == null) {
 			return;
 		}
@@ -286,7 +288,7 @@ public class CollisionInformation {
 
 	public static ArrayList<ArrayList<CollisionPolygonVertex>> createBoundingPolygonVertices(String absoluteBitmapPath,
 			LookData lookData, Bitmap decodedBitmap) {
-		Bitmap bitmap = decodedBitmap != null ? decodedBitmap : BitmapFactory.decodeFile(absoluteBitmapPath);
+		Bitmap bitmap = decodedBitmap != null ? decodedBitmap : ImageEditing.decodeBitmap(absoluteBitmapPath);
 		if (bitmap == null) {
 			Log.e(TAG_COLLISION_POLYGON, "bitmap " + absoluteBitmapPath + " is null. Cannot create Collision " + "polygon");
 			return new ArrayList<>();
@@ -294,16 +296,24 @@ public class CollisionInformation {
 
 		Matrix matrix = new Matrix();
 		matrix.preScale(1.0f, -1.0f);
-		bitmap = Bitmap.createBitmap(bitmap, 0, 0, bitmap.getWidth(), bitmap.getHeight(), matrix, true);
-
-		boolean[][] grid = createCollisionGrid(bitmap);
+		int width = bitmap.getWidth();
+		int height = bitmap.getHeight();
+		boolean[][] grid;
+		Bitmap flipped = null;
+		try {
+			flipped = Bitmap.createBitmap(bitmap, 0, 0, width, height, matrix, true);
+			grid = createCollisionGrid(flipped);
+		} finally {
+			if (flipped != null && flipped != bitmap) flipped.recycle();
+			if (decodedBitmap == null) bitmap.recycle();
+		}
 
 		if (lookData.getCollisionInformation().isCalculationThreadCancelled) {
 			return new ArrayList<>();
 		}
 
-		ArrayList<CollisionPolygonVertex> vertical = createVerticalVertices(grid, bitmap.getWidth(), bitmap.getHeight());
-		ArrayList<CollisionPolygonVertex> horizontal = createHorizontalVertices(grid, bitmap.getWidth(), bitmap.getHeight());
+		ArrayList<CollisionPolygonVertex> vertical = createVerticalVertices(grid, width, height);
+		ArrayList<CollisionPolygonVertex> horizontal = createHorizontalVertices(grid, width, height);
 
 		if (vertical.size() == 0 || horizontal.size() == 0) {
 			return new ArrayList<>();

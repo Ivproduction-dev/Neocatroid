@@ -50,6 +50,10 @@ public final class TilemapRuntimeManager {
 		return RUNTIMES.get(data);
 	}
 
+	public static synchronized void releaseWorld(IPhysicsWorld world) {
+		for (TilemapRuntime runtime : RUNTIMES.values()) runtime.releaseWorld(world);
+	}
+
 	public static synchronized void disposeAll(IPhysicsWorld physicsWorld) {
 		List<TilemapRuntime> snapshot = new ArrayList<>(RUNTIMES.values());
 		for (TilemapRuntime runtime : snapshot) {

@@ -48,9 +48,13 @@ public class V2PhysicsObject implements IPhysicsObject {
     }
 
     private final V2PhysicsWorld world;
-    private final Sprite sprite;
+    private Sprite sprite;
     private long bodyHandle;
     private boolean disposed;
+    private final float[] transform = new float[3];
+    private long transformStep = -1;
+    private final float[] vector = new float[2];
+    private final float[] aabb = new float[4];
 
     private final List<ShapeDesc> shapeDescs = new ArrayList<>();
     private Type type;
@@ -93,14 +97,28 @@ public class V2PhysicsObject implements IPhysicsObject {
 
     @Override
     public void dispose() {
+        if (!disposed) {
+            world.removePhysicsObject(sprite);
+        }
+    }
+
+    @Override
+    public boolean isDisposed() {
+        return disposed;
+    }
+
+    void releaseBody() {
         if (disposed) {
             return;
         }
         disposed = true;
-        if (bodyHandle != 0) {
+        if (bodyHandle != 0 && !world.isDisposed()) {
             Box2D31Bridge.nDestroyBody(bodyHandle);
-            bodyHandle = 0;
         }
+        bodyHandle = 0;
+        sprite = null;
+        java.util.Arrays.fill(transform, 0f);
+        java.util.Arrays.fill(aabb, 0f);
         shapeDescs.clear();
     }
 
@@ -286,12 +304,25 @@ public class V2PhysicsObject implements IPhysicsObject {
         }
     }
 
-    private float[] readTransform() {
-        float[] out = new float[3];
-        if (alive()) {
-            Box2D31Bridge.nGetTransform(bodyHandle, out);
+    // Borrowed until the next transform write or native world step.
+    float[] readTransform() {
+        long step = world.stepVersion();
+        if (transformStep != step && alive()) {
+            Box2D31Bridge.nGetTransform(bodyHandle, transform);
+            transformStep = step;
         }
-        return out;
+        return transform;
+    }
+
+    private void setTransform(float x, float y, float radians) {
+        if (alive()) {
+            Box2D31Bridge.nSetTransform(bodyHandle, x, y, radians);
+            // The backend normalizes rotation and sanitizes non-finite inputs.
+            transformStep = -1;
+            if (sprite.look instanceof PhysicsLook) {
+                sprite.look.markCollisionDirty();
+            }
+        }
     }
 
     @Override
@@ -302,10 +333,7 @@ public class V2PhysicsObject implements IPhysicsObject {
     @Override
     public void setDirection(float degrees) {
         float[] t = readTransform();
-        if (alive()) {
-            Box2D31Bridge.nSetTransform(bodyHandle, t[0], t[1],
-                    PhysicsWorldConverter.convertNormalToBox2dAngle(degrees));
-        }
+        setTransform(t[0], t[1], PhysicsWorldConverter.convertNormalToBox2dAngle(degrees));
     }
 
     @Override
@@ -320,11 +348,19 @@ public class V2PhysicsObject implements IPhysicsObject {
 
     @Override
     public Vector2 getMassCenter() {
-        float[] center = new float[2];
+        Vector2 result = new Vector2();
+        readMassCenter(result);
+        return result;
+    }
+
+    @Override
+    public void readMassCenter(Vector2 out) {
         if (alive()) {
-            Box2D31Bridge.nGetWorldCenter(bodyHandle, center);
+            Box2D31Bridge.nGetWorldCenter(bodyHandle, vector);
+            out.set(vector[0], vector[1]);
+        } else {
+            out.setZero();
         }
-        return new Vector2(center[0], center[1]);
     }
 
     @Override
@@ -335,35 +371,26 @@ public class V2PhysicsObject implements IPhysicsObject {
     @Override
     public Vector2 getPosition() {
         float[] t = readTransform();
-        return PhysicsWorldConverter.convertBox2dToNormalVector(new Vector2(t[0], t[1]));
+        return new Vector2(PhysicsWorldConverter.convertBox2dToNormalCoordinate(t[0]),
+                PhysicsWorldConverter.convertBox2dToNormalCoordinate(t[1]));
     }
 
     @Override
     public void setX(float x) {
         float[] t = readTransform();
-        if (alive()) {
-            Box2D31Bridge.nSetTransform(bodyHandle,
-                    PhysicsWorldConverter.convertNormalToBox2dCoordinate(x), t[1], t[2]);
-        }
+        setTransform(PhysicsWorldConverter.convertNormalToBox2dCoordinate(x), t[1], t[2]);
     }
 
     @Override
     public void setY(float y) {
         float[] t = readTransform();
-        if (alive()) {
-            Box2D31Bridge.nSetTransform(bodyHandle, t[0],
-                    PhysicsWorldConverter.convertNormalToBox2dCoordinate(y), t[2]);
-        }
+        setTransform(t[0], PhysicsWorldConverter.convertNormalToBox2dCoordinate(y), t[2]);
     }
 
     @Override
     public void setPosition(float x, float y) {
-        float[] t = readTransform();
-        if (alive()) {
-            Box2D31Bridge.nSetTransform(bodyHandle,
-                    PhysicsWorldConverter.convertNormalToBox2dCoordinate(x),
-                    PhysicsWorldConverter.convertNormalToBox2dCoordinate(y), t[2]);
-        }
+        setTransform(PhysicsWorldConverter.convertNormalToBox2dCoordinate(x),
+                PhysicsWorldConverter.convertNormalToBox2dCoordinate(y), readTransform()[2]);
     }
 
     @Override
@@ -389,11 +416,20 @@ public class V2PhysicsObject implements IPhysicsObject {
 
     @Override
     public Vector2 getVelocity() {
-        float[] out = new float[2];
+        Vector2 result = new Vector2();
+        readVelocity(result);
+        return result;
+    }
+
+    @Override
+    public void readVelocity(Vector2 out) {
         if (alive()) {
-            Box2D31Bridge.nGetLinearVelocity(bodyHandle, out);
+            Box2D31Bridge.nGetLinearVelocity(bodyHandle, vector);
+            out.set(PhysicsWorldConverter.convertBox2dToNormalCoordinate(vector[0]),
+                    PhysicsWorldConverter.convertBox2dToNormalCoordinate(vector[1]));
+        } else {
+            out.setZero();
         }
-        return PhysicsWorldConverter.convertBox2dToNormalVector(new Vector2(out[0], out[1]));
     }
 
     @Override
@@ -444,7 +480,7 @@ public class V2PhysicsObject implements IPhysicsObject {
 
     @Override
     public void setSensor(boolean sensor) {
-        if (this.sensor == sensor) {
+        if (disposed || this.sensor == sensor) {
             return;
         }
         this.sensor = sensor;
@@ -522,7 +558,7 @@ public class V2PhysicsObject implements IPhysicsObject {
 
     @Override
     public void setIfOnEdgeBounce(boolean bounce, Sprite sprite) {
-        if (ifOnEdgeBounce == bounce) {
+        if (disposed || ifOnEdgeBounce == bounce) {
             return;
         }
         ifOnEdgeBounce = bounce;
@@ -538,7 +574,6 @@ public class V2PhysicsObject implements IPhysicsObject {
 
     @Override
     public void getBoundaryBox(Vector2 lowerLeft, Vector2 upperRight) {
-        float[] aabb = new float[4];
         if (alive()) {
             Box2D31Bridge.nGetAABB(bodyHandle, aabb);
         }
@@ -550,7 +585,6 @@ public class V2PhysicsObject implements IPhysicsObject {
 
     @Override
     public Vector2 getBoundaryBoxDimensions() {
-        float[] aabb = new float[4];
         if (alive()) {
             Box2D31Bridge.nGetAABB(bodyHandle, aabb);
         }
@@ -583,7 +617,7 @@ public class V2PhysicsObject implements IPhysicsObject {
 
     @Override
     public void activateHangup() {
-        velocityRecord.set(getVelocity());
+        readVelocity(velocityRecord);
         rotationSpeedRecord = getRotationSpeed();
         gravityScaleRecord = getGravityScale();
         setGravityScale(0);

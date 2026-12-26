@@ -44,6 +44,7 @@ public class TilemapRuntime {
 	private volatile boolean regionsDirty = true;
 
 	private Object body;
+	private IPhysicsWorld bodyWorld;
 	private volatile boolean physicsDirty = true;
 
 	public TilemapRuntime(TilemapLookData data) {
@@ -130,7 +131,8 @@ public class TilemapRuntime {
 		if (!physicsDirty || physicsWorld == null || sprite == null) {
 			return;
 		}
-		TilemapPhysicsBuilder.destroy(physicsWorld, body);
+		TilemapPhysicsBuilder.destroy(bodyWorld, body);
+		bodyWorld = physicsWorld;
 		body = null;
 		Look look = sprite.look;
 		if (look != null) {
@@ -147,11 +149,16 @@ public class TilemapRuntime {
 		tileRegions = null;
 	}
 
-	public void dispose(IPhysicsWorld physicsWorld) {
-		if (physicsWorld != null) {
-			TilemapPhysicsBuilder.destroy(physicsWorld, body);
-		}
+	void releaseWorld(IPhysicsWorld world) {
+		if (world != bodyWorld) return;
+		TilemapPhysicsBuilder.destroy(bodyWorld, body);
 		body = null;
+		bodyWorld = null;
+		physicsDirty = true;
+	}
+
+	public void dispose(IPhysicsWorld physicsWorld) {
+		releaseWorld(bodyWorld);
 		disposeTexture();
 	}
 }

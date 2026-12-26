@@ -65,6 +65,8 @@ public interface IPhysicsWorld {
 
     boolean hasPhysicsObject(Sprite sprite);
 
+    void removePhysicsObject(Sprite sprite);
+
     Object getNativeWorld();
 
     void bouncedOnEdge(Sprite sprite, PhysicsBoundaryBox.BoundaryBoxIdentifier boundaryBoxIdentifier);

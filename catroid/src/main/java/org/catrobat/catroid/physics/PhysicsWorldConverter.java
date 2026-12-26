@@ -85,18 +85,19 @@ public final class PhysicsWorldConverter {
 				int count = poly.getVertexCount();
 				if (count < 3) return 0f;
 				Vector2 tmp = tmpVecLocal.get();
-				Vector2 first = new Vector2();
-				Vector2 prev = new Vector2();
+				poly.getVertex(0, tmp);
+				float firstX = tmp.x;
+				float firstY = tmp.y;
+				float previousX = firstX;
+				float previousY = firstY;
 				float area = 0f;
-				poly.getVertex(0, first);
-				prev.set(first);
 				for (int i = 1; i < count; i++) {
-					Vector2 curr = tmp;
-					poly.getVertex(i, curr);
-					area += prev.x * curr.y - curr.x * prev.y;
-					prev.set(curr);
+					poly.getVertex(i, tmp);
+					area += previousX * tmp.y - tmp.x * previousY;
+					previousX = tmp.x;
+					previousY = tmp.y;
 				}
-				area += prev.x * first.y - first.x * prev.y;
+				area += previousX * firstY - firstX * previousY;
 				return Math.abs(area) / 2f;
 			}
 			default:

@@ -23,25 +23,16 @@
 
 package org.catrobat.catroid.physics;
 
+import com.badlogic.gdx.math.Vector2;
 import com.danvexteam.lunoscript_annotations.LunoClass;
-
-import java.util.LinkedList;
 
 @LunoClass
 public class PhysicsObjectStateHandler {
 
-	private PhysicsLook physicsLook;
-	private IPhysicsObject physicsObject;
-	private IPhysicsWorld physicsWorld;
-
-	private LinkedList<PhysicsObjectStateCondition> hangupConditions = new LinkedList<>();
-	private LinkedList<PhysicsObjectStateCondition> nonCollidingConditions = new LinkedList<>();
-	private LinkedList<PhysicsObjectStateCondition> fixConditions = new LinkedList<>();
-
-	private PhysicsObjectStateCondition positionCondition;
-	private PhysicsObjectStateCondition visibleCondition;
-	private PhysicsObjectStateCondition transparencyCondition;
-	private PhysicsObjectStateCondition glideToCondition;
+	private final PhysicsLook physicsLook;
+	private final IPhysicsObject physicsObject;
+	private final IPhysicsWorld physicsWorld;
+	private final Vector2 center = new Vector2();
 
 	private boolean glideToIsActive = false;
 	private boolean hangedUp = false;
@@ -52,73 +43,27 @@ public class PhysicsObjectStateHandler {
 		this.physicsLook = physicsLook;
 		this.physicsObject = physicsObject;
 		this.physicsWorld = physicsWorld;
+	}
 
-		positionCondition = new PhysicsObjectStateCondition() {
-			@Override
-			public boolean isTrue() {
-				return isOutsideActiveArea();
-			}
+	private boolean isOutsideActiveArea() {
+		physicsObject.readMassCenter(center);
+		PhysicsWorldConverter.convertBox2dToNormalVector(center, center);
+		Vector2 area = physicsWorld.getActiveArea();
+		float radius = physicsObject.getCircumference();
+		return Math.abs(center.x - physicsWorld.getActiveAreaCenterX()) - radius > area.x / 2f
+				|| Math.abs(center.y - physicsWorld.getActiveAreaCenterY()) - radius > area.y / 2f;
+	}
 
-			private boolean isOutsideActiveArea() {
-				return isXOutsideActiveArea() || isYOutsideActiveArea();
-			}
-
-			private boolean isXOutsideActiveArea() {
-				float x = PhysicsWorldConverter.convertBox2dToNormalCoordinate(physicsObject.getMassCenter().x);
-				float half = physicsWorld.getActiveArea().x / 2.0f;
-				return Math.abs(x - physicsWorld.getActiveAreaCenterX())
-						- physicsObject.getCircumference() > half;
-			}
-
-			private boolean isYOutsideActiveArea() {
-				float y = PhysicsWorldConverter.convertBox2dToNormalCoordinate(physicsObject.getMassCenter().y);
-				float half = physicsWorld.getActiveArea().y / 2.0f;
-				return Math.abs(y - physicsWorld.getActiveAreaCenterY())
-						- physicsObject.getCircumference() > half;
-			}
-		};
-
-		visibleCondition = new PhysicsObjectStateCondition() {
-			@Override
-			public boolean isTrue() {
-				return !physicsLook.isLookVisible();
-			}
-		};
-
-		transparencyCondition = new PhysicsObjectStateCondition() {
-			@Override
-			public boolean isTrue() {
-				return physicsLook.getAlpha() == 0.0;
-			}
-		};
-
-		glideToCondition = new PhysicsObjectStateCondition() {
-			@Override
-			public boolean isTrue() {
-				return glideToIsActive;
-			}
-		};
-
-		hangupConditions.add(transparencyCondition);
-		hangupConditions.add(positionCondition);
-		hangupConditions.add(visibleCondition);
-		hangupConditions.add(glideToCondition);
-
-		nonCollidingConditions.add(transparencyCondition);
-		nonCollidingConditions.add(positionCondition);
-		nonCollidingConditions.add(visibleCondition);
-
-		fixConditions.add(glideToCondition);
+	private boolean shouldDisableCollisions() {
+		return physicsLook.getAlpha() == 0f || isOutsideActiveArea() || !physicsLook.isLookVisible();
 	}
 
 	boolean checkHangup(boolean record) {
-		boolean shouldBeHangedUp = false;
-		for (PhysicsObjectStateCondition hangupCondition : hangupConditions) {
-			if (hangupCondition.isTrue()) {
-				shouldBeHangedUp = true;
-				break;
-			}
-		}
+		return checkHangup(record, shouldDisableCollisions());
+	}
+
+	private boolean checkHangup(boolean record, boolean disableCollisions) {
+		boolean shouldBeHangedUp = disableCollisions || glideToIsActive;
 		boolean deactivateHangup = hangedUp && !shouldBeHangedUp;
 		boolean activateHangup = !hangedUp && shouldBeHangedUp;
 		if (deactivateHangup) {
@@ -130,14 +75,7 @@ public class PhysicsObjectStateHandler {
 		return hangedUp;
 	}
 
-	private boolean checkNonColliding(boolean record) {
-		boolean shouldBeNonColliding = false;
-		for (PhysicsObjectStateCondition nonCollideCondition : nonCollidingConditions) {
-			if (nonCollideCondition.isTrue()) {
-				shouldBeNonColliding = true;
-				break;
-			}
-		}
+	private boolean checkNonColliding(boolean record, boolean shouldBeNonColliding) {
 		boolean deactivateNonColliding = nonColliding && !shouldBeNonColliding;
 		boolean activateNonColliding = !nonColliding && shouldBeNonColliding;
 		if (deactivateNonColliding) {
@@ -150,13 +88,7 @@ public class PhysicsObjectStateHandler {
 	}
 
 	private boolean checkFixed(boolean record) {
-		boolean shouldBeFixed = false;
-		for (PhysicsObjectStateCondition fixedCondition : fixConditions) {
-			if (fixedCondition.isTrue()) {
-				shouldBeFixed = true;
-				break;
-			}
-		}
+		boolean shouldBeFixed = glideToIsActive;
 		boolean deactivateFix = fixed && !shouldBeFixed;
 		boolean activateFix = !fixed && shouldBeFixed;
 		if (deactivateFix) {
@@ -169,8 +101,9 @@ public class PhysicsObjectStateHandler {
 	}
 
 	public void update(boolean record) {
-		checkHangup(record);
-		checkNonColliding(record);
+		boolean disableCollisions = shouldDisableCollisions();
+		checkHangup(record, disableCollisions);
+		checkNonColliding(record, disableCollisions);
 		checkFixed(record);
 		updateRotation();
 	}
@@ -202,9 +135,5 @@ public class PhysicsObjectStateHandler {
 			this.nonColliding = nonColliding;
 			update(true);
 		}
-	}
-
-	private interface PhysicsObjectStateCondition {
-		boolean isTrue();
 	}
 }

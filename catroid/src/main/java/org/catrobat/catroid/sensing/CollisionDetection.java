@@ -8,6 +8,7 @@ import com.badlogic.gdx.math.Intersector;
 import com.badlogic.gdx.math.Polygon;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
+import com.badlogic.gdx.utils.IntArray;
 import com.danvexteam.lunoscript_annotations.LunoClass;
 
 import org.catrobat.catroid.common.Constants;
@@ -16,14 +17,10 @@ import org.catrobat.catroid.content.Project;
 import org.catrobat.catroid.content.Scene;
 import org.catrobat.catroid.content.Sprite;
 import org.catrobat.catroid.utils.NativeLookOptimizer;
-import org.catrobat.catroid.utils.PerformanceTracker;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
-import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Map;
 
 @LunoClass
 public final class CollisionDetection {
@@ -66,40 +63,20 @@ public final class CollisionDetection {
 		}
 
 		if (NativeLookOptimizer.isWorking) {
-			float[][] firstPreparedPolys = new float[firstPolygons.length][];
-			int firstCount = 0;
-			for (int i = 0; i < firstPolygons.length; i++) {
-				float[] verts = (firstPolygons[i] != null) ? firstPolygons[i].getTransformedVertices() : null;
-				if (verts != null && verts.length >= 6) {
-					firstPreparedPolys[firstCount++] = verts;
-				}
-			}
-			if (firstCount < firstPolygons.length) {
-				firstPreparedPolys = Arrays.copyOf(firstPreparedPolys, firstCount);
-			}
-
-			float[][] secondPreparedPolys = new float[secondPolygons.length][];
-			int secondCount = 0;
-			for (int i = 0; i < secondPolygons.length; i++) {
-				float[] verts = (secondPolygons[i] != null) ? secondPolygons[i].getTransformedVertices() : null;
-				if (verts != null && verts.length >= 6) {
-					secondPreparedPolys[secondCount++] = verts;
-				}
-			}
-			if (secondCount < secondPolygons.length) {
-				secondPreparedPolys = Arrays.copyOf(secondPreparedPolys, secondCount);
-			}
-
-			if (firstCount == 0 || secondCount == 0) {
-				return false;
-			}
+			BoundingBoxScratch scratch = boundingBoxScratch.get();
+			float[][] firstPreparedPolys = scratch.firstPolygons.prepare(firstPolygons);
+			float[][] secondPreparedPolys = scratch.secondPolygons.prepare(secondPolygons);
 			try {
-				return NativeLookOptimizer.checkSingleCollision(firstPreparedPolys, secondPreparedPolys);
+				return firstPreparedPolys.length != 0 && secondPreparedPolys.length != 0
+						&& NativeLookOptimizer.checkSingleCollision(firstPreparedPolys, secondPreparedPolys);
 			} catch (Throwable t) {
 				if (!nativeFailureLogged) {
 					nativeFailureLogged = true;
 					Log.w(CollisionDetection.class.getSimpleName(), "Native collision failed, using java fallback", t);
 				}
+			} finally {
+				CollisionPolygons.release(firstPreparedPolys);
+				CollisionPolygons.release(secondPreparedPolys);
 			}
 		} else if (!nativeNotWorkingLogged) {
 			nativeNotWorkingLogged = true;
@@ -109,33 +86,35 @@ public final class CollisionDetection {
 	}
 
 
-	private static final int GRID_MIN_CANDIDATES = 32;
-	private static final int GRID_MAX_CELLS_PER_LOOK = 64;
-	private static List<Sprite> gridCandidates;
-	private static int gridCandidatesVersion = Integer.MIN_VALUE;
-	private static Sprite[] gridSprites;
-	private static boolean[] gridPinned;
-	private static Look[] gridLooks;
-	private static Rectangle[] gridHitboxes;
-	private static Map<Long, List<Integer>> gridCells;
-	private static List<Integer> gridOverflow;
-	private static Map<Look, Integer> gridIndex;
-	private static int[] gridSeen;
-	private static int gridQueryStamp;
-	private static float gridCellSize = 128f;
+	private static final CollisionGrid grid = new CollisionGrid(CollisionGrid.Bounds.HITBOX);
+	private static final IntArray sortedCandidates = new IntArray();
+
+	public static synchronized void invalidateGrid() {
+		grid.clear();
+	}
+
+	private static boolean beginQuery(Look look) {
+		Rectangle box = look.getHitbox();
+		return grid.beginQuery(box.x, box.y, box.x + box.width, box.y + box.height);
+	}
 
 	public static boolean checkCollisionWithAny(Look firstLook, List<Sprite> candidates,
 			boolean useGrid) {
-		if (!useGrid || candidates.size() < GRID_MIN_CANDIDATES) {
+		if (!useGrid || candidates.size() < CollisionGrid.MIN_SPRITES) {
 			return checkCollisionWithAnyLinear(firstLook, candidates);
 		}
 		synchronized (CollisionDetection.class) {
-			if (gridCandidates != candidates
-					|| gridCandidatesVersion != Integer.MIN_VALUE
-					|| !updateGridDirtyLooks()) {
-				buildGrid(candidates, Integer.MIN_VALUE);
+			grid.prepare(candidates, Integer.MIN_VALUE);
+			if (!beginQuery(firstLook)) {
+				return checkCollisionWithAnyLinear(firstLook, candidates);
 			}
-			return queryGrid(firstLook);
+			for (int index = grid.next(); index >= 0; index = grid.next()) {
+				Look look = grid.sprite(index).look;
+				if (look != firstLook && checkCollisionBetweenLooks(firstLook, look)) {
+					return true;
+				}
+			}
+			return false;
 		}
 	}
 
@@ -151,50 +130,22 @@ public final class CollisionDetection {
 
 	public static Sprite findTouchingSprite(Look firstLook, Sprite self,
 			List<Sprite> candidates, int candidatesVersion) {
-		if (candidates.size() < GRID_MIN_CANDIDATES || firstLook.isPinnedToCamera()) {
+		if (candidates.size() < CollisionGrid.MIN_SPRITES || firstLook.isPinnedToCamera()) {
 			return findTouchingSpriteLinear(firstLook, self, candidates);
 		}
 		synchronized (CollisionDetection.class) {
-			if (gridCandidates != candidates
-					|| gridCandidatesVersion != candidatesVersion
-					|| !updateGridDirtyLooks()) {
-				buildGrid(candidates, candidatesVersion);
-			}
-			Rectangle hitbox = firstLook.getHitbox();
-			if (isGridOverflow(hitbox)) {
+			grid.prepare(candidates, candidatesVersion);
+			if (!beginQuery(firstLook)) {
 				return findTouchingSpriteLinear(firstLook, self, candidates);
 			}
-			List<Integer> indices = new ArrayList<>(gridOverflow);
-			gridQueryStamp++;
-			if (gridQueryStamp == Integer.MAX_VALUE) {
-				Arrays.fill(gridSeen, 0);
-				gridQueryStamp = 1;
+			sortedCandidates.clear();
+			for (int index = grid.next(); index >= 0; index = grid.next()) {
+				sortedCandidates.add(index);
 			}
-			for (int index : gridOverflow) {
-				gridSeen[index] = gridQueryStamp;
-			}
-			long minX = cellOf(hitbox.x);
-			long maxX = cellOf(hitbox.x + hitbox.width);
-			long minY = cellOf(hitbox.y);
-			long maxY = cellOf(hitbox.y + hitbox.height);
-			for (long cellX = minX; cellX <= maxX; cellX++) {
-				for (long cellY = minY; cellY <= maxY; cellY++) {
-					List<Integer> cell = gridCells.get(cellKey(cellX, cellY));
-					if (cell == null) {
-						continue;
-					}
-					for (int index : cell) {
-						if (gridSeen[index] != gridQueryStamp) {
-							gridSeen[index] = gridQueryStamp;
-							indices.add(index);
-						}
-					}
-				}
-			}
-			indices.sort(null);
+			sortedCandidates.sort();
 			Rectangle opaque = firstLook.getOpaqueHitbox();
-			for (int index : indices) {
-				Sprite sprite = gridSprites[index];
+			for (int i = 0; i < sortedCandidates.size; i++) {
+				Sprite sprite = grid.sprite(sortedCandidates.items[i]);
 				if (sprite == self || !sprite.look.isLookVisible()) {
 					continue;
 				}
@@ -225,186 +176,11 @@ public final class CollisionDetection {
 		return null;
 	}
 
-	private static boolean buildGrid(List<Sprite> candidates, int candidatesVersion) {
-		List<Look> consumedDirty = Look.consumeCollisionDirtyLooks();
-		if (PerformanceTracker.enabled && consumedDirty != null) {
-			PerformanceTracker.dirtyLooks += consumedDirty.size();
-		}
-		Look.releaseCollisionDirtyLooks(consumedDirty);
-		int count = candidates.size();
-		Sprite[] sprites = new Sprite[count];
-		boolean[] pinned = new boolean[count];
-		Look[] looks = new Look[count];
-		Rectangle[] hitboxes = new Rectangle[count];
-		float sizeSum = 0f;
-		for (int i = 0; i < count; i++) {
-			Sprite sprite = candidates.get(i);
-			Look look = sprite.look;
-			sprites[i] = sprite;
-			pinned[i] = look.isPinnedToCamera();
-			looks[i] = look;
-			Rectangle hitbox = look.getHitbox();
-			hitboxes[i] = new Rectangle(hitbox);
-			sizeSum += Math.max(Math.abs(hitbox.width), Math.abs(hitbox.height));
-		}
-		float averageSize = sizeSum / count;
-		gridCellSize = Math.max(64f, Math.min(256f, averageSize));
-		gridCandidates = candidates;
-		gridCandidatesVersion = candidatesVersion;
-		gridSprites = sprites;
-		gridPinned = pinned;
-		gridLooks = looks;
-		gridHitboxes = hitboxes;
-		gridCells = new HashMap<>();
-		gridOverflow = new ArrayList<>();
-		gridIndex = new IdentityHashMap<>();
-		gridSeen = new int[count];
-		gridQueryStamp = 0;
-		for (int i = 0; i < count; i++) {
-			gridIndex.put(looks[i], i);
-			insertIntoGrid(i, hitboxes[i], pinned[i]);
-		}
-		return true;
-	}
-
-	private static boolean updateGridDirtyLooks() {
-		List<Look> dirty = Look.consumeCollisionDirtyLooks();
-		if (dirty == null) {
-			return false;
-		}
-		if (PerformanceTracker.enabled) {
-			PerformanceTracker.dirtyLooks += dirty.size();
-		}
-		try {
-			return updateGridDirtyLooks(dirty);
-		} finally {
-			Look.releaseCollisionDirtyLooks(dirty);
-		}
-	}
-
-	private static boolean updateGridDirtyLooks(List<Look> dirty) {
-		for (Look look : dirty) {
-			Integer index = gridIndex.get(look);
-			if (index == null) {
-				continue;
-			}
-			removeFromGrid(index, gridHitboxes[index], gridPinned[index]);
-			Rectangle hitbox = new Rectangle(look.getHitbox());
-			gridHitboxes[index] = hitbox;
-			gridPinned[index] = look.isPinnedToCamera();
-			insertIntoGrid(index, hitbox, gridPinned[index]);
-		}
-		return true;
-	}
-
-	private static boolean isGridOverflow(Rectangle hitbox) {
-		if (!Float.isFinite(hitbox.x) || !Float.isFinite(hitbox.y)
-				|| !Float.isFinite(hitbox.width) || !Float.isFinite(hitbox.height)
-				|| hitbox.width < 0 || hitbox.height < 0) {
-			return true;
-		}
-		long cellsX = cellOf(hitbox.x + hitbox.width) - cellOf(hitbox.x) + 1;
-		long cellsY = cellOf(hitbox.y + hitbox.height) - cellOf(hitbox.y) + 1;
-		return cellsX > GRID_MAX_CELLS_PER_LOOK || cellsY > GRID_MAX_CELLS_PER_LOOK
-				|| cellsX * cellsY > GRID_MAX_CELLS_PER_LOOK;
-	}
-
-	private static long cellOf(float value) {
-		return (long) Math.floor(value / gridCellSize);
-	}
-
-	private static long cellKey(long cellX, long cellY) {
-		return (cellX << 32) ^ (cellY & 0xffffffffL);
-	}
-
-	private static void insertIntoGrid(int index, Rectangle hitbox, boolean pinned) {
-		if (pinned || isGridOverflow(hitbox)) {
-			gridOverflow.add(index);
-			return;
-		}
-		long minX = cellOf(hitbox.x);
-		long maxX = cellOf(hitbox.x + hitbox.width);
-		long minY = cellOf(hitbox.y);
-		long maxY = cellOf(hitbox.y + hitbox.height);
-		for (long cellX = minX; cellX <= maxX; cellX++) {
-			for (long cellY = minY; cellY <= maxY; cellY++) {
-				long key = cellKey(cellX, cellY);
-				List<Integer> cell = gridCells.get(key);
-				if (cell == null) {
-					cell = new ArrayList<>();
-					gridCells.put(key, cell);
-				}
-				cell.add(index);
-			}
-		}
-	}
-
-	private static void removeFromGrid(int index, Rectangle hitbox, boolean pinned) {
-		if (pinned || isGridOverflow(hitbox)) {
-			gridOverflow.remove(Integer.valueOf(index));
-			return;
-		}
-		long minX = cellOf(hitbox.x);
-		long maxX = cellOf(hitbox.x + hitbox.width);
-		long minY = cellOf(hitbox.y);
-		long maxY = cellOf(hitbox.y + hitbox.height);
-		for (long cellX = minX; cellX <= maxX; cellX++) {
-			for (long cellY = minY; cellY <= maxY; cellY++) {
-				List<Integer> cell = gridCells.get(cellKey(cellX, cellY));
-				if (cell != null) {
-					cell.remove(Integer.valueOf(index));
-				}
-			}
-		}
-	}
-
-	private static boolean queryGrid(Look firstLook) {
-		for (int index : gridOverflow) {
-			Look look = gridLooks[index];
-			if (look != firstLook && checkCollisionBetweenLooks(firstLook, look)) {
-				return true;
-			}
-		}
-		Rectangle hitbox = firstLook.getHitbox();
-		if (isGridOverflow(hitbox)) {
-			for (Look look : gridLooks) {
-				if (look != firstLook && checkCollisionBetweenLooks(firstLook, look)) {
-					return true;
-				}
-			}
-			return false;
-		}
-		gridQueryStamp++;
-		if (gridQueryStamp == Integer.MAX_VALUE) {
-			Arrays.fill(gridSeen, 0);
-			gridQueryStamp = 1;
-		}
-		long minX = cellOf(hitbox.x);
-		long maxX = cellOf(hitbox.x + hitbox.width);
-		long minY = cellOf(hitbox.y);
-		long maxY = cellOf(hitbox.y + hitbox.height);
-		for (long cellX = minX; cellX <= maxX; cellX++) {
-			for (long cellY = minY; cellY <= maxY; cellY++) {
-				List<Integer> cell = gridCells.get(cellKey(cellX, cellY));
-				if (cell == null) {
-					continue;
-				}
-				for (int index : cell) {
-					if (gridSeen[index] == gridQueryStamp) {
-						continue;
-					}
-					gridSeen[index] = gridQueryStamp;
-					Look look = gridLooks[index];
-					if (look != firstLook && checkCollisionBetweenLooks(firstLook, look)) {
-						return true;
-					}
-				}
-			}
-		}
-		return false;
-	}
-
 	private static final class BoundingBoxScratch {
+		private final CollisionPolygons firstPolygons = new CollisionPolygons();
+		private final CollisionPolygons secondPolygons = new CollisionPolygons();
+		private final ArrayList<Sprite> activeSprites = new ArrayList<>();
+		private float[][][] allPolygons = new float[0][][];
 		private Rectangle[] firstBoxes = new Rectangle[0];
 		private Rectangle[] secondBoxes = new Rectangle[0];
 		private final Rectangle fingerBox = new Rectangle();
@@ -766,57 +542,40 @@ public final class CollisionDetection {
 	}
 
 	public static List<Sprite[]> findAllCollisions(List<Sprite> sprites) {
+		List<Sprite[]> result = new ArrayList<>();
 		if (sprites == null || sprites.size() < 2) {
-			return new ArrayList<>();
+			return result;
 		}
-
-
-
-		List<Sprite> activeSprites = new ArrayList<>();
-		for (Sprite sprite : sprites) {
-			if (sprite != null && sprite.look != null && sprite.look.isVisible() && sprite.look.isLookVisible()) {
-				activeSprites.add(sprite);
-			}
-		}
-
-		if (activeSprites.size() < 2) {
-			return new ArrayList<>();
-		}
-
-		float[][][] allPolygons = new float[activeSprites.size()][][];
-		for (int i = 0; i < activeSprites.size(); i++) {
-			Polygon[] lookPolygons = activeSprites.get(i).look.getCurrentCollisionPolygon();
-			if (lookPolygons == null || lookPolygons.length == 0) {
-				allPolygons[i] = new float[0][];
-				continue;
-			}
-			float[][] spritePolys = new float[lookPolygons.length][];
-			int polyCount = 0;
-			for (int j = 0; j < lookPolygons.length; j++) {
-				if (lookPolygons[j] != null) {
-					float[] verts = lookPolygons[j].getTransformedVertices();
-					if (verts != null && verts.length >= 6) {
-						spritePolys[polyCount++] = verts;
-					}
+		BoundingBoxScratch scratch = boundingBoxScratch.get();
+		List<Sprite> active = scratch.activeSprites;
+		try {
+			for (Sprite sprite : sprites) {
+				if (sprite != null && sprite.look != null && sprite.look.isVisible() && sprite.look.isLookVisible()) {
+					active.add(sprite);
 				}
 			}
-			if (polyCount < lookPolygons.length) {
-				spritePolys = Arrays.copyOf(spritePolys, polyCount);
+			if (active.size() < 2) {
+				return result;
 			}
-			allPolygons[i] = spritePolys;
-		}
-
-		int[] collidingPairs = NativeLookOptimizer.checkAllCollisions(allPolygons);
-
-
-		List<Sprite[]> result = new ArrayList<>();
-		if (collidingPairs != null) {
-			for (int i = 0; i < collidingPairs.length; i += 2) {
-				Sprite sprite1 = activeSprites.get(collidingPairs[i]);
-				Sprite sprite2 = activeSprites.get(collidingPairs[i+1]);
-				result.add(new Sprite[]{sprite1, sprite2});
+			if (scratch.allPolygons.length != active.size()) {
+				scratch.allPolygons = Arrays.copyOf(scratch.allPolygons, active.size());
+			}
+			float[][][] all = scratch.allPolygons;
+			for (int i = 0; i < active.size(); i++) {
+				all[i] = CollisionPolygons.prepare(active.get(i).look.getCurrentCollisionPolygon(), all[i]);
+			}
+			int[] pairs = NativeLookOptimizer.checkAllCollisions(all);
+			if (pairs != null) {
+				for (int i = 0; i < pairs.length; i += 2) {
+					result.add(new Sprite[]{active.get(pairs[i]), active.get(pairs[i + 1])});
+				}
+			}
+			return result;
+		} finally {
+			active.clear();
+			for (float[][] rows : scratch.allPolygons) {
+				CollisionPolygons.release(rows);
 			}
 		}
-		return result;
 	}
 }

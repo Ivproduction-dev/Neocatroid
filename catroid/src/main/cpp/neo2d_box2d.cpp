@@ -8,7 +8,6 @@
 #include <cstring>
 #include <mutex>
 #include <set>
-#include <vector>
 
 namespace {
 
@@ -228,15 +227,9 @@ Java_org_catrobat_catroid_physics_v2_Box2D31Bridge_nGetTransform(
             || env->GetArrayLength(outputArray) < 3) {
         return;
     }
-    b2Vec2 position = b2Body_GetPosition(bodyId);
-    b2Rot rotation = b2Body_GetRotation(bodyId);
-    jfloat* output = env->GetFloatArrayElements(outputArray, nullptr);
-    if (output != nullptr) {
-        output[0] = position.x;
-        output[1] = position.y;
-        output[2] = b2Rot_GetAngle(rotation);
-        env->ReleaseFloatArrayElements(outputArray, output, 0);
-    }
+    b2Transform transform = b2Body_GetTransform(bodyId);
+    const jfloat output[] = {transform.p.x, transform.p.y, b2Rot_GetAngle(transform.q)};
+    env->SetFloatArrayRegion(outputArray, 0, 3, output);
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -257,12 +250,8 @@ Java_org_catrobat_catroid_physics_v2_Box2D31Bridge_nGetLinearVelocity(
         return;
     }
     b2Vec2 velocity = b2Body_GetLinearVelocity(bodyId);
-    jfloat* output = env->GetFloatArrayElements(outputArray, nullptr);
-    if (output != nullptr) {
-        output[0] = velocity.x;
-        output[1] = velocity.y;
-        env->ReleaseFloatArrayElements(outputArray, output, 0);
-    }
+    const jfloat output[] = {velocity.x, velocity.y};
+    env->SetFloatArrayRegion(outputArray, 0, 2, output);
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -406,12 +395,8 @@ Java_org_catrobat_catroid_physics_v2_Box2D31Bridge_nGetWorldCenter(
         return;
     }
     b2Vec2 center = b2Body_GetWorldCenterOfMass(bodyId);
-    jfloat* output = env->GetFloatArrayElements(outputArray, nullptr);
-    if (output != nullptr) {
-        output[0] = center.x;
-        output[1] = center.y;
-        env->ReleaseFloatArrayElements(outputArray, output, 0);
-    }
+    const jfloat output[] = {center.x, center.y};
+    env->SetFloatArrayRegion(outputArray, 0, 2, output);
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -540,34 +525,26 @@ Java_org_catrobat_catroid_physics_v2_Box2D31Bridge_nGetAABB(
         return;
     }
     b2AABB aabb = b2Body_ComputeAABB(bodyId);
-    jfloat* output = env->GetFloatArrayElements(outputArray, nullptr);
-    if (output != nullptr) {
-        output[0] = aabb.lowerBound.x;
-        output[1] = aabb.lowerBound.y;
-        output[2] = aabb.upperBound.x;
-        output[3] = aabb.upperBound.y;
-        env->ReleaseFloatArrayElements(outputArray, output, 0);
-    }
+    const jfloat output[] = {aabb.lowerBound.x, aabb.lowerBound.y,
+            aabb.upperBound.x, aabb.upperBound.y};
+    env->SetFloatArrayRegion(outputArray, 0, 4, output);
 }
 
-extern "C" JNIEXPORT jlongArray JNICALL
-Java_org_catrobat_catroid_physics_v2_Box2D31Bridge_nPollContactEvents(
-        JNIEnv* env, jclass, jlong worldHandle) {
-    std::vector<uint64_t> pairs;
+extern "C" JNIEXPORT jint JNICALL
+Java_org_catrobat_catroid_physics_v2_Box2D31Bridge_nPollContactEventsInto(
+        JNIEnv* env, jclass, jlong worldHandle, jlongArray output) {
+    jlong pairs[2 + kMaxContactPairs * 2];
+    int length = 0;
     b2WorldId worldId = LoadWorld(worldHandle);
     if (!B2_IS_NULL(worldId)) {
         b2ContactEvents contactEvents = b2World_GetContactEvents(worldId);
         b2SensorEvents sensorEvents = b2World_GetSensorEvents(worldId);
-        int total = contactEvents.beginCount + contactEvents.endCount
-                + sensorEvents.beginCount + sensorEvents.endCount;
-        if (total > kMaxContactPairs) {
-            total = kMaxContactPairs;
+        if (contactEvents.beginCount == 0 && contactEvents.endCount == 0
+                && sensorEvents.beginCount == 0 && sensorEvents.endCount == 0) {
+            return 0;
         }
-        pairs.reserve(static_cast<size_t>(total) * 2 + 2);
-        pairs.push_back(static_cast<uint64_t>(contactEvents.beginCount
-                + sensorEvents.beginCount));
-        pairs.push_back(static_cast<uint64_t>(contactEvents.endCount
-                + sensorEvents.endCount));
+        pairs[length++] = contactEvents.beginCount + sensorEvents.beginCount;
+        pairs[length++] = contactEvents.endCount + sensorEvents.endCount;
         int emitted = 0;
         auto emit = [&](b2ShapeId shapeA, b2ShapeId shapeB) {
             if (emitted >= kMaxContactPairs || !b2Shape_IsValid(shapeA)
@@ -579,8 +556,8 @@ Java_org_catrobat_catroid_physics_v2_Box2D31Bridge_nPollContactEvents(
             if (B2_IS_NULL(bodyA) || B2_IS_NULL(bodyB)) {
                 return;
             }
-            pairs.push_back(b2StoreBodyId(bodyA));
-            pairs.push_back(b2StoreBodyId(bodyB));
+            pairs[length++] = static_cast<jlong>(b2StoreBodyId(bodyA));
+            pairs[length++] = static_cast<jlong>(b2StoreBodyId(bodyB));
             emitted++;
         };
         for (int i = 0; i < contactEvents.beginCount && emitted < kMaxContactPairs; i++) {
@@ -598,52 +575,47 @@ Java_org_catrobat_catroid_physics_v2_Box2D31Bridge_nPollContactEvents(
                     sensorEvents.endEvents[i].visitorShapeId);
         }
     }
-    jlongArray result = env->NewLongArray(static_cast<jsize>(pairs.size()));
-    if (result != nullptr && !pairs.empty()) {
-        env->SetLongArrayRegion(result, 0, static_cast<jsize>(pairs.size()),
-                reinterpret_cast<const jlong*>(pairs.data()));
+    if (length == 0 || output == nullptr || env->GetArrayLength(output) < length) {
+        return 0;
     }
-    return result;
+    env->SetLongArrayRegion(output, 0, length, pairs);
+    return length;
 }
 
-extern "C" JNIEXPORT jlongArray JNICALL
-Java_org_catrobat_catroid_physics_v2_Box2D31Bridge_nCastRay(
-        JNIEnv* env, jclass, jlong worldHandle, jfloat ox, jfloat oy, jfloat tx, jfloat ty) {
-    std::vector<uint64_t> output;
-    output.push_back(0);
+static jlong floatBits(float value) {
+    uint32_t bits;
+    std::memcpy(&bits, &value, sizeof(value));
+    return static_cast<jlong>(bits);
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_org_catrobat_catroid_physics_v2_Box2D31Bridge_nCastRayInto(
+        JNIEnv* env, jclass, jlong worldHandle, jfloat ox, jfloat oy, jfloat tx, jfloat ty,
+        jlongArray hits) {
     b2WorldId worldId = LoadWorld(worldHandle);
-    if (!B2_IS_NULL(worldId)) {
-        b2QueryFilter filter = b2DefaultQueryFilter();
-        RayCollect collect;
-        b2World_CastRay(worldId, {Finite(ox, 0.0f), Finite(oy, 0.0f)},
-                {Finite(tx, 0.0f), Finite(ty, 0.0f)}, filter, RayCollectFcn, &collect);
-        output[0] = static_cast<uint64_t>(collect.count);
-        for (int i = 0; i < collect.count; i++) {
-            const RayHit& hit = collect.hits[i];
-            output.push_back(hit.bodyBits);
-            uint32_t fractionBits;
-            std::memcpy(&fractionBits, &hit.fraction, sizeof(float));
-            output.push_back(static_cast<uint64_t>(fractionBits));
-            uint32_t pxBits;
-            std::memcpy(&pxBits, &hit.px, sizeof(float));
-            output.push_back(static_cast<uint64_t>(pxBits));
-            uint32_t pyBits;
-            std::memcpy(&pyBits, &hit.py, sizeof(float));
-            output.push_back(static_cast<uint64_t>(pyBits));
-            uint32_t nxBits;
-            std::memcpy(&nxBits, &hit.nx, sizeof(float));
-            output.push_back(static_cast<uint64_t>(nxBits));
-            uint32_t nyBits;
-            std::memcpy(&nyBits, &hit.ny, sizeof(float));
-            output.push_back(static_cast<uint64_t>(nyBits));
-        }
+    if (B2_IS_NULL(worldId) || hits == nullptr) {
+        return 0;
     }
-    jlongArray result = env->NewLongArray(static_cast<jsize>(output.size()));
-    if (result != nullptr && !output.empty()) {
-        env->SetLongArrayRegion(result, 0, static_cast<jsize>(output.size()),
-                reinterpret_cast<const jlong*>(output.data()));
+    b2QueryFilter filter = b2DefaultQueryFilter();
+    RayCollect collect;
+    b2World_CastRay(worldId, {Finite(ox, 0.0f), Finite(oy, 0.0f)},
+            {Finite(tx, 0.0f), Finite(ty, 0.0f)}, filter, RayCollectFcn, &collect);
+    if (collect.count == 0 || env->GetArrayLength(hits) < collect.count * 6) {
+        return 0;
     }
-    return result;
+    jlong output[kMaxRayHits * 6];
+    int length = 0;
+    for (int i = 0; i < collect.count; i++) {
+        const RayHit& hit = collect.hits[i];
+        output[length++] = static_cast<jlong>(hit.bodyBits);
+        output[length++] = floatBits(hit.fraction);
+        output[length++] = floatBits(hit.px);
+        output[length++] = floatBits(hit.py);
+        output[length++] = floatBits(hit.nx);
+        output[length++] = floatBits(hit.ny);
+    }
+    env->SetLongArrayRegion(hits, 0, length, output);
+    return collect.count;
 }
 
 extern "C" JNIEXPORT jlong JNICALL

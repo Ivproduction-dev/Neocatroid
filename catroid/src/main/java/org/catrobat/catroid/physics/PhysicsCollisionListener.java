@@ -22,7 +22,6 @@
  */
 package org.catrobat.catroid.physics;
 
-import com.badlogic.gdx.physics.box2d.Body;
 import com.badlogic.gdx.physics.box2d.Contact;
 import com.badlogic.gdx.physics.box2d.ContactImpulse;
 import com.badlogic.gdx.physics.box2d.ContactListener;
@@ -44,28 +43,46 @@ public class PhysicsCollisionListener implements ContactListener {
 	public static final String COLLISION_MESSAGE_CONNECTOR = "<" + COLLISION_MESSAGE_ESCAPE_CHAR
 			+ "-" + COLLISION_MESSAGE_ESCAPE_CHAR + ">";
 
-	private IPhysicsWorld physicsWorld;
+	private final IPhysicsWorld physicsWorld;
 
 	public PhysicsCollisionListener(IPhysicsWorld physicsWorld) {
 		this.physicsWorld = physicsWorld;
 	}
 
-	private Map<CollidingSprites, PhysicalCollision> collidingSpritesToCollisionMap = new HashMap<>();
+	private final Map<CollidingSprites, PhysicalCollision> collidingSpritesToCollisionMap = new HashMap<>();
 
-	private final Queue<Runnable> deferredEvents = new ConcurrentLinkedQueue<>();
+	private static final class DeferredContact {
+		final Sprite sprite;
+		final Object other;
+
+		DeferredContact(Sprite sprite, Object other) {
+			this.sprite = sprite;
+			this.other = other;
+		}
+	}
+
+	private final Queue<DeferredContact> deferredEvents = new ConcurrentLinkedQueue<>();
+
+	public void forget(Sprite sprite) {
+		collidingSpritesToCollisionMap.keySet().removeIf(pair -> pair.sprite1 == sprite || pair.sprite2 == sprite);
+		deferredEvents.removeIf(event -> event.sprite == sprite || event.other == sprite);
+	}
+
+	public void clear() {
+		collidingSpritesToCollisionMap.clear();
+		deferredEvents.clear();
+	}
 
 	private void registerContact(Sprite sprite1, Sprite sprite2) {
 		CollidingSprites collidingSprites = new CollidingSprites(sprite1, sprite2);
-		if (!collidingSpritesToCollisionMap.containsKey(collidingSprites)) {
-			collidingSpritesToCollisionMap.put(collidingSprites, new PhysicalCollision(collidingSprites));
-		}
-		collidingSpritesToCollisionMap.get(collidingSprites).increaseContactCounter();
+		collidingSpritesToCollisionMap.computeIfAbsent(collidingSprites, PhysicalCollision::new)
+				.increaseContactCounter();
 	}
 
 	private void unregisterContact(Sprite sprite1, Sprite sprite2) {
 		CollidingSprites collidingSprites = new CollidingSprites(sprite1, sprite2);
-		if (collidingSpritesToCollisionMap.containsKey(collidingSprites)) {
-			PhysicalCollision physicalCollision = collidingSpritesToCollisionMap.get(collidingSprites);
+		PhysicalCollision physicalCollision = collidingSpritesToCollisionMap.get(collidingSprites);
+		if (physicalCollision != null) {
 			physicalCollision.decreaseContactCounter();
 
 			if (physicalCollision.getContactCounter() == 0) {
@@ -77,17 +94,14 @@ public class PhysicsCollisionListener implements ContactListener {
 
 	@Override
 	public void beginContact(Contact contact) {
-		Object a = userDataOf(contact.getFixtureA());
-		Object b = userDataOf(contact.getFixtureB());
+		beginContact(userDataOf(contact.getFixtureA()), userDataOf(contact.getFixtureB()));
+	}
 
+	public void beginContact(Object a, Object b) {
 		if (a instanceof Sprite && b instanceof PhysicsBoundaryBox.BoundaryBoxIdentifier) {
-			Sprite sprite = (Sprite) a;
-			PhysicsBoundaryBox.BoundaryBoxIdentifier boxId = (PhysicsBoundaryBox.BoundaryBoxIdentifier) b;
-			deferredEvents.add(() -> physicsWorld.bouncedOnEdge(sprite, boxId));
+			deferredEvents.add(new DeferredContact((Sprite) a, b));
 		} else if (a instanceof PhysicsBoundaryBox.BoundaryBoxIdentifier && (b instanceof Sprite)) {
-			Sprite sprite = (Sprite) b;
-			PhysicsBoundaryBox.BoundaryBoxIdentifier boxId = (PhysicsBoundaryBox.BoundaryBoxIdentifier) a;
-			deferredEvents.add(() -> physicsWorld.bouncedOnEdge(sprite, boxId));
+			deferredEvents.add(new DeferredContact((Sprite) b, a));
 		} else if (a instanceof Sprite && b instanceof Sprite) {
 			Sprite sprite1 = (Sprite) a;
 			Sprite sprite2 = (Sprite) b;
@@ -97,13 +111,12 @@ public class PhysicsCollisionListener implements ContactListener {
 
 	@Override
 	public void endContact(Contact contact) {
-		Object a = userDataOf(contact.getFixtureA());
-		Object b = userDataOf(contact.getFixtureB());
+		endContact(userDataOf(contact.getFixtureA()), userDataOf(contact.getFixtureB()));
+	}
 
+	public void endContact(Object a, Object b) {
 		if (a instanceof Sprite && b instanceof Sprite) {
-			Sprite sprite1 = (Sprite) a;
-			Sprite sprite2 = (Sprite) b;
-			deferredEvents.add(() -> unregisterContact(sprite1, sprite2));
+			deferredEvents.add(new DeferredContact((Sprite) a, b));
 		}
 	}
 
@@ -121,9 +134,13 @@ public class PhysicsCollisionListener implements ContactListener {
 	}
 
 	public void flushDeferredEvents() {
-		Runnable event;
+		DeferredContact event;
 		while ((event = deferredEvents.poll()) != null) {
-			event.run();
+			if (event.other instanceof Sprite) {
+				unregisterContact(event.sprite, (Sprite) event.other);
+			} else {
+				physicsWorld.bouncedOnEdge(event.sprite, (PhysicsBoundaryBox.BoundaryBoxIdentifier) event.other);
+			}
 		}
 	}
 }

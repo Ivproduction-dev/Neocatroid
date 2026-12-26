@@ -26,7 +26,6 @@ import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.Vector2;
 import com.danvexteam.lunoscript_annotations.LunoClass;
 
-import org.catrobat.catroid.ProjectManager;
 import org.catrobat.catroid.common.LookData;
 import org.catrobat.catroid.content.Look;
 import org.catrobat.catroid.content.Sprite;
@@ -39,6 +38,8 @@ public class PhysicsLook extends Look {
 	private static final int HALF_CIRCLE_DEGREE = 180;
 
 	private final IPhysicsObject physicsObject;
+	private final IPhysicsWorld owner;
+	private final Vector2 velocity = new Vector2();
 	private final PhysicsObjectStateHandler physicsObjectStateHandler;
 
 	private boolean isFlippedByAction = false;
@@ -54,12 +55,29 @@ public class PhysicsLook extends Look {
 
 	public PhysicsLook(Sprite sprite, IPhysicsWorld physicsWorld) {
 		super(sprite);
+		owner = physicsWorld;
 		physicsObject = physicsWorld.getPhysicsObject(sprite);
 		physicsObjectStateHandler = new PhysicsObjectStateHandler(this, physicsObject, physicsWorld);
 	}
 
 	public boolean isPhysicsObject(IPhysicsObject other) {
 		return physicsObject == other;
+	}
+
+	public boolean usesWorld(IPhysicsWorld world) {
+		return owner == world;
+	}
+
+	@Override
+	public void destroy() {
+		Sprite removed = sprite;
+		try {
+			super.destroy();
+		} finally {
+			if (removed != null && removed.isClone && !physicsObject.isDisposed()) {
+				owner.removePhysicsObject(removed);
+			}
+		}
 	}
 
 	@Override
@@ -101,8 +119,7 @@ public class PhysicsLook extends Look {
 	public void setLookData(LookData lookData) {
 		super.setLookData(lookData);
 		if (!isSamePhysicsShape(lookData)) {
-			IPhysicsWorld physicsWorld = ProjectManager.getInstance().getCurrentlyPlayingScene().getPhysicsWorld();
-			physicsWorld.changeLook(physicsObject, this);
+			owner.changeLook(physicsObject, this);
 			rememberPhysicsShape(lookData);
 		}
 		updatePhysicsObjectState(true);
@@ -178,7 +195,8 @@ public class PhysicsLook extends Look {
 		if (sprite.isGliding()) {
 			return sprite.getGlidingVelocityX();
 		}
-		return physicsObject.getVelocity().x;
+		physicsObject.readVelocity(velocity);
+		return velocity.x;
 	}
 
 	@Override
@@ -186,13 +204,17 @@ public class PhysicsLook extends Look {
 		if (sprite.isGliding()) {
 			return sprite.getGlidingVelocityY();
 		}
-		return physicsObject.getVelocity().y;
+		physicsObject.readVelocity(velocity);
+		return velocity.y;
 	}
 
 	@Override
 	public float getMotionDirectionInUserInterfaceDimensionUnit() {
-		Vector2 velocity = physicsObject != null ? physicsObject.getVelocity() : null;
-		if (velocity == null || !isLookMoving()) {
+		if (physicsObject == null) {
+			return super.getMotionDirectionInUserInterfaceDimensionUnit();
+		}
+		physicsObject.readVelocity(velocity);
+		if (velocity.x == 0f && velocity.y == 0f) {
 			return super.getMotionDirectionInUserInterfaceDimensionUnit();
 		}
 		float motionDirection = DEGREE_UI_OFFSET - (float) Math.toDegrees(
@@ -306,8 +328,7 @@ public class PhysicsLook extends Look {
 			return;
 		}
 		if (physicsObject != null) {
-			IPhysicsWorld physicsWorld = ProjectManager.getInstance().getCurrentlyPlayingScene().getPhysicsWorld();
-			physicsWorld.changeLook(physicsObject, this);
+			owner.changeLook(physicsObject, this);
 			rememberPhysicsShape(getLookData());
 			updatePhysicsObjectState(true);
 		}
@@ -316,11 +337,14 @@ public class PhysicsLook extends Look {
 	@Override
 	public void setLookVisible(boolean visible) {
 		super.setLookVisible(visible);
-		physicsObjectStateHandler.update(true);
+		updatePhysicsObjectState(true);
 	}
 
 	@Override
 	public void draw(Batch batch, float parentAlpha) {
+		if (physicsObject.isDisposed()) {
+			return;
+		}
 		if (isRagdollFollow()) {
 			updateRagdollFollow();
 			getX();
@@ -334,7 +358,9 @@ public class PhysicsLook extends Look {
 	}
 
 	public void updatePhysicsObjectState(boolean record) {
-		physicsObjectStateHandler.update(record);
+		if (physicsObject != null && !physicsObject.isDisposed()) {
+			physicsObjectStateHandler.update(record);
+		}
 	}
 
 	public boolean isHangedUp() {
@@ -386,23 +412,21 @@ public class PhysicsLook extends Look {
 		if (physicsObject == null) {
 			return;
 		}
+		float centerX = physicsObject.getX() + getWidth() / 2.0f;
+		float centerY = physicsObject.getY() + getHeight() / 2.0f;
 		if (!followTargetSet) {
-			followTargetX = physicsObject.getX() + getWidth() / 2.0f;
-			followTargetY = physicsObject.getY() + getHeight() / 2.0f;
+			followTargetX = centerX;
+			followTargetY = centerY;
 			followTargetSet = true;
 		}
-		float dx = followTargetX - (physicsObject.getX() + getWidth() / 2.0f);
-		float dy = followTargetY - (physicsObject.getY() + getHeight() / 2.0f);
-		Vector2 velocity = physicsObject.getVelocity();
+		float dx = followTargetX - centerX;
+		float dy = followTargetY - centerY;
+		physicsObject.readVelocity(velocity);
 		float stiffness = 6.0f;
 		float blend = 0.2f;
 		physicsObject.setVelocity(
 				velocity.x + (dx * stiffness - velocity.x) * blend,
 				velocity.y + (dy * stiffness - velocity.y) * blend);
-	}
-
-	private boolean isLookMoving() {
-		return physicsObject.getVelocity().y != 0.0 || physicsObject.getVelocity().x != 0.0;
 	}
 
 	private void flipLookDataIfNeeded(float realRotation) {

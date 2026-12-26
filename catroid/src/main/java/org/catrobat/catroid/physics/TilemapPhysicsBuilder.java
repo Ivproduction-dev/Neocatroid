@@ -49,7 +49,7 @@ public final class TilemapPhysicsBuilder {
 			return;
 		}
 		World world = (World) nativeWorld;
-		if (body.getWorld() != null) {
+		if (body.getWorld() == world) {
 			world.destroyBody(body);
 		}
 	}

@@ -7,25 +7,23 @@ import com.badlogic.gdx.math.Vector2;
 
 import org.catrobat.catroid.content.Look;
 import org.catrobat.catroid.content.Sprite;
-import org.catrobat.catroid.physics.CollidingSprites;
 import org.catrobat.catroid.physics.IPhysicsObject;
 import org.catrobat.catroid.physics.IPhysicsWorld;
 import org.catrobat.catroid.physics.PhysicalCollision;
 import org.catrobat.catroid.physics.PhysicsBoundaryBox;
+import org.catrobat.catroid.physics.PhysicsCollisionListener;
 import org.catrobat.catroid.physics.PhysicsWorld;
 import org.catrobat.catroid.physics.PhysicsWorldConverter;
 import org.catrobat.catroid.physics.shapebuilder.PhysicsShapeBuilder;
+import org.catrobat.catroid.sensing.CollisionGrid;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentLinkedQueue;
 
 public class V2PhysicsWorld implements IPhysicsWorld {
 
@@ -59,15 +57,28 @@ public class V2PhysicsWorld implements IPhysicsWorld {
             Collections.synchronizedList(new ArrayList<>());
     private final List<Sprite> activeHorizontalBounces =
             Collections.synchronizedList(new ArrayList<>());
-    private final ConcurrentHashMap<String, Long> joints = new ConcurrentHashMap<>();
+    private static final class Joint {
+        final long handle;
+        final long bodyA;
+        final long bodyB;
+
+        Joint(long handle, long bodyA, long bodyB) {
+            this.handle = handle;
+            this.bodyA = bodyA;
+            this.bodyB = bodyB;
+        }
+    }
+
+    private final ConcurrentHashMap<String, Joint> joints = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, Object> bodyUserData = new ConcurrentHashMap<>();
     private final Set<Long> sensorBodies =
             Collections.newSetFromMap(new ConcurrentHashMap<Long, Boolean>());
     private final List<Long> boundaryBodies = Collections.synchronizedList(new ArrayList<>());
 
-    private final Map<CollidingSprites, PhysicalCollision> collidingSpritesToCollisionMap =
-            new HashMap<>();
-    private final Queue<Runnable> deferredEvents = new ConcurrentLinkedQueue<>();
+    private final PhysicsCollisionListener collisionListener = new PhysicsCollisionListener(this);
+    private final long[] contactPairs = new long[2 + 2 * Box2D31Bridge.MAX_CONTACT_PAIRS];
+    private final long[] rayHits = new long[Box2D31Bridge.MAX_RAY_HITS * Box2D31Bridge.RAY_HIT_STRIDE];
+    private long stepVersion;
 
     private final float activeAreaWidthFactor;
     private final float activeAreaHeightFactor;
@@ -98,6 +109,14 @@ public class V2PhysicsWorld implements IPhysicsWorld {
 
     long getWorldHandle() {
         return worldHandle;
+    }
+
+    long stepVersion() {
+        return stepVersion;
+    }
+
+    boolean isDisposed() {
+        return disposed;
     }
 
     private boolean alive() {
@@ -246,94 +265,39 @@ public class V2PhysicsWorld implements IPhysicsWorld {
                 Box2D31Bridge.nStep(worldHandle, FIXED_TIMESTEP, SUB_STEPS);
             } catch (Exception exception) {
                 Log.e(TAG, "Box2D 3.x step exception: " + Log.getStackTraceString(exception));
+            } finally {
+                stepVersion++;
+                CollisionGrid.physicsStepped();
             }
             accumulator -= FIXED_TIMESTEP;
         }
         if (stepped) {
             pollContactEvents();
         }
-        flushDeferredEvents();
+        collisionListener.flushDeferredEvents();
     }
 
     private void pollContactEvents() {
-        long[] pairs;
+        long[] pairs = contactPairs;
+        int length;
         try {
-            pairs = Box2D31Bridge.nPollContactEvents(worldHandle);
+            length = Box2D31Bridge.nPollContactEventsInto(worldHandle, pairs);
         } catch (Exception e) {
             return;
         }
-        if (pairs == null || pairs.length < 2) {
+        if (length < 2) {
             return;
         }
         int beginCount = (int) pairs[0];
         int endCount = (int) pairs[1];
         int index = 2;
-        for (int i = 0; i < beginCount && index + 1 < pairs.length; i++) {
-            applyBeginContact(pairs[index], pairs[index + 1]);
+        for (int i = 0; i < beginCount && index + 1 < length; i++) {
+            collisionListener.beginContact(bodyUserData.get(pairs[index]), bodyUserData.get(pairs[index + 1]));
             index += 2;
         }
-        for (int i = 0; i < endCount && index + 1 < pairs.length; i++) {
-            applyEndContact(pairs[index], pairs[index + 1]);
+        for (int i = 0; i < endCount && index + 1 < length; i++) {
+            collisionListener.endContact(bodyUserData.get(pairs[index]), bodyUserData.get(pairs[index + 1]));
             index += 2;
-        }
-    }
-
-    private void applyBeginContact(long bodyA, long bodyB) {
-        Object dataA = bodyUserData.get(bodyA);
-        Object dataB = bodyUserData.get(bodyB);
-        if (dataA instanceof Sprite
-                && dataB instanceof PhysicsBoundaryBox.BoundaryBoxIdentifier) {
-            Sprite sprite = (Sprite) dataA;
-            PhysicsBoundaryBox.BoundaryBoxIdentifier boxId =
-                    (PhysicsBoundaryBox.BoundaryBoxIdentifier) dataB;
-            deferredEvents.add(() -> bouncedOnEdge(sprite, boxId));
-        } else if (dataA instanceof PhysicsBoundaryBox.BoundaryBoxIdentifier
-                && dataB instanceof Sprite) {
-            Sprite sprite = (Sprite) dataB;
-            PhysicsBoundaryBox.BoundaryBoxIdentifier boxId =
-                    (PhysicsBoundaryBox.BoundaryBoxIdentifier) dataA;
-            deferredEvents.add(() -> bouncedOnEdge(sprite, boxId));
-        } else if (dataA instanceof Sprite && dataB instanceof Sprite) {
-            registerContact((Sprite) dataA, (Sprite) dataB);
-        }
-    }
-
-    private void applyEndContact(long bodyA, long bodyB) {
-        Object dataA = bodyUserData.get(bodyA);
-        Object dataB = bodyUserData.get(bodyB);
-        if (dataA instanceof Sprite && dataB instanceof Sprite) {
-            Sprite sprite1 = (Sprite) dataA;
-            Sprite sprite2 = (Sprite) dataB;
-            deferredEvents.add(() -> unregisterContact(sprite1, sprite2));
-        }
-    }
-
-    private void registerContact(Sprite sprite1, Sprite sprite2) {
-        CollidingSprites collidingSprites = new CollidingSprites(sprite1, sprite2);
-        if (!collidingSpritesToCollisionMap.containsKey(collidingSprites)) {
-            collidingSpritesToCollisionMap.put(collidingSprites,
-                    new PhysicalCollision(collidingSprites));
-        }
-        collidingSpritesToCollisionMap.get(collidingSprites).increaseContactCounter();
-    }
-
-    private void unregisterContact(Sprite sprite1, Sprite sprite2) {
-        CollidingSprites collidingSprites = new CollidingSprites(sprite1, sprite2);
-        if (collidingSpritesToCollisionMap.containsKey(collidingSprites)) {
-            PhysicalCollision physicalCollision =
-                    collidingSpritesToCollisionMap.get(collidingSprites);
-            physicalCollision.decreaseContactCounter();
-            if (physicalCollision.getContactCounter() == 0) {
-                physicalCollision.sendBounceOffEvents();
-                collidingSpritesToCollisionMap.remove(collidingSprites);
-            }
-        }
-    }
-
-    private void flushDeferredEvents() {
-        Runnable event;
-        while ((event = deferredEvents.poll()) != null) {
-            event.run();
         }
     }
 
@@ -343,15 +307,11 @@ public class V2PhysicsWorld implements IPhysicsWorld {
             return;
         }
         disposed = true;
-        for (Long joint : new ArrayList<>(joints.values())) {
-            try {
-                Box2D31Bridge.nDestroyJoint(joint);
-            } catch (Exception ignored) {
-            }
-        }
         joints.clear();
-        for (V2PhysicsObject object : new ArrayList<>(physicsObjects.values())) {
-            object.dispose();
+        collisionListener.clear();
+        rayCastResults.clear();
+        for (V2PhysicsObject object : physicsObjects.values()) {
+            object.releaseBody();
         }
         physicsObjects.clear();
         bodyUserData.clear();
@@ -369,22 +329,18 @@ public class V2PhysicsWorld implements IPhysicsWorld {
     public void render(Matrix4 perspectiveMatrix) {
     }
 
-    private float[] readTransform(long bodyHandle) {
-        float[] out = new float[3];
-        Box2D31Bridge.nGetTransform(bodyHandle, out);
-        return out;
-    }
+    private final Vector2 localA = new Vector2();
+    private final Vector2 localB = new Vector2();
 
-    private float[] toLocal(long bodyHandle, float worldX, float worldY) {
-        float[] t = readTransform(bodyHandle);
+    private void toLocal(float[] t, float worldX, float worldY, Vector2 out) {
         float dx = worldX - t[0];
         float dy = worldY - t[1];
         float cos = (float) Math.cos(-t[2]);
         float sin = (float) Math.sin(-t[2]);
-        return new float[]{dx * cos - dy * sin, dx * sin + dy * cos};
+        out.set(dx * cos - dy * sin, dx * sin + dy * cos);
     }
 
-    private long createJoint(String jointId, long jointHandle) {
+    private long createJoint(String jointId, V2PhysicsObject a, V2PhysicsObject b, long jointHandle) {
         if (jointId == null || jointId.isEmpty() || joints.containsKey(jointId)
                 || jointHandle == 0) {
             if (jointHandle != 0) {
@@ -392,7 +348,7 @@ public class V2PhysicsWorld implements IPhysicsWorld {
             }
             return 0;
         }
-        joints.put(jointId, jointHandle);
+        joints.put(jointId, new Joint(jointHandle, a.getBodyHandle(), b.getBodyHandle()));
         return jointHandle;
     }
 
@@ -405,16 +361,16 @@ public class V2PhysicsWorld implements IPhysicsWorld {
             return false;
         }
         Vector2 anchor = PhysicsWorldConverter.convertCatroidToBox2dVector(worldAnchor);
-        float[] transformA = readTransform(objA.getBodyHandle());
+        float[] transformA = objA.readTransform();
         float axisCos = (float) Math.cos(-transformA[2]);
         float axisSin = (float) Math.sin(-transformA[2]);
         Vector2 axis = new Vector2(worldAxis.x * axisCos - worldAxis.y * axisSin,
                 worldAxis.x * axisSin + worldAxis.y * axisCos);
-        float[] localA = toLocal(objA.getBodyHandle(), anchor.x, anchor.y);
-        float[] localB = toLocal(objB.getBodyHandle(), anchor.x, anchor.y);
-        return createJoint(jointId, Box2D31Bridge.nCreatePrismaticJoint(worldHandle,
+        toLocal(transformA, anchor.x, anchor.y, localA);
+        toLocal(objB.readTransform(), anchor.x, anchor.y, localB);
+        return createJoint(jointId, objA, objB, Box2D31Bridge.nCreatePrismaticJoint(worldHandle,
                 objA.getBodyHandle(), objB.getBodyHandle(),
-                localA[0], localA[1], localB[0], localB[1], axis.x, axis.y, false)) != 0;
+                localA.x, localA.y, localB.x, localB.y, axis.x, axis.y, false)) != 0;
     }
 
     @Override
@@ -426,11 +382,11 @@ public class V2PhysicsWorld implements IPhysicsWorld {
             return false;
         }
         Vector2 anchor = PhysicsWorldConverter.convertCatroidToBox2dVector(worldAnchorPoint);
-        float[] localA = toLocal(objA.getBodyHandle(), anchor.x, anchor.y);
-        float[] localB = toLocal(objB.getBodyHandle(), anchor.x, anchor.y);
-        return createJoint(jointId, Box2D31Bridge.nCreateRevoluteJoint(worldHandle,
+        toLocal(objA.readTransform(), anchor.x, anchor.y, localA);
+        toLocal(objB.readTransform(), anchor.x, anchor.y, localB);
+        return createJoint(jointId, objA, objB, Box2D31Bridge.nCreateRevoluteJoint(worldHandle,
                 objA.getBodyHandle(), objB.getBodyHandle(),
-                localA[0], localA[1], localB[0], localB[1], false)) != 0;
+                localA.x, localA.y, localB.x, localB.y, false)) != 0;
     }
 
     @Override
@@ -441,14 +397,17 @@ public class V2PhysicsWorld implements IPhysicsWorld {
         if (!alive() || objA == null || objB == null) {
             return false;
         }
-        float[] posA = readTransform(objA.getBodyHandle());
-        float[] posB = readTransform(objB.getBodyHandle());
-        float jointLength = length != null
-                ? PhysicsWorldConverter.convertNormalToBox2dCoordinate(length)
-                : new Vector2(posB[0] - posA[0], posB[1] - posA[1]).len();
+        float jointLength;
+        if (length != null) {
+            jointLength = PhysicsWorldConverter.convertNormalToBox2dCoordinate(length);
+        } else {
+            float[] posA = objA.readTransform();
+            float[] posB = objB.readTransform();
+            jointLength = Vector2.len(posB[0] - posA[0], posB[1] - posA[1]);
+        }
         float hertz = frequency != null ? frequency : 0f;
         float dampingRatio = damping != null ? damping : 0f;
-        return createJoint(jointId, Box2D31Bridge.nCreateDistanceJoint(worldHandle,
+        return createJoint(jointId, objA, objB, Box2D31Bridge.nCreateDistanceJoint(worldHandle,
                 objA.getBodyHandle(), objB.getBodyHandle(), 0f, 0f, 0f, 0f,
                 jointLength, hertz, dampingRatio, false)) != 0;
     }
@@ -462,11 +421,11 @@ public class V2PhysicsWorld implements IPhysicsWorld {
             return false;
         }
         Vector2 anchor = PhysicsWorldConverter.convertCatroidToBox2dVector(worldAnchorPoint);
-        float[] localA = toLocal(objA.getBodyHandle(), anchor.x, anchor.y);
-        float[] localB = toLocal(objB.getBodyHandle(), anchor.x, anchor.y);
-        return createJoint(jointId, Box2D31Bridge.nCreateWeldJoint(worldHandle,
+        toLocal(objA.readTransform(), anchor.x, anchor.y, localA);
+        toLocal(objB.readTransform(), anchor.x, anchor.y, localB);
+        return createJoint(jointId, objA, objB, Box2D31Bridge.nCreateWeldJoint(worldHandle,
                 objA.getBodyHandle(), objB.getBodyHandle(),
-                localA[0], localA[1], localB[0], localB[1], false)) != 0;
+                localA.x, localA.y, localB.x, localB.y, false)) != 0;
     }
 
     @Override
@@ -488,10 +447,10 @@ public class V2PhysicsWorld implements IPhysicsWorld {
         if (jointId == null) {
             return;
         }
-        Long joint = joints.remove(jointId);
+        Joint joint = joints.remove(jointId);
         if (joint != null && alive()) {
             try {
-                Box2D31Bridge.nDestroyJoint(joint);
+                Box2D31Bridge.nDestroyJoint(joint.handle);
             } catch (Exception ignored) {
             }
         }
@@ -503,7 +462,7 @@ public class V2PhysicsWorld implements IPhysicsWorld {
         if (!alive() || object == null) {
             return;
         }
-        Vector2 pointB2d = PhysicsWorldConverter.convertCatroidToBox2dVector(worldPoint(object, point));
+        Vector2 pointB2d = worldPoint(object, point);
         Box2D31Bridge.nApplyForce(object.getBodyHandle(), force.x, force.y,
                 pointB2d.x, pointB2d.y);
     }
@@ -514,20 +473,20 @@ public class V2PhysicsWorld implements IPhysicsWorld {
         if (!alive() || object == null) {
             return;
         }
-        Vector2 pointB2d = PhysicsWorldConverter.convertCatroidToBox2dVector(worldPoint(object, point));
+        Vector2 pointB2d = worldPoint(object, point);
         Box2D31Bridge.nApplyImpulse(object.getBodyHandle(), impulse.x, impulse.y,
                 pointB2d.x, pointB2d.y);
     }
 
 
     private Vector2 worldPoint(V2PhysicsObject object, Vector2 localPoint) {
-        Vector2 position = object.getPosition();
         double angle = Math.toRadians(object.getDirection());
         float cos = (float) Math.cos(angle);
         float sin = (float) Math.sin(angle);
-        return new Vector2(
-                position.x + localPoint.x * cos - localPoint.y * sin,
-                position.y + localPoint.x * sin + localPoint.y * cos);
+        return localA.set(PhysicsWorldConverter.convertNormalToBox2dCoordinate(
+                object.getX() + localPoint.x * cos - localPoint.y * sin),
+                PhysicsWorldConverter.convertNormalToBox2dCoordinate(
+                        object.getY() + localPoint.x * sin + localPoint.y * cos));
     }
 
     @Override
@@ -548,42 +507,40 @@ public class V2PhysicsWorld implements IPhysicsWorld {
 
     @Override
     public void performRayCast(String rayId, Vector2 start, Vector2 end) {
-        PhysicsWorld.RayCastResult result = new PhysicsWorld.RayCastResult();
-        result.hitFraction = -1f;
         if (alive() && rayId != null) {
-            Vector2 startB2d = PhysicsWorldConverter.convertCatroidToBox2d(start);
-            Vector2 endB2d = PhysicsWorldConverter.convertCatroidToBox2d(end);
-            float[] translation = {endB2d.x - startB2d.x, endB2d.y - startB2d.y};
-            long[] hits = Box2D31Bridge.nCastRay(worldHandle, startB2d.x, startB2d.y,
-                    translation[0], translation[1]);
-            if (hits != null && hits.length > 0) {
-                int count = (int) hits[0];
-                float bestFraction = Float.MAX_VALUE;
-                for (int i = 0; i < count; i++) {
-                    int base = 1 + i * 6;
-                    if (base + 5 >= hits.length) {
-                        break;
+            PhysicsWorld.RayCastResult result = new PhysicsWorld.RayCastResult();
+            int count = castRay(start.x, start.y, end.x, end.y);
+            float bestFraction = Float.MAX_VALUE;
+            for (int i = 0; i < count; i++) {
+                int base = i * Box2D31Bridge.RAY_HIT_STRIDE;
+                float fraction = Float.intBitsToFloat((int) rayHits[base + 1]);
+                if (fraction < bestFraction) {
+                    bestFraction = fraction;
+                    result.hasHit = true;
+                    Object data = bodyUserData.get(rayHits[base]);
+                    if (data instanceof Sprite) {
+                        result.hitSprite = (Sprite) data;
                     }
-                    float fraction = Float.intBitsToFloat((int) hits[base + 1]);
-                    if (fraction < bestFraction) {
-                        bestFraction = fraction;
-                        result.hasHit = true;
-                        Object data = bodyUserData.get(hits[base]);
-                        if (data instanceof Sprite) {
-                            result.hitSprite = (Sprite) data;
-                        }
-                        result.hitPoint.set(PhysicsWorldConverter.convertBox2dToNormalCoordinate(
-                                Float.intBitsToFloat((int) hits[base + 2])),
-                                PhysicsWorldConverter.convertBox2dToNormalCoordinate(
-                                        Float.intBitsToFloat((int) hits[base + 3])));
-                        result.hitNormal.set(Float.intBitsToFloat((int) hits[base + 4]),
-                                Float.intBitsToFloat((int) hits[base + 5]));
-                        result.hitFraction = fraction;
-                    }
+                    result.hitPoint.set(hitCoordinate(base + 2), hitCoordinate(base + 3));
+                    result.hitNormal.set(Float.intBitsToFloat((int) rayHits[base + 4]),
+                            Float.intBitsToFloat((int) rayHits[base + 5]));
+                    result.hitFraction = fraction;
                 }
             }
             rayCastResults.put(rayId, result);
         }
+    }
+
+    private int castRay(float startX, float startY, float endX, float endY) {
+        float x = PhysicsWorldConverter.convertNormalToBox2dCoordinate(startX);
+        float y = PhysicsWorldConverter.convertNormalToBox2dCoordinate(startY);
+        return Box2D31Bridge.nCastRayInto(worldHandle, x, y,
+                PhysicsWorldConverter.convertNormalToBox2dCoordinate(endX) - x,
+                PhysicsWorldConverter.convertNormalToBox2dCoordinate(endY) - y, rayHits);
+    }
+
+    private float hitCoordinate(int index) {
+        return PhysicsWorldConverter.convertBox2dToNormalCoordinate(Float.intBitsToFloat((int) rayHits[index]));
     }
 
     @Override
@@ -599,38 +556,24 @@ public class V2PhysicsWorld implements IPhysicsWorld {
             fillLightRayFallback(outHitPoint, endX, endY);
             return fallback;
         }
-        Vector2 startB2d = PhysicsWorldConverter.convertCatroidToBox2dVector(
-                new Vector2(startX, startY));
-        Vector2 endB2d = PhysicsWorldConverter.convertCatroidToBox2dVector(
-                new Vector2(endX, endY));
-        long[] hits = Box2D31Bridge.nCastRay(worldHandle, startB2d.x, startB2d.y,
-                endB2d.x - startB2d.x, endB2d.y - startB2d.y);
+        int count = castRay(startX, startY, endX, endY);
         float closestFraction = 1f;
         boolean hasHit = false;
         float hitX = endX;
         float hitY = endY;
-        if (hits != null && hits.length > 0) {
-            int count = (int) hits[0];
-            for (int i = 0; i < count; i++) {
-                int base = 1 + i * 6;
-                if (base + 5 >= hits.length) {
-                    break;
-                }
-                Object data = bodyUserData.get(hits[base]);
-                boolean sensor = sensorBodies.contains(hits[base]);
-                if (PhysicsWorld.shouldIgnoreLightRayFixture(sensor, data,
-                        ignoredSpriteNames)) {
-                    continue;
-                }
-                float fraction = Float.intBitsToFloat((int) hits[base + 1]);
-                if (!hasHit || fraction < closestFraction) {
-                    hasHit = true;
-                    closestFraction = fraction;
-                    hitX = PhysicsWorldConverter.convertBox2dToNormalCoordinate(
-                            Float.intBitsToFloat((int) hits[base + 2]));
-                    hitY = PhysicsWorldConverter.convertBox2dToNormalCoordinate(
-                            Float.intBitsToFloat((int) hits[base + 3]));
-                }
+        for (int i = 0; i < count; i++) {
+            int base = i * Box2D31Bridge.RAY_HIT_STRIDE;
+            Object data = bodyUserData.get(rayHits[base]);
+            boolean sensor = sensorBodies.contains(rayHits[base]);
+            if (PhysicsWorld.shouldIgnoreLightRayFixture(sensor, data, ignoredSpriteNames)) {
+                continue;
+            }
+            float fraction = Float.intBitsToFloat((int) rayHits[base + 1]);
+            if (!hasHit || fraction < closestFraction) {
+                hasHit = true;
+                closestFraction = fraction;
+                hitX = hitCoordinate(base + 2);
+                hitY = hitCoordinate(base + 3);
             }
         }
         if (outHitPoint != null && outHitPoint.length >= 2) {
@@ -662,15 +605,25 @@ public class V2PhysicsWorld implements IPhysicsWorld {
 
     @Override
     public void changeLook(IPhysicsObject physicsObject, Look look) {
-        if (!(physicsObject instanceof V2PhysicsObject)) {
+        if (disposed || !(physicsObject instanceof V2PhysicsObject) || physicsObject.isDisposed()) {
             return;
         }
-        List<V2PhysicsObject.ShapeDesc> descs = new ArrayList<>();
+        List<V2PhysicsObject.ShapeDesc> descs = Collections.emptyList();
         if (look != null && look.getLookData() != null && look.getLookData().getFile() != null) {
             com.badlogic.gdx.physics.box2d.Shape[] shapes =
                     PhysicsShapeBuilder.getInstance().getScaledShapes(look.getLookData(),
                             look.getSizeInUserInterfaceDimensionUnit() / 100f);
-            descs = V2PhysicsObject.convertShapes(shapes);
+            if (shapes != null) {
+                try {
+                    descs = V2PhysicsObject.convertShapes(shapes);
+                } finally {
+                    for (com.badlogic.gdx.physics.box2d.Shape shape : shapes) {
+                        if (shape != null) {
+                            shape.dispose();
+                        }
+                    }
+                }
+            }
         }
         ((V2PhysicsObject) physicsObject).replaceShapes(descs);
     }
@@ -678,10 +631,16 @@ public class V2PhysicsWorld implements IPhysicsWorld {
     @Override
     public IPhysicsObject getPhysicsObject(Sprite sprite) {
         Objects.requireNonNull(sprite, "sprite must not be null");
-        V2PhysicsObject object = physicsObjects.get(sprite);
-        if (object == null) {
-            object = new V2PhysicsObject(this, sprite);
-            physicsObjects.put(sprite, object);
+        if (disposed) {
+            throw new IllegalStateException("Physics world has been disposed");
+        }
+        V2PhysicsObject existing = physicsObjects.get(sprite);
+        return existing != null ? existing : physicsObjects.computeIfAbsent(sprite, this::createPhysicsObject);
+    }
+
+    private V2PhysicsObject createPhysicsObject(Sprite sprite) {
+        V2PhysicsObject object = new V2PhysicsObject(this, sprite);
+        if (object.getBodyHandle() != 0) {
             setBodyUserData(object.getBodyHandle(), sprite);
         }
         return object;
@@ -690,6 +649,27 @@ public class V2PhysicsWorld implements IPhysicsWorld {
     @Override
     public boolean hasPhysicsObject(Sprite sprite) {
         return sprite != null && physicsObjects.containsKey(sprite);
+    }
+
+    @Override
+    public void removePhysicsObject(Sprite sprite) {
+        if (sprite == null || disposed) {
+            return;
+        }
+        V2PhysicsObject object = physicsObjects.remove(sprite);
+        if (object == null) {
+            return;
+        }
+        long handle = object.getBodyHandle();
+        if (handle != 0) {
+            bodyUserData.remove(handle);
+            sensorBodies.remove(handle);
+            joints.values().removeIf(joint -> joint.bodyA == handle || joint.bodyB == handle);
+        }
+        object.releaseBody();
+        collisionListener.forget(sprite);
+        activeHorizontalBounces.removeIf(other -> other == sprite);
+        activeVerticalBounces.removeIf(other -> other == sprite);
     }
 
     @Override
