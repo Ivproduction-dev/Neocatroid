@@ -22,11 +22,9 @@ import android.Manifest
 import androidx.annotation.RequiresApi
 import android.app.Activity
 import android.content.ContentResolver
-import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.database.Cursor
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Paint
@@ -36,10 +34,6 @@ import android.os.CountDownTimer
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
-import android.os.Environment
-import android.provider.DocumentsContract
-import android.provider.MediaStore
-import android.provider.OpenableColumns
 import android.util.Log
 import android.view.Gravity
 import android.view.Menu
@@ -79,7 +73,6 @@ import org.catrobat.catroid.paintroid.common.SAVE_IMAGE_DEFAULT
 import org.catrobat.catroid.paintroid.common.SAVE_IMAGE_FINISH
 import org.catrobat.catroid.paintroid.common.SAVE_IMAGE_LOAD_NEW
 import org.catrobat.catroid.paintroid.common.SAVE_IMAGE_NEW_EMPTY
-import org.catrobat.catroid.paintroid.common.TEMP_PICTURE_NAME
 import org.catrobat.catroid.paintroid.contract.MainActivityContracts
 import org.catrobat.catroid.paintroid.contract.MainActivityContracts.Interactor
 import org.catrobat.catroid.paintroid.contract.MainActivityContracts.MainView
@@ -948,7 +941,7 @@ open class MainActivityPresenter(
             if (uri != null) {
                 val name = getFileName(uri)
                 if (name != null) {
-                    FileIO.filename = name.substring(0, name.length - FileIO.fileType.toExtension().length)
+                    FileIO.filename = name.substringBeforeLast('.')
                 }
             }
             return
@@ -987,7 +980,7 @@ open class MainActivityPresenter(
                         } else {
                             FileIO.fileType = FileIO.FileType.ORA
                         }
-                        FileIO.filename = name.substring(0, name.length - FileIO.fileType.toExtension().length)
+                        FileIO.filename = name.substringBeforeLast('.')
                     }
                 }
             }
@@ -1035,12 +1028,10 @@ open class MainActivityPresenter(
             } else {
                 var msg: String? = context.getString(R.string.copy_to)
                 fileActivity?.let {
-                    val displayPath = if (model.isOpenedFromCatroid && isExport) {
-                        getPathFromUri(it, uri).substringAfterLast("/Download/", "")
-                    } else {
-                        getPathFromUri(it, uri)
-                    }
-                    msg += displayPath
+                    val path = getPathFromUri(it, uri)
+                    msg += if (model.isOpenedFromCatroid && isExport) {
+                        path.substringAfterLast("/Download/").removePrefix("Download/")
+                    } else path
                 }
                 navigator.showToast(msg ?: "null", Toast.LENGTH_LONG)
             }
@@ -1112,18 +1103,8 @@ open class MainActivityPresenter(
         }
     }
 
-    private fun getFileName(uri: Uri): String? {
-        var result: String? = null
-        if (uri.scheme == "content") {
-            val cursor = fileActivity?.contentResolver?.query(uri, null, null, null, null)
-            cursor?.use {
-                if (it.moveToFirst()) {
-                    result = it.getString(it.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME))
-                }
-            }
-        }
-        return result
-    }
+    private fun getFileName(uri: Uri): String? =
+        fileActivity?.contentResolver?.let { FileIO.queryDisplayPath(it, uri)?.substringAfterLast('/') }
 
     override fun rateUsClicked() {
         navigator.rateUsClicked()
@@ -1211,89 +1192,9 @@ open class MainActivityPresenter(
         private const val TAG = "MainActivityPresenter"
 
         @JvmStatic
-        @Suppress("DEPRECATION")
         fun getPathFromUri(context: Context, uri: Uri): String {
-            if (DocumentsContract.isDocumentUri(context, uri)) {
-                if (isExternalStorageDocument(uri)) {
-                    val docId = DocumentsContract.getDocumentId(uri)
-                    val split = docId.split(":").toTypedArray()
-                    val type = split[0]
-                    if ("primary".equals(type, ignoreCase = true)) {
-                        return Environment.getExternalStorageDirectory().toString() + "/" + split[1]
-                    }
-                } else if (isDownloadsDocument(uri)) {
-                    val id = DocumentsContract.getDocumentId(uri)
-                    val contentUri = if (id.startsWith("msf:") || id.contains(":")) {
-                        val cleaned = id.split(":").lastOrNull() ?: id
-                        if (cleaned.all { it.isDigit() }) {
-                            ContentUris.withAppendedId(
-                                Uri.parse("content://downloads/public_downloads"),
-                                cleaned.toLong()
-                            )
-                        } else {
-                            Uri.parse("content://downloads/public_downloads")
-                        }
-                    } else {
-                        ContentUris.withAppendedId(
-                            Uri.parse("content://downloads/public_downloads"),
-                            id.toLong()
-                        )
-                    }
-                    return getDataColumn(context, contentUri, null, null) ?: run {
-                        val file = File(context.cacheDir, TEMP_PICTURE_NAME)
-                        FileIO.saveFileFromUri(uri, file, context)
-                        file.absolutePath
-                    }
-                } else if (isMediaDocument(uri)) {
-                    val docId = DocumentsContract.getDocumentId(uri)
-                    val split = docId.split(":").toTypedArray()
-                    val contentUri: Uri? = when (split[0]) {
-                        "image" -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-                        "video" -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-                        "audio" -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-                        else -> null
-                    }
-                    val selection = "_id=?"
-                    val selectionArgs = arrayOf(split[1])
-                    return getDataColumn(context, contentUri, selection, selectionArgs)
-                }
-            } else if ("content".equals(uri.scheme, ignoreCase = true)) {
-                return if (isGooglePhotosUri(uri)) {
-                    uri.lastPathSegment.toString()
-                } else getDataColumn(context, uri, null, null)
-            } else if ("file".equals(uri.scheme, ignoreCase = true)) {
-                return uri.path.toString()
-            }
-            return ""
-        }
-
-        @SuppressWarnings("SwallowedException")
-        private fun getDataColumn(
-            context: Context,
-            uri: Uri?,
-            selection: String?,
-            selectionArgs: Array<String>?
-        ): String {
-            uri ?: return ""
-            var cursor: Cursor? = null
-            val column = "_data"
-            val projection = arrayOf(column)
-            try {
-                cursor =
-                    context.contentResolver.query(uri, projection, selection, selectionArgs, null)
-                if (cursor != null && cursor.moveToFirst()) {
-                    val index = cursor.getColumnIndexOrThrow(column)
-                    return cursor.getString(index)
-                }
-            } catch (e: IllegalArgumentException) {
-                Log.e("MainActivityPresenter", "getDataColumn fallback", e)
-                val file = File(context.cacheDir, TEMP_PICTURE_NAME)
-                FileIO.saveFileFromUri(uri, file, context)
-                return file.absolutePath
-            } finally {
-                cursor?.close()
-            }
-            return ""
+            if (uri.scheme == ContentResolver.SCHEME_FILE) return uri.path.orEmpty()
+            return FileIO.queryDisplayPath(context.contentResolver, uri) ?: uri.lastPathSegment.orEmpty()
         }
 
         private fun checkForInternet(context: Context): Boolean {
@@ -1313,17 +1214,5 @@ open class MainActivityPresenter(
                 return networkInfo.isConnected
             }
         }
-
-        private fun isExternalStorageDocument(uri: Uri): Boolean =
-            "com.android.externalstorage.documents" == uri.authority
-
-        private fun isDownloadsDocument(uri: Uri): Boolean =
-            "com.android.providers.downloads.documents" == uri.authority
-
-        private fun isMediaDocument(uri: Uri): Boolean =
-            "com.android.providers.media.documents" == uri.authority
-
-        private fun isGooglePhotosUri(uri: Uri): Boolean =
-            "com.google.android.apps.photos.content" == uri.authority
     }
 }

@@ -27,7 +27,6 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
-import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatDialogFragment
 import androidx.core.app.ActivityCompat
@@ -187,27 +186,6 @@ class MainActivityNavigator(
                 mainActivity.startActivity(noPlayStoreInstalled)
             }
         }
-    }
-
-    private fun getFileName(uri: Uri?): String? {
-        uri ?: return null
-        var result: String? = null
-        if (uri.scheme == "content") {
-            val queryCursor = mainActivity.contentResolver.query(uri, null, null, null, null)
-            queryCursor.use { cursor ->
-                if (cursor != null && cursor.moveToFirst()) {
-                    result = cursor.getString(cursor.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME))
-                }
-            }
-        }
-        if (result == null) {
-            result = uri.path
-            val cut = result?.lastIndexOf('/')
-            if (cut != null && cut != -1) {
-                result = result?.substring(cut + 1)
-            }
-        }
-        return result
     }
 
     override fun showColorPickerDialog() {
@@ -485,11 +463,8 @@ class MainActivityNavigator(
     ) {
         FileIO.catroidFlag = mainActivity.model.isOpenedFromCatroid
         val uri = mainActivity.model.savedPictureUri
-        if (uri != null && permissionCode != PERMISSION_EXTERNAL_STORAGE_SAVE_COPY) {
-            FileIO.parseFileName(uri, mainActivity.contentResolver)
-        }
         if (!isExport && mainActivity.model.isOpenedFromCatroid) {
-            val name = getFileName(uri)
+            val name = uri?.let { FileIO.queryDisplayPath(mainActivity.contentResolver, it) ?: it.lastPathSegment }
             if (name != null && (name.endsWith(FileIO.FileType.JPG.value) || name.endsWith("jpeg"))) {
                 FileIO.compressFormat = Bitmap.CompressFormat.JPEG
                 FileIO.fileType = FileIO.FileType.JPG
@@ -498,9 +473,11 @@ class MainActivityNavigator(
                 FileIO.fileType = FileIO.FileType.PNG
             }
             FileIO.filename = "image$imageNumber"
-            FileIO.catroidFlag = true
             mainActivity.presenter.switchBetweenVersions(permissionCode, isExport)
             return
+        }
+        if (uri != null && permissionCode != PERMISSION_EXTERNAL_STORAGE_SAVE_COPY) {
+            FileIO.parseFileName(uri, mainActivity.contentResolver)
         }
         var isStandard = false
         if (permissionCode == PERMISSION_EXTERNAL_STORAGE_SAVE_COPY) {

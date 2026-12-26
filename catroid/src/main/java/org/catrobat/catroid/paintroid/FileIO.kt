@@ -24,6 +24,7 @@ import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
+import android.database.Cursor
 import android.graphics.Bitmap
 import android.graphics.Bitmap.CompressFormat
 import android.graphics.BitmapFactory
@@ -34,9 +35,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.util.Log
 import android.widget.Toast
-import androidx.annotation.RequiresApi
 import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
 import id.zelory.compressor.Compressor
@@ -50,18 +51,14 @@ import org.catrobat.catroid.paintroid.common.TEMP_IMAGE_DIRECTORY_NAME
 import org.catrobat.catroid.paintroid.common.TEMP_IMAGE_NAME
 import org.catrobat.catroid.paintroid.common.TEMP_IMAGE_PATH
 import org.catrobat.catroid.paintroid.common.TEMP_IMAGE_TEMP_PATH
-import org.catrobat.catroid.paintroid.common.TEMP_PICTURE_NAME
 import org.catrobat.catroid.paintroid.iotasks.BitmapReturnValue
 import org.catrobat.catroid.paintroid.iotasks.WorkspaceReturnValue
-import org.catrobat.catroid.paintroid.presenter.MainActivityPresenter
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
-import java.io.InputStream
 import java.io.OutputStream
 import java.util.Locale
-import java.util.UUID
 import kotlin.math.min
 import kotlin.math.sqrt
 
@@ -72,7 +69,6 @@ private const val CONSTANT_100 = 100
 private const val ANGLE_90 = 90f
 private const val ANGLE_180 = 180f
 private const val ANGLE_270 = 270f
-private const val BUFFER_SIZE = 4096
 
 object FileIO {
 
@@ -118,7 +114,7 @@ object FileIO {
         if (compressFormat == CompressFormat.JPEG) {
             if (currentBitmap.config == Bitmap.Config.ARGB_8888 && currentBitmap.isMutable) {
                 val canvas = Canvas(currentBitmap)
-                canvas.drawColor(Color.WHITE, android.graphics.PorterDuff.Mode.SRC_OVER)
+                canvas.drawColor(Color.WHITE, android.graphics.PorterDuff.Mode.DST_OVER)
             } else {
                 val newBitmap =
                     Bitmap.createBitmap(currentBitmap.width, currentBitmap.height, Bitmap.Config.ARGB_8888)
@@ -140,95 +136,47 @@ object FileIO {
 
     @Throws(IOException::class)
     fun saveBitmapToUri(uri: Uri, bitmap: Bitmap?, context: Context): Uri {
-        val uid = UUID.randomUUID()
-        val mainActivity = context as? MainActivity
-            ?: throw IOException("Context is not MainActivity")
-        val cacheFile = File(
-            File(mainActivity.cacheDir, cacheChildFolder),
-            uid.toString() + fileType.toExtension()
-        )
-        val cachedImageUri = saveBitmapToCache(bitmap, mainActivity, uid.toString())
-        var cachedFile: File? = null
-        cachedImageUri?.let {
-            cachedFile = File(MainActivityPresenter.getPathFromUri(context, it))
-        }
-
-        try {
-            if (cachedFile == null || !compress(context, cachedFile, uri)) {
-                throw IOException("Can not open URI.")
-            }
-            if (catroidFlag) {
-                try {
-                    val downloadsPath = saveCopyToDownloads(bitmap, mainActivity)
-                    mainActivity.runOnUiThread {
-                        Toast.makeText(
-                            mainActivity,
-                            mainActivity.getString(R.string.saved_to) + downloadsPath,
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }
-                } catch (e: IOException) {
-                    Log.e("Can not write", "Can not copy image to Downloads.", e)
-                } finally {
-                    catroidFlag = false
+        writeCompressedBitmap(context, bitmap, uri)
+        if (catroidFlag && context is MainActivity) {
+            try {
+                val downloadsPath = saveCopyToDownloads(bitmap, context)
+                context.runOnUiThread {
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.saved_to) + downloadsPath,
+                        Toast.LENGTH_LONG
+                    ).show()
                 }
-            }
-        } finally {
-            cachedFile?.let {
-                if (it.exists()) {
-                    it.delete()
-                }
-            }
-            if (cacheFile.exists()) {
-                cacheFile.delete()
+            } catch (e: IOException) {
+                Log.e("FileIO", "Can not copy image to Downloads.", e)
+            } catch (e: SecurityException) {
+                Log.w("FileIO", "Downloads access denied", e)
+            } finally {
+                catroidFlag = false
             }
         }
         return uri
     }
 
-    fun compress(mainActivity: MainActivity, fileToCompress: File?, destination: Uri): Boolean {
-        fileToCompress ?: return false
-        val compressor = Compressor(mainActivity)
-        compressor.setQuality(compressQuality)
-        compressor.setCompressFormat(compressFormat)
-        val tempFileName = TEMP_PICTURE_NAME
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            var compressed: File? = null
-            try {
-                val cachePath = File(mainActivity.cacheDir, cacheChildFolder)
-                cachePath.mkdirs()
-                compressor.setDestinationDirectoryPath(cachePath.path)
-                compressed = compressor.compressToFile(fileToCompress, tempFileName + fileType.toExtension())
-                val os = mainActivity.contentResolver.openOutputStream(destination)
-                if (os == null) {
-                    Log.e("Compression", "Can not open output stream for $destination")
-                    return false
-                }
-                os.use { copyStreams(FileInputStream(compressed), it) }
-                true
-            } catch (e: IOException) {
-                Log.e("Compression", "Can not compress image file.", e)
-                false
-            } finally {
-                if (compressed != null && compressed.exists()) {
-                    compressed.delete()
-                }
+    private fun writeCompressedBitmap(context: Context, bitmap: Bitmap?, destination: Uri) {
+        val cache = File(context.cacheDir, cacheChildFolder).apply { mkdirs() }
+        val source = File.createTempFile("paintroid-", fileType.toExtension(), cache)
+        val compressed = File(cache, "compressed-${source.name}")
+        try {
+            source.outputStream().use { saveBitmapToStream(it, bitmap) }
+            val compressor = Compressor(context)
+            compressor.setQuality(compressQuality)
+            compressor.setCompressFormat(compressFormat)
+            compressor.setDestinationDirectoryPath(cache.path)
+            compressor.compressToFile(source, compressed.name)
+            compressed.inputStream().use { input ->
+                val output = context.contentResolver.openOutputStream(destination, "wt")
+                    ?: throw IOException("Can not open image output stream.")
+                output.use { input.copyTo(it) }
             }
-        } else {
-            try {
-                destination.path?.let {
-                    val file = File(it).parentFile
-                    if (file != null) {
-                        compressor.setDestinationDirectoryPath(file.path)
-                    }
-                }
-                val name = destination.lastPathSegment ?: "image"
-                compressor.compressToFile(fileToCompress, name)
-                true
-            } catch (e: IOException) {
-                Log.e("Compression", "Can not compress image file", e)
-                false
-            }
+        } finally {
+            compressed.delete()
+            source.delete()
         }
     }
 
@@ -239,9 +187,11 @@ object FileIO {
         context: Context
     ): Uri {
         val imageUri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val collection = if (catroidFlag) MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
             val contentValues = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
-                put(MediaStore.Images.Media.MIME_TYPE, "image/*")
+                put(MediaStore.Images.Media.MIME_TYPE, if (compressFormat == CompressFormat.JPEG) "image/jpeg" else "image/png")
                 if (catroidFlag) {
                     put(
                         MediaStore.Images.Media.RELATIVE_PATH,
@@ -251,7 +201,7 @@ object FileIO {
                     put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES)
                 }
             }
-            resolver?.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
+            resolver?.insert(collection, contentValues)
         } else {
             val targetDir = if (catroidFlag) {
                 File(DOWNLOADS_DIRECTORY, DOWNLOADS_PAINTROID_FOLDER)
@@ -264,35 +214,16 @@ object FileIO {
             Uri.fromFile(File(targetDir, fileName))
         }
 
-        val cacheFile = File(
-            File(context.cacheDir, cacheChildFolder),
-            UUID.randomUUID().toString() + fileType.toExtension()
-        )
-        val cachedImageUri =
-            saveBitmapToCache(bitmap, context as MainActivity, UUID.randomUUID().toString())
-        var cachedFile: File? = null
-        cachedImageUri?.let {
-            cachedFile = File(MainActivityPresenter.getPathFromUri(context, it))
-        }
+        imageUri ?: throw IOException("Can not create image file.")
+        var saved = false
         try {
-            if (imageUri == null || cachedFile == null || !compress(
-                    context,
-                    cachedFile,
-                    imageUri
-                )
-            ) {
-                throw IOException("Can not compress image file.")
-            }
+            writeCompressedBitmap(context, bitmap, imageUri)
+            saved = true
             catroidFlag = false
             return imageUri
         } finally {
-            cachedFile?.let {
-                if (it.exists()) {
-                    it.delete()
-                }
-            }
-            if (cacheFile.exists()) {
-                cacheFile.delete()
+            if (!saved && imageUri.scheme == ContentResolver.SCHEME_CONTENT) {
+                resolver?.delete(imageUri, null, null)
             }
         }
     }
@@ -371,11 +302,10 @@ object FileIO {
     }
 
     @Throws(IOException::class)
-    fun decodeBitmapFromUri(
+    private fun decodeBitmapFromUri(
         resolver: ContentResolver,
         uri: Uri,
-        options: BitmapFactory.Options,
-        context: Context?
+        options: BitmapFactory.Options
     ): Bitmap? {
         val inputStream =
             resolver.openInputStream(uri) ?: throw IOException("Can't open input stream")
@@ -384,16 +314,11 @@ object FileIO {
             if (options.inJustDecodeBounds) {
                 return bitmap
             }
-            val angle = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                getBitmapOrientationFromInputStream(resolver, uri)
-            } else {
-                getBitmapOrientationFromUri(uri, context)
-            }
+            val angle = getBitmapOrientationFromInputStream(resolver, uri)
             getOrientedBitmap(bitmap, angle)
         }
     }
 
-    @RequiresApi(api = Build.VERSION_CODES.N)
     @Throws(IOException::class)
     private fun getBitmapOrientationFromInputStream(
         resolver: ContentResolver,
@@ -406,14 +331,6 @@ object FileIO {
         }
     }
 
-    @Throws(IOException::class)
-    private fun getBitmapOrientationFromUri(uri: Uri, context: Context?): Float {
-        val exifInterface = context?.let {
-            ExifInterface(MainActivityPresenter.getPathFromUri(it, uri))
-        }
-        return getBitmapOrientation(exifInterface)
-    }
-
     @JvmStatic
     fun getOrientedBitmap(bitmap: Bitmap?, angle: Float): Bitmap? {
         bitmap ?: return null
@@ -421,7 +338,7 @@ object FileIO {
         matrix.postRotate(angle)
         val rotatedBitmap =
             Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
-        bitmap.recycle()
+        if (rotatedBitmap !== bitmap) bitmap.recycle()
         return rotatedBitmap
     }
 
@@ -441,19 +358,29 @@ object FileIO {
         return angle
     }
 
-    fun parseFileName(uri: Uri, resolver: ContentResolver) {
-        var fileName = "image"
-        val cursor = resolver.query(
-            uri,
-            arrayOf(MediaStore.Images.ImageColumns.DISPLAY_NAME),
-            null, null, null
-        )
-        cursor?.use {
-            if (cursor.moveToFirst()) {
-                fileName =
-                    cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.Images.ImageColumns.DISPLAY_NAME))
+    private fun Cursor.optionalString(column: String): String? =
+        getColumnIndex(column).takeIf { it >= 0 }?.let { getString(it) }?.takeIf { it.isNotBlank() }
+
+    internal fun queryDisplayPath(resolver: ContentResolver, uri: Uri): String? {
+        if (uri.scheme != ContentResolver.SCHEME_CONTENT) return null
+        return try {
+            resolver.query(uri, null, null, null, null)?.use { cursor ->
+                if (!cursor.moveToFirst()) return null
+                val name = cursor.optionalString(OpenableColumns.DISPLAY_NAME) ?: return null
+                val folder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    cursor.optionalString(MediaStore.MediaColumns.RELATIVE_PATH)
+                } else null
+                if (folder == null) name else "${folder.trimEnd('/')}/$name"
             }
+        } catch (_: IllegalArgumentException) {
+            null
+        } catch (_: SecurityException) {
+            null
         }
+    }
+
+    fun parseFileName(uri: Uri, resolver: ContentResolver) {
+        val fileName = queryDisplayPath(resolver, uri)?.substringAfterLast('/') ?: uri.lastPathSegment ?: return
         val extension = when {
             fileName.endsWith(".jpeg") -> ".jpeg"
             fileName.endsWith(FileType.JPG.toExtension()) -> FileType.JPG.toExtension()
@@ -466,34 +393,6 @@ object FileIO {
             compressFormat = if (isPng) CompressFormat.PNG else CompressFormat.JPEG
             filename = fileName.substring(0, fileName.length - extension.length)
         }
-    }
-
-    @JvmStatic
-    fun saveFileFromUri(uri: Uri, destFile: File, context: Context) {
-        try {
-            context.contentResolver.openInputStream(uri)?.use { fileInputStream ->
-                FileOutputStream(destFile).use { fileOutputStream ->
-                    copyStreams(fileInputStream, fileOutputStream)
-                }
-            }
-        } catch (e: IOException) {
-            Log.e("FileIO", "Can not copy streams.", e)
-        }
-    }
-
-    @Throws(IOException::class)
-    private fun copyStreams(from: InputStream, to: OutputStream): Long {
-        val buffer = ByteArray(BUFFER_SIZE)
-        var total: Long = 0
-        while (true) {
-            val read = from.read(buffer)
-            if (read == -1) {
-                break
-            }
-            to.write(buffer, 0, read)
-            total += read.toLong()
-        }
-        return total
     }
 
     private fun getUriForFilename(contentLocationUri: Uri, filename: String, resolver: ContentResolver): Uri? {
@@ -571,7 +470,7 @@ object FileIO {
     fun getBitmapFromUri(resolver: ContentResolver, bitmapUri: Uri, context: Context): Bitmap? {
         val options = BitmapFactory.Options()
         options.inMutable = true
-        return enableAlpha(decodeBitmapFromUri(resolver, bitmapUri, options, context))
+        return enableAlpha(decodeBitmapFromUri(resolver, bitmapUri, options))
     }
 
     private fun getMemoryInfo(context: Context?): ActivityManager.MemoryInfo {
@@ -592,7 +491,7 @@ object FileIO {
         val memoryInfo = getMemoryInfo(context)
         val options = BitmapFactory.Options()
         options.inJustDecodeBounds = true
-        decodeBitmapFromUri(resolver, bitmapUri, options, context)
+        decodeBitmapFromUri(resolver, bitmapUri, options)
         if (options.outHeight < 0 || options.outWidth < 0) {
             throw IOException("Can't load bitmap from uri")
         }
@@ -608,11 +507,11 @@ object FileIO {
     }
 
     @Throws(IOException::class)
-    private fun getScaleFactor(resolver: ContentResolver, bitmapUri: Uri, context: Context?): Int {
+    private fun getScaleFactor(resolver: ContentResolver, bitmapUri: Uri): Int {
         val options = BitmapFactory.Options().apply {
             inJustDecodeBounds = true
         }
-        decodeBitmapFromUri(resolver, bitmapUri, options, context)
+        decodeBitmapFromUri(resolver, bitmapUri, options)
         if (options.outHeight <= 0 || options.outWidth <= 0) {
             throw IOException("Can't load bitmap from uri")
         }
@@ -646,7 +545,7 @@ object FileIO {
         if (scaling) {
             return BitmapReturnValue(null, null, true)
         }
-        val bitmap = enableAlpha(decodeBitmapFromUri(resolver, bitmapUri, options, context))
+        val bitmap = enableAlpha(decodeBitmapFromUri(resolver, bitmapUri, options))
         return BitmapReturnValue(
             null,
             bitmap,
@@ -663,10 +562,10 @@ object FileIO {
         val options = BitmapFactory.Options().apply {
             inMutable = true
             inJustDecodeBounds = false
-            inSampleSize = getScaleFactor(resolver, bitmapUri, context)
+            inSampleSize = getScaleFactor(resolver, bitmapUri)
         }
 
-        val bitmap = enableAlpha(decodeBitmapFromUri(resolver, bitmapUri, options, context))
+        val bitmap = enableAlpha(decodeBitmapFromUri(resolver, bitmapUri, options))
         return BitmapReturnValue(
             null,
             bitmap,
