@@ -167,7 +167,7 @@ public class Neo3DDemoActivity extends Activity {
     @Override
     protected void onDestroy() {
         Choreographer.getInstance().removeFrameCallback(frameCallback);
-        Neo3DFacade.uninstall();
+        Neo3DFacade.uninstall(engine);
         if (engine != null) {
             try {
                 engine.dispose();

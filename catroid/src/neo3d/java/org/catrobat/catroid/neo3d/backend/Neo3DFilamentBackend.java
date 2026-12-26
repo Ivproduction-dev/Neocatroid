@@ -197,7 +197,10 @@ public class Neo3DFilamentBackend implements INeo3DBackend {
 
     @Override
     public void loadScene(Neo3DScene scene) {
-        requireInit();
+        if (!isInitialized()) {
+            Log.w(TAG, "loadScene skipped: Filament backend is not initialized");
+            return;
+        }
         if (nativeScenes.containsKey(scene.getId())) {
             return;
         }
@@ -923,11 +926,5 @@ public class Neo3DFilamentBackend implements INeo3DBackend {
             n += fs.models.size() + fs.lightEntities.size();
         }
         return n;
-    }
-
-    private void requireInit() {
-        if (!isInitialized()) {
-            throw new IllegalStateException("Neo3DFilamentBackend not initialized");
-        }
     }
 }

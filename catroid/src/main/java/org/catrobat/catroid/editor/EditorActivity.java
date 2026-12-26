@@ -1698,6 +1698,14 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
         super.onPause();
     }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (neo3DEngine != null && !neo3DEngine.isDisposed()) {
+            Neo3DFacade.install(neo3DEngine);
+        }
+    }
+
     private final android.os.Handler autosaveHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private static final long AUTOSAVE_DEBOUNCE_MS = 3000L;
     private final android.os.Handler hierarchySearchHandler = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -1804,15 +1812,16 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
         super.onDestroy();
         Choreographer.getInstance().removeFrameCallback(neo3DFrameCallback);
         closeNeo3DMode();
-        if (neo3DEngine != null) {
+        Neo3DEngine engine = neo3DEngine;
+        if (engine != null) {
             try {
-                neo3DEngine.dispose();
+                engine.dispose();
             } catch (Throwable t) {
                 Log.e("EditorActivity", "Neo3D editor dispose failed", t);
             }
             neo3DEngine = null;
         }
-        Neo3DFacade.uninstall();
+        Neo3DFacade.uninstall(engine);
         autosaveHandler.removeCallbacks(autosaveRunnable);
         hierarchySearchHandler.removeCallbacks(hierarchySearchRunnable);
         recoveryHandler.removeCallbacksAndMessages(null);

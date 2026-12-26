@@ -2,7 +2,7 @@ package org.catrobat.catroid.neo3d;
 
 public final class Neo3DFacade {
 
-    private static Neo3DEngine engine;
+    private static volatile Neo3DEngine engine;
 
     private Neo3DFacade() {
     }
@@ -15,15 +15,22 @@ public final class Neo3DFacade {
         engine = null;
     }
 
+    public static synchronized void uninstall(Neo3DEngine expected) {
+        if (engine == expected) {
+            engine = null;
+        }
+    }
+
     public static synchronized boolean isReady() {
         return engine != null && !engine.isDisposed();
     }
 
     private static Neo3DEngine require() {
-        if (engine == null || engine.isDisposed()) {
+        Neo3DEngine current = engine;
+        if (current == null || current.isDisposed()) {
             throw new IllegalStateException("Neo3DFacade: no live engine installed");
         }
-        return engine;
+        return current;
     }
 
     public static String facadeCreateScene(String name) {

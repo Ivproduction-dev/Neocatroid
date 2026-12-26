@@ -1726,16 +1726,17 @@ public class StageActivity extends AndroidApplication implements ContextProvider
 			neo3dSurfaceView = null;
 			return;
 		}
-		if (neo3DEngine != null) {
+		Neo3DEngine engine = neo3DEngine;
+		if (engine != null) {
 			try {
-				neo3DEngine.dispose();
+				engine.dispose();
 			} catch (Throwable t) {
 				Log.e(TAG, "neo3D dispose failed", t);
 			}
 			neo3DEngine = null;
 		}
 		neo3dSurfaceView = null;
-		Neo3DFacade.uninstall();
+		Neo3DFacade.uninstall(engine);
 	}
 
 	@Override

@@ -7,6 +7,11 @@ public class MainThreadRenderDispatcher implements RenderDispatcher {
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     @Override
+    public void cancelPending() {
+        handler.removeCallbacksAndMessages(null);
+    }
+
+    @Override
     public void dispatch(Runnable command) {
         if (command == null) {
             return;

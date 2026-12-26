@@ -43,7 +43,7 @@ public class Neo3DEngine {
     private final Map<String, TouchLookState> touchLookByScene = new LinkedHashMap<>();
     private final Map<String, FollowState> followByScene = new LinkedHashMap<>();
     private final Map<String, RayState> raysByScene = new LinkedHashMap<>();
-    private boolean disposed;
+    private volatile boolean disposed;
     private String activeSceneId;
 
     private float fpsEma;
@@ -52,7 +52,7 @@ public class Neo3DEngine {
     private int viewWidth = 1;
     private int viewHeight = 1;
 
-    private Neo3DEngine(INeo3DBackend backend, INeo3DPhysicsBackend physicsBackend,
+    Neo3DEngine(INeo3DBackend backend, INeo3DPhysicsBackend physicsBackend,
             RenderDispatcher dispatcher) {
         this.backend = backend;
         this.physicsBackend = physicsBackend;
@@ -155,12 +155,12 @@ public class Neo3DEngine {
         return assetManager;
     }
 
-    public Neo3DScene createScene(String name) {
+    public synchronized Neo3DScene createScene(String name) {
         checkAlive();
         Neo3DScene scene = new Neo3DScene(name);
         scenes.put(scene.getId(), scene);
         physicsBackend.registerScene(scene.getId());
-        dispatcher.dispatch(() -> {
+        dispatchToBackend(() -> {
             backend.loadScene(scene);
             backend.applySkybox(scene.getId(), scene.getSkybox());
         });
@@ -168,14 +168,14 @@ public class Neo3DEngine {
         return scene;
     }
 
-    public Neo3DScene registerScene(Neo3DScene scene) {
+    public synchronized Neo3DScene registerScene(Neo3DScene scene) {
         checkAlive();
         scenes.put(scene.getId(), scene);
         physicsBackend.registerScene(scene.getId());
         for (Neo3DGameObject obj : scene.getAllObjects()) {
             syncPhysicsObject(scene.getId(), obj);
         }
-        dispatcher.dispatch(() -> {
+        dispatchToBackend(() -> {
             backend.loadScene(scene);
             backend.applySkybox(scene.getId(), scene.getSkybox());
             for (Neo3DGameObject obj : scene.getAllObjects()) {
@@ -188,7 +188,7 @@ public class Neo3DEngine {
         return scene;
     }
 
-    public boolean deleteScene(String sceneId) {
+    public synchronized boolean deleteScene(String sceneId) {
         Neo3DScene scene = scenes.remove(sceneId);
         if (scene == null) {
             return false;
@@ -200,7 +200,7 @@ public class Neo3DEngine {
         for (Neo3DGameObject obj : scene.getAllObjects()) {
             releaseObjectAssets(obj);
         }
-        dispatcher.dispatch(() -> backend.unloadScene(sceneId));
+        dispatchToBackend(() -> backend.unloadScene(sceneId));
         if (sceneId.equals(activeSceneId)) {
             activeSceneId = null;
         }
@@ -230,7 +230,7 @@ public class Neo3DEngine {
         }
         Neo3DGameObject obj = scene.createObject(uniqueName);
         syncPhysicsObject(sceneId, obj);
-        dispatcher.dispatch(() -> backend.syncObject(sceneId, obj));
+        dispatchToBackend(() -> backend.syncObject(sceneId, obj));
         Log.i(TAG, "created object '" + uniqueName + "'");
         return obj;
     }
@@ -250,7 +250,7 @@ public class Neo3DEngine {
         } catch (Throwable t) {
             Log.e(TAG, "removeObject: physics failed", t);
         }
-        dispatcher.dispatch(() -> backend.removeObject(sceneId, objectId));
+        dispatchToBackend(() -> backend.removeObject(sceneId, objectId));
         return scene.removeObject(objectId);
     }
 
@@ -272,7 +272,7 @@ public class Neo3DEngine {
             } catch (Throwable t) {
                 Log.e(TAG, "syncObject: physics transform failed", t);
             }
-            dispatcher.dispatch(() -> {
+            dispatchToBackend(() -> {
                 if (full) {
                     backend.syncObject(sceneId, obj);
                 } else {
@@ -295,7 +295,7 @@ public class Neo3DEngine {
         for (Neo3DGameObject obj : scene.getAllObjects()) {
             syncPhysicsObject(sceneId, obj);
         }
-        dispatcher.dispatch(() -> {
+        dispatchToBackend(() -> {
             backend.applySkybox(sceneId, scene.getSkybox());
             for (Neo3DGameObject obj : scene.getAllObjects()) {
                 backend.syncObject(sceneId, obj);
@@ -323,7 +323,7 @@ public class Neo3DEngine {
         if (glbBytes == null) {
             obj.setModelPath(null);
             syncPhysicsObject(sceneId, obj);
-            dispatcher.dispatch(() -> backend.syncObject(sceneId, obj));
+            dispatchToBackend(() -> backend.syncObject(sceneId, obj));
             return;
         }
         long startMs = System.currentTimeMillis();
@@ -335,7 +335,7 @@ public class Neo3DEngine {
             Log.w(TAG, "Model " + assetKey + " uses unsupported glTF extensions "
                     + "(draco/meshopt/basis); backend will try anyway, took " + loadMs + "ms");
         }
-        dispatcher.dispatch(() -> backend.loadModelBytes(sceneId, objectId, glbBytes, assetKey,
+        dispatchToBackend(() -> backend.loadModelBytes(sceneId, objectId, glbBytes, assetKey,
                 resources == null ? Collections.emptyMap() : resources));
     }
 
@@ -360,14 +360,14 @@ public class Neo3DEngine {
                     obj.getAnimationState().tick(deltaSec);
                 }
             }
-            dispatcher.dispatch(() -> backend.tickAnimations(sceneId, deltaSec));
+            dispatchToBackend(() -> backend.tickAnimations(sceneId, deltaSec));
             applyPhysicsPoses(sceneId, scene, deltaSec);
             applyCameraFollow(sceneId, scene);
         }
         if (backend.isFilament() && backend.getLoadedModelCount() == 0) {
             return 0f;
         }
-        dispatcher.dispatch(() -> backend.renderFrame(deltaSec, frameTimeNanos));
+        dispatchToBackend(() -> backend.renderFrame(deltaSec, frameTimeNanos));
         float frameMs = backend.getLastFrameMs();
         updateCount++;
         if (deltaSec > 0f) {
@@ -406,7 +406,7 @@ public class Neo3DEngine {
             applied.add(pose);
         }
         if (!applied.isEmpty()) {
-            dispatcher.dispatch(() -> {
+            dispatchToBackend(() -> {
                 for (Neo3DPhysicsPose pose : applied) {
                     Neo3DGameObject obj = scene.getObject(pose.getObjectId());
                     if (obj != null) {
@@ -432,7 +432,7 @@ public class Neo3DEngine {
     public void resize(int width, int height) {
         viewWidth = Math.max(1, width);
         viewHeight = Math.max(1, height);
-        dispatcher.dispatch(() -> backend.resize(width, height));
+        dispatchToBackend(() -> backend.resize(width, height));
     }
 
     public String pickObject(String sceneId, float touchX, float touchY) {
@@ -901,26 +901,27 @@ public class Neo3DEngine {
     }
 
     public void attachSurfaceView(SurfaceView view) {
-        dispatcher.dispatch(() -> backend.attachSurfaceView(view));
+        dispatchToBackend(() -> backend.attachSurfaceView(view));
     }
 
     public void detachSurfaceView() {
-        dispatcher.dispatch(() -> backend.detachSurfaceView());
+        dispatchToBackend(() -> backend.detachSurfaceView());
     }
 
     public void onResume() {
-        dispatcher.dispatch(() -> backend.onResume());
+        dispatchToBackend(() -> backend.onResume());
     }
 
     public void onPause() {
-        dispatcher.dispatch(() -> backend.onPause());
+        dispatchToBackend(() -> backend.onPause());
     }
 
-    public void dispose() {
+    public synchronized void dispose() {
         if (disposed) {
             return;
         }
         disposed = true;
+        dispatcher.cancelPending();
         try {
             for (String sceneId : new java.util.ArrayList<>(scenes.keySet())) {
                 deleteScene(sceneId);
@@ -928,11 +929,13 @@ public class Neo3DEngine {
         } catch (Throwable t) {
             Log.e(TAG, "dispose: deleteScenes failed", t);
         }
-        try {
-            backend.dispose();
-        } catch (Throwable t) {
-            Log.e(TAG, "dispose: backend failed", t);
-        }
+        dispatcher.dispatch(() -> {
+            try {
+                backend.dispose();
+            } catch (Throwable t) {
+                Log.e(TAG, "dispose: backend failed", t);
+            }
+        });
         try {
             physicsBackend.dispose();
         } catch (Throwable t) {
@@ -943,6 +946,19 @@ public class Neo3DEngine {
 
     public boolean isDisposed() {
         return disposed;
+    }
+
+    private void dispatchToBackend(Runnable command) {
+        if (disposed) {
+            return;
+        }
+        // A GL thread can enqueue a command just as the activity closes on the main thread.
+        dispatcher.dispatch(() -> {
+            if (disposed || !backend.isInitialized()) {
+                return;
+            }
+            command.run();
+        });
     }
 
     private Neo3DScene requireScene(String sceneId) {
