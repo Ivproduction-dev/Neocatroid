@@ -23,6 +23,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import org.catrobat.catroid.paintroid.contract.LayerContracts
 import org.catrobat.catroid.paintroid.tools.Tool
+import org.catrobat.catroid.paintroid.tools.implementation.BlurTool
 
 open class LayerModel : LayerContracts.Model {
     override var currentLayer: LayerContracts.Layer? = null
@@ -104,6 +105,11 @@ open class LayerModel : LayerContracts.Model {
             val layer = layers[layerIndex]
             if (layer.isVisible) {
                 updateAlphaPaint(layer)
+                if (layerIndex == currentLayerIndex && tool is BlurTool) {
+                    surfaceViewCanvas?.let { tool.drawLayer(it, layer.bitmap, alphaPaint) }
+                    drawingBoardCanvas?.let { tool.drawLayer(it, layer.bitmap, alphaPaint) }
+                    continue
+                }
                 surfaceViewCanvas?.drawBitmap(layer.bitmap, 0f, 0f, alphaPaint)
                 drawingBoardCanvas?.drawBitmap(layer.bitmap, 0f, 0f, alphaPaint)
                 if (surfaceViewCanvas != null && layerIndex == currentLayerIndex) {

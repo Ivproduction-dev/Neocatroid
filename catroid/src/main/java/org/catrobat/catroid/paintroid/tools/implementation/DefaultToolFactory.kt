@@ -126,6 +126,16 @@ class DefaultToolFactory(var mainActivity: MainActivity) : ToolFactory {
                 commandManager,
                 DRAW_TIME_INIT
             )
+            ToolType.BLUR -> BlurTool(
+                DefaultShapeToolOptionsView(toolLayout, forBlur = true),
+                contextCallback,
+                toolOptionsViewController,
+                toolPaint,
+                workspace,
+                idlingResource,
+                commandManager,
+                DRAW_TIME_INIT
+            )
             ToolType.ERASER -> EraserTool(
                 DefaultBrushToolOptionsView(toolLayout),
                 contextCallback,

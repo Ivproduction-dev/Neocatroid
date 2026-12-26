@@ -3,13 +3,13 @@
     android:layout_height="wrap_content"
     android:gravity="center"
     android:minHeight="96dp"
-    android:orientation="vertical"
+    android:orientation="horizontal"
     android:padding="12dp">
 
     <LinearLayout
         android:id="@+id/pocketpaint_tools_light2d"
         style="@style/PocketPaintToolSelectionButton"
-        android:layout_width="96dp"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:gravity="center"
         android:orientation="vertical">
@@ -22,5 +22,23 @@
         <TextView
             style="@style/PocketPaintToolSelectionButtonTextView"
             android:text="@string/button_light_2d" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/pocketpaint_tools_blur"
+        style="@style/PocketPaintToolSelectionButton"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:orientation="vertical">
+
+        <ImageView
+            style="@style/PocketPaintToolSelectionButtonImageView"
+            android:contentDescription="@string/button_blur"
+            android:src="@drawable/ic_pocketpaint_tool_blur" />
+
+        <TextView
+            style="@style/PocketPaintToolSelectionButtonTextView"
+            android:text="@string/button_blur" />
     </LinearLayout>
 </LinearLayout>

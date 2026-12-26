@@ -4359,6 +4359,9 @@
 <string name="button_text">Text</string>
 <string name="button_shape">Shapes</string>
 <string name="button_light_2d">Light 2D</string>
+<string name="button_blur">Blur</string>
+<string name="help_content_blur">Choose a shape, move or resize it, then set the blur radius. Tap the checkmark to apply it to the current layer.</string>
+<string name="pocketpaint_blur_radius">Blur radius (px)</string>
 <string name="help_content_light_2d">Place, move, resize, and rotate a light</string>
 <string name="light_2d_type">Light type</string>
 <string name="light_2d_point">Point</string>

@@ -53,7 +53,7 @@ private const val BUNDLE_LIGHT_CORE_SIZE = "LIGHT_CORE_SIZE"
 private const val BUNDLE_LIGHT_GLOW_ENABLED = "LIGHT_GLOW_ENABLED"
 private const val STROKE_MITER_MULTIPLICATOR: Int = 4
 
-class ShapeTool(
+open class ShapeTool(
     shapeToolOptionsView: ShapeToolOptionsView,
     contextCallback: ContextCallback,
     toolOptionsViewController: ToolOptionsViewController,
@@ -73,7 +73,8 @@ class ShapeTool(
     private var baseShape = DrawableShape.RECTANGLE
     private var shapeDrawType = DrawableStyle.FILL
     private var shapeDrawable = drawableFactory.createDrawable(baseShape)
-    private var shapeOutlineWidth = DEFAULT_OUTLINE_WIDTH
+    protected var shapeOutlineWidth = DEFAULT_OUTLINE_WIDTH
+        private set
     private var lightIntensity = 75
     private var lightSoftness = 60
     private var lightCoreSize = 20
@@ -203,7 +204,7 @@ class ShapeTool(
         shapeToolOptionsView.setLightCoreSize(lightCoreSize)
         shapeToolOptionsView.setLightGlowEnabled(lightGlowEnabled)
         updateLightDrawableProperties()
-        if (baseShape != newBaseShape || shapeDrawType != newShapeDrawType) {
+        if (baseShape != newBaseShape || shapeDrawType != newShapeDrawType || selectedToolType == ToolType.BLUR) {
             baseShape = newBaseShape
             shapeDrawType = newShapeDrawType
             shapeOutlineWidth = newShapeOutlineWidth

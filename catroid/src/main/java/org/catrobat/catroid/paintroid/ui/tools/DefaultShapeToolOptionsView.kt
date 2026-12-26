@@ -46,7 +46,7 @@ private const val STARTING_OUTLINE_WIDTH = 25
 private const val MIN_VAL = 1
 private const val MAX_VAL = 100
 
-class DefaultShapeToolOptionsView(rootView: ViewGroup) : ShapeToolOptionsView {
+class DefaultShapeToolOptionsView(rootView: ViewGroup, private val forBlur: Boolean = false) : ShapeToolOptionsView {
     private var callback: ShapeToolOptionsView.Callback? = null
     private val squareButton: AppCompatImageButton
     private val circleButton: AppCompatImageButton
@@ -90,6 +90,26 @@ class DefaultShapeToolOptionsView(rootView: ViewGroup) : ShapeToolOptionsView {
             shapeToolOptionsView = findViewById(R.id.pocketpaint_layout_shape_tool_options)
         }
         toggleShapeSizeVisibility(false)
+        if (forBlur) {
+            shapeToolFillOutline.visibility = View.GONE
+            shapeToolView.findViewById<View>(R.id.pocketpaint_shape_style_divider).visibility = View.GONE
+            shapeToolView.findViewById<View>(R.id.pocketpaint_shape_style_buttons).visibility = View.GONE
+            outlineTextView.setText(R.string.pocketpaint_blur_radius)
+            outlineTextView.labelFor = outlineWidthEditText.id
+            outlineWidthSeekBar.contentDescription = outlineTextView.text
+            val config = rootView.resources.configuration
+            if (config.smallestScreenWidthDp >= 600 || config.screenWidthDp < 328) {
+                val shapes = shapeToolView.findViewById<LinearLayout>(R.id.pocketpaint_shapes_container)
+                val options = shapes.parent as LinearLayout
+                val secondRow = LinearLayout(rootView.context)
+                val params = LinearLayout.LayoutParams(shapes.layoutParams as LinearLayout.LayoutParams)
+                options.addView(secondRow, options.indexOfChild(shapes) + 1, params)
+                for (button in listOf(starButton, pixelButton, triangleButton)) {
+                    shapes.removeView(button)
+                    secondRow.addView(button)
+                }
+            }
+        }
         outlineWidthEditText.filters =
             arrayOf<InputFilter>(DefaultNumberRangeFilter(MIN_VAL, MAX_VAL))
         outlineWidthEditText.setText(STARTING_OUTLINE_WIDTH.toString())
@@ -240,7 +260,7 @@ class DefaultShapeToolOptionsView(rootView: ViewGroup) : ShapeToolOptionsView {
                     R.drawable.ic_pocketpaint_star,
                     R.drawable.ic_pocketpaint_pixel,
                     R.drawable.ic_pocketpaint_triangle,
-                    View.GONE
+                    if (forBlur) View.VISIBLE else View.GONE
                 )
             }
             DrawableStyle.STROKE -> {

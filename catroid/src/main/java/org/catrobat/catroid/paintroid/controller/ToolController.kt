@@ -36,7 +36,8 @@ interface ToolController {
             ToolType.IMPORTPNG,
             ToolType.SHAPE,
             ToolType.LINE,
-            ToolType.LIGHT2D
+            ToolType.LIGHT2D,
+            ToolType.BLUR
         )
 
     fun setOnColorPickedListener(onColorPickedListener: OnColorPickedListener)

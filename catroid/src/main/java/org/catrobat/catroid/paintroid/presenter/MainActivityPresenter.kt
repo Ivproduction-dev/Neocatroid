@@ -94,6 +94,7 @@ import org.catrobat.catroid.paintroid.iotasks.WorkspaceReturnValue
 import org.catrobat.catroid.paintroid.tools.ToolType
 import org.catrobat.catroid.paintroid.tools.Workspace
 import org.catrobat.catroid.paintroid.tools.implementation.BaseToolWithShape
+import org.catrobat.catroid.paintroid.tools.implementation.BlurTool
 import org.catrobat.catroid.paintroid.tools.implementation.CLICK_TIMEOUT_MILLIS
 import org.catrobat.catroid.paintroid.tools.implementation.CONSTANT_3
 import org.catrobat.catroid.paintroid.tools.implementation.ClippingTool
@@ -603,6 +604,7 @@ open class MainActivityPresenter(
         if (view.isKeyboardShown) {
             view.hideKeyboard()
         } else {
+            (toolController.currentTool as? BlurTool)?.dismissPreview()
             if (toolController.currentTool !is EraserTool && toolController.currentTool !is PipetteTool && (commandManager.isLastColorCommandOnTop() || commandManager.getColorCommandCount() == 0)) {
                 toolController.currentTool?.changePaintColor(Color.BLACK)
                 setBottomNavigationColor(Color.BLACK)
@@ -632,6 +634,7 @@ open class MainActivityPresenter(
         if (view.isKeyboardShown) {
             view.hideKeyboard()
         } else {
+            (toolController.currentTool as? BlurTool)?.dismissPreview()
             if (toolController.currentTool is LineTool) {
                 (toolController.currentTool as LineTool).redoLineTool()
             } else {
@@ -839,6 +842,7 @@ open class MainActivityPresenter(
 
     private fun checkForImplicitToolApplication() {
         val currentTool = toolController.currentTool
+        if (currentTool is BlurTool && !currentTool.hasPendingBlur()) return
         val currentToolType = currentTool?.toolType
         if (toolController.toolList.contains(currentToolType)) {
             val toolToApply = currentTool as BaseToolWithShape

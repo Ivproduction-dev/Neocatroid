@@ -161,9 +161,12 @@
                     style="@style/PocketPaintToolSubtitle"
                     android:text="@string/shape_tool_dialog_fill_title" />
 
-                <View style="@style/PocketPaintToolSectionDivider" />
+                <View
+                    android:id="@+id/pocketpaint_shape_style_divider"
+                    style="@style/PocketPaintToolSectionDivider" />
 
                 <LinearLayout
+                    android:id="@+id/pocketpaint_shape_style_buttons"
                     style="@style/PocketPaintToolSection"
                     android:layout_width="wrap_content"
                     android:layout_gravity="center">

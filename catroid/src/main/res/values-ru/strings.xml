@@ -5321,6 +5321,9 @@
     <string name="button_line">Линия</string>
     <string name="button_shape">Фигуры</string>
     <string name="button_light_2d">Свет 2D</string>
+    <string name="button_blur">Размытие</string>
+    <string name="help_content_blur">Выберите фигуру, переместите её или измените размер. Настройте радиус размытия и нажмите галочку, чтобы применить эффект к текущему слою.</string>
+    <string name="pocketpaint_blur_radius">Радиус размытия (пикс.)</string>
     <string name="help_content_light_2d">Размещайте, двигайте, меняйте размер и угол света</string>
     <string name="light_2d_type">Тип света</string>
     <string name="light_2d_point">Точечный</string>

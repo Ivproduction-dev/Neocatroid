@@ -287,6 +287,15 @@ enum class ToolType(
         R.id.pocketpaint_tools_light2d,
         INVALID_RESOURCE_ID,
         true
+    ),
+    BLUR(
+        R.string.button_blur,
+        R.string.help_content_blur,
+        R.drawable.ic_pocketpaint_tool_blur,
+        EnumSet.of(StateChange.ALL),
+        R.id.pocketpaint_tools_blur,
+        INVALID_RESOURCE_ID,
+        true
     );
 
     fun shouldReactToStateChange(stateChange: StateChange): Boolean =

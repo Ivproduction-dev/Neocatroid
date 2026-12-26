@@ -99,7 +99,7 @@ class BottomBarViewHolder(val layout: View) : MainActivityContracts.BottomBarVie
             val button = layout.findViewById<View>(buttonId) ?: continue
             button.isSelected = toolType in types
         }
-        pageSwitcher.showPage(if (toolType == ToolType.LIGHT2D) 1 else 0)
+        pageSwitcher.showPage(if (toolType == ToolType.LIGHT2D || toolType == ToolType.BLUR) 1 else 0)
     }
 
     private fun updatePageControls(page: Int) {
