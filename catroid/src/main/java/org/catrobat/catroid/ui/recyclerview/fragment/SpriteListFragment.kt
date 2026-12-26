@@ -29,16 +29,13 @@ import android.content.Intent
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.preference.PreferenceManager
 import android.util.Log
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.AccelerateInterpolator
-import android.view.animation.DecelerateInterpolator
+import org.catrobat.catroid.ui.animation.EditorMotion
 import android.widget.FrameLayout
 import androidx.annotation.PluralsRes
 import androidx.appcompat.app.AppCompatActivity
@@ -134,22 +131,14 @@ class SpriteListFragment : RecyclerViewFragment<Sprite?>() {
     fun animateSpriteAppearance(spriteName: String) {
         val list = recyclerView ?: return
         list.post {
+            if (view == null) return@post
             val position = adapter.items.indexOfFirst { it?.name == spriteName }
             if (position < 0) return@post
             list.scrollToPosition(position)
             list.post {
                 val itemView = list.findViewHolderForAdapterPosition(position)?.itemView
                     ?: return@post
-                itemView.alpha = 0f
-                itemView.scaleX = 0.94f
-                itemView.scaleY = 0.94f
-                itemView.animate()
-                    .alpha(1f)
-                    .scaleX(1f)
-                    .scaleY(1f)
-                    .setDuration(240L)
-                    .setInterpolator(DecelerateInterpolator())
-                    .start()
+                EditorMotion.from(itemView.context).revealRow(itemView)
             }
         }
     }
@@ -157,9 +146,8 @@ class SpriteListFragment : RecyclerViewFragment<Sprite?>() {
     private fun shatterSprites(selectedItems: List<Sprite?>, then: () -> Unit) {
         val layer = particleLayer
         val list = recyclerView
-        var animated = false
         if (list != null) {
-            for (item in selectedItems) {
+            for (item in selectedItems.take(6)) {
                 val position = adapter.items.indexOf(item)
                 val itemView = if (position >= 0) {
                     list.findViewHolderForAdapterPosition(position)?.itemView
@@ -167,31 +155,11 @@ class SpriteListFragment : RecyclerViewFragment<Sprite?>() {
                     null
                 }
                 if (itemView != null && layer != null) {
-                    animated = true
-                    itemView.animate()
-                        .scaleX(1.02f)
-                        .scaleY(1.02f)
-                        .setDuration(60L)
-                        .setInterpolator(DecelerateInterpolator())
-                        .withEndAction {
-                            NeoShatter.spawn(layer, itemView, 24)
-                            itemView.animate()
-                                .alpha(0f)
-                                .scaleX(0.92f)
-                                .scaleY(0.92f)
-                                .setDuration(140L)
-                                .setInterpolator(AccelerateInterpolator())
-                                .start()
-                        }
-                        .start()
+                    NeoShatter.spawn(layer, itemView, 24)
                 }
             }
         }
-        if (animated) {
-            Handler(Looper.getMainLooper()).postDelayed(then, 260L)
-        } else {
-            then()
-        }
+        then()
     }
 
     internal inner class MultiViewTouchHelperCallback(adapterInterface: TouchHelperAdapterInterface?) :
@@ -513,6 +481,7 @@ class SpriteListFragment : RecyclerViewFragment<Sprite?>() {
     }
 
     override fun onItemClick(item: Sprite?, selectionManager: MultiSelectionManager?) {
+        if (enteringSprite) return
         if (item is GroupSprite) {
             item.isCollapsed = !item.isCollapsed
             adapter.notifyDataSetChanged()
@@ -550,9 +519,6 @@ class SpriteListFragment : RecyclerViewFragment<Sprite?>() {
                         return
                     }
 
-                    if (enteringSprite) {
-                        return
-                    }
                     enteringSprite = true
                     val intent = Intent(requireContext(), SpriteActivity::class.java)
                     intent.putExtra(
@@ -567,7 +533,6 @@ class SpriteListFragment : RecyclerViewFragment<Sprite?>() {
                     }
                     markPendingDeckShuffleIn(RecyclerViewFragment.DECK_SHUFFLE_TARGET_SCRIPT, -1)
                     animateDeckShuffleOut(anchorView) {
-                        enteringSprite = false
                         if (!isAdded) return@animateDeckShuffleOut
                         startActivity(intent)
                     }

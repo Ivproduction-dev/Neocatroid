@@ -408,6 +408,8 @@ public class ZipArchiver {
 
 	public interface UnzipProgressListener {
 		void onProgress(int percent, int filesDone, int totalFiles, String currentFile);
+		default void checkCancelled() throws IOException {
+		}
 	}
 
 	public void unzip(File archive, File dstDir, UnzipProgressListener listener) throws IOException {
@@ -417,6 +419,7 @@ public class ZipArchiver {
 			List<ZipEntry> allEntries = new ArrayList<>();
 			java.util.Enumeration<? extends ZipEntry> e = zipFile.entries();
 			while (e.hasMoreElements()) {
+				if (listener != null) listener.checkCancelled();
 				allEntries.add(e.nextElement());
 			}
 
@@ -427,6 +430,7 @@ public class ZipArchiver {
 			String dstCanonical = dstDir.getCanonicalPath();
 			List<ZipEntry> fileEntries = new ArrayList<>();
 			for (ZipEntry entry : allEntries) {
+				if (listener != null) listener.checkCancelled();
 				File entryFile = new File(dstDir, entry.getName());
 				if (!entryFile.getCanonicalPath().startsWith(dstCanonical + File.separator)) {
 					continue;
@@ -458,6 +462,7 @@ public class ZipArchiver {
 						FileOutputStream out = new FileOutputStream(zipEntryFile)) {
 					int len;
 					while ((len = in.read(buffer)) != -1) {
+						if (listener != null) listener.checkCancelled();
 						out.write(buffer, 0, len);
 						entrySize += len;
 						if (entrySize > MAX_ENTRY_SIZE) {

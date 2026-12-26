@@ -391,7 +391,9 @@ public class ScriptFragment extends ListFragment implements
 											   textView
 		) -> {
 			Project currentProject = ProjectManager.getInstance().getCurrentProject();
+			if (currentProject == null || sceneIndex >= currentProject.getSceneList().size()) return;
 			Scene currentScene = currentProject.getSceneList().get(sceneIndex);
+			if (spriteIndex >= currentScene.getSpriteList().size()) return;
 			Sprite currentSprite = currentScene.getSpriteList().get(spriteIndex);
 
 			textView.setText(createActionBarTitle(currentProject,
@@ -584,6 +586,7 @@ public class ScriptFragment extends ListFragment implements
 
     @Override
     public void onPause() {
+        cancelPendingSearch();
         super.onPause();
 
         if (!(getActivity() instanceof org.catrobat.catroid.ui.dialogs.RuntimeConsoleActivity)) {
@@ -2181,6 +2184,10 @@ case R.string.brick_context_dialog_system_info:
 
 	public int getActionModeType() {
 		return actionModeType;
+	}
+
+	public void cancelPendingSearch() {
+		if (scriptFinder != null) scriptFinder.cancelPendingSearch();
 	}
 
 	public boolean isFinderOpen() {

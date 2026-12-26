@@ -43,7 +43,7 @@
         app:elevation="10dp"
         android:onClick="handleAiAssistButton" />-->
 
-    <com.google.android.material.floatingactionbutton.FloatingActionButton
+    <org.catrobat.catroid.ui.animation.PressFab
         android:id="@+id/button_play"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
@@ -56,14 +56,14 @@
         android:tint="@color/solid_white"
         android:onClick="handlePlayButton"
         android:layout_margin="12dp"
-        android:contentDescription="@string/main_menu_new"
+        android:contentDescription="@string/main_menu_play"
         app:tint="@color/solid_white"
         app:backgroundTint="@color/button_background"
         app:shapeAppearanceOverlay="@style/ShapeAppearance.NeoCatroid.FAB"
         app:fabCustomSize="65dp"
         app:elevation="6dp" />
 
-    <com.google.android.material.floatingactionbutton.FloatingActionButton
+    <org.catrobat.catroid.ui.animation.PressFab
         android:id="@+id/button_add"
         android:layout_marginEnd="@dimen/material_design_spacing_large"
         android:layout_marginBottom="@dimen/material_design_spacing_large"

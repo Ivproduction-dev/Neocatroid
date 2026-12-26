@@ -25,7 +25,6 @@ package org.catrobat.catroid.ui.fragment
 
 import android.database.Cursor
 import android.os.Bundle
-import android.os.CountDownTimer
 import android.preference.PreferenceManager
 import android.view.LayoutInflater
 import android.view.Menu
@@ -34,7 +33,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.AbsListView
 import android.widget.AdapterView
-import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SearchView
@@ -42,7 +40,6 @@ import androidx.fragment.app.ListFragment
 import com.danvexteam.lunoscript_annotations.LunoClass
 import org.catrobat.catroid.ProjectManager
 import org.catrobat.catroid.R
-import org.catrobat.catroid.common.Constants.PROGESSIVE_INPUT_COUNTDOWN_INTERVALL
 import org.catrobat.catroid.common.Constants.PROGESSIVE_INPUT_DELAY
 import org.catrobat.catroid.content.bricks.Brick
 import org.catrobat.catroid.ui.BottomBar.hideBottomBar
@@ -70,8 +67,21 @@ class BrickSearchFragment : ListFragment() {
     private var addBrickListener: AddBrickFragment.OnAddBrickListener? = null
     private var category: String? = null
     private var adapter: PrototypeBrickAdapter? = null
-    @Volatile private var emptyQuery: Boolean = true
-    @Volatile private var previousQuery: String = ""
+    private var emptyQuery = true
+    private var pendingSearch: Runnable? = null
+
+    private fun cancelPendingSearch() {
+        pendingSearch?.let { view?.removeCallbacks(it) }
+        pendingSearch = null
+        setShowProgressBar(false)
+    }
+
+    override fun onDestroyView() {
+        cancelPendingSearch()
+        searchView?.setOnQueryTextListener(null)
+        searchView?.setOnSuggestionListener(null)
+        super.onDestroyView()
+    }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View? {
         val view = inflater.inflate(R.layout.fragment_brick_search, container, false)
@@ -142,42 +152,30 @@ class BrickSearchFragment : ListFragment() {
 
         searchView = searchItem
         if (searchView != null) {
-                var countDownTimer: CountDownTimer
                 adapter = PrototypeBrickAdapter(searchResults)
                 listAdapter = adapter
                 queryTextListener = object : SearchView.OnQueryTextListener {
                     override fun onQueryTextChange(query: String): Boolean {
-                        previousQuery = query
+                        pendingSearch?.let { view?.removeCallbacks(it) }
                         recentlyUsedTitle?.setVisibleOrGone(query.isEmpty())
-                        countDownTimer = object : CountDownTimer(
-                            PROGESSIVE_INPUT_DELAY,
-                            PROGESSIVE_INPUT_COUNTDOWN_INTERVALL
-                        ) {
-                            @SuppressWarnings("EmptyFunctionBlock")
-                            override fun onTick(millisUntilFinished: Long) {
-                            }
-
-                            override fun onFinish() {
-                                when (query) {
-                                    previousQuery -> searchAndFillBrickList(query)
-                                }
-                            }
-                        }
                         emptyQuery = query.isEmpty()
                         if (query.isEmpty()) {
                             searchResults.clear()
                             searchResults.addAll(recentlyUsedBricks)
                             adapter?.replaceList(searchResults)
-                            countDownTimer.cancel()
+                            pendingSearch = null
                             setShowProgressBar(false)
                         } else {
-                            countDownTimer.start()
+                            pendingSearch = Runnable { searchAndFillBrickList(query) }.also {
+                                view?.postDelayed(it, PROGESSIVE_INPUT_DELAY)
+                            }
                             setShowProgressBar(true)
                         }
                         return true
                     }
 
                 override fun onQueryTextSubmit(query: String): Boolean {
+                    cancelPendingSearch()
                     searchResults.clear()
                     searchBrick(query)
                     adapter?.replaceList(searchResults)
@@ -210,11 +208,7 @@ class BrickSearchFragment : ListFragment() {
     }
 
     private fun setShowProgressBar(visible: Boolean) {
-            if (visible) {
-                view?.findViewById<ProgressBar>(R.id.progress_bar)?.visibility = View.VISIBLE
-            } else {
-                view?.findViewById<ProgressBar>(R.id.progress_bar)?.visibility = View.INVISIBLE
-            }
+        view?.findViewById<View>(R.id.progress_bar)?.visibility = if (visible) View.VISIBLE else View.INVISIBLE
     }
 
     override fun onPrepareOptionsMenu(menu: Menu) {

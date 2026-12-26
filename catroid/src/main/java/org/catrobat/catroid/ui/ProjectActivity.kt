@@ -57,6 +57,7 @@ import org.catrobat.catroid.content.bricks.Brick
 import org.catrobat.catroid.content.bricks.PlaceAtBrick
 import org.catrobat.catroid.databinding.ActivityRecyclerBinding
 import org.catrobat.catroid.databinding.ProgressBarBinding
+import org.catrobat.catroid.ui.dialogs.ProjectFilesActionOverlay
 import org.catrobat.catroid.formulaeditor.UserData
 import org.catrobat.catroid.formulaeditor.UserList
 import org.catrobat.catroid.formulaeditor.UserVariable
@@ -274,8 +275,13 @@ class ProjectActivity : BaseCastActivity() {
             return supportFragmentManager.findFragmentById(R.id.fragment_container)
         }
 
+    private val projectProgress by lazy {
+        val parent = binding.fragmentContainer.parent as android.view.ViewGroup
+        ProgressBarBinding.inflate(layoutInflater, parent, true).root
+    }
+
     fun setShowProgressBar(show: Boolean) {
-        ProgressBarBinding.inflate(layoutInflater).progressBar.setVisibleOrGone(show)
+        projectProgress.setVisibleOrGone(show)
         binding.fragmentContainer.setVisibleOrGone(!show)
     }
 
@@ -541,7 +547,7 @@ class ProjectActivity : BaseCastActivity() {
                         val previousSceneName = projectManager.currentlyEditedScene?.name
                         val previousSpriteName = projectManager.currentSprite?.name
 
-                        ProjectReloadOverlay.show(this)
+                        val overlay = ProjectReloadOverlay.show(this)
                         
                         lifecycleScope.launch {
                             try {
@@ -571,7 +577,7 @@ class ProjectActivity : BaseCastActivity() {
                                 Log.e("ProjectActivity", "Failed to reload project", e)
                                 ToastUtil.showError(this@ProjectActivity, R.string.error_load_project)
                             } finally {
-                                ProjectReloadOverlay.hide()
+                                overlay.hide()
                             }
                         }
                     }
@@ -949,11 +955,8 @@ class ProjectActivity : BaseCastActivity() {
     }
 
     private fun recalculatePhysicsCache() {
-        val progressDialog = android.app.ProgressDialog(this).apply {
-            setMessage(getString(R.string.physics_warning_updating))
-            setCancelable(false)
-            show()
-        }
+        val progressDialog = ProjectFilesActionOverlay(this, R.string.physics_warning_updating)
+        progressDialog.show()
 
         Thread {
             try {

@@ -22,14 +22,18 @@
  */
 package org.catrobat.catroid.io;
 
-import android.app.Activity;
 import android.graphics.Bitmap;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewStub;
 import android.widget.ImageView;
 
 import org.catrobat.catroid.ProjectManager;
 import org.catrobat.catroid.R;
-import org.catrobat.catroid.ui.UiUtils;
+import org.catrobat.catroid.ui.animation.EditorMotion;
 import org.catrobat.catroid.ui.controller.BackpackListManager;
 import org.catrobat.catroid.utils.ImageEditing;
 
@@ -75,8 +79,9 @@ public class ProjectAndSceneScreenshotLoader {
 	private static final float LOAD_FACTOR = .75f;
 	private static final int INITIAL_VALUE = 13;
 
-	private Map<ImageView, String> imageViews = Collections.synchronizedMap(new WeakHashMap<ImageView, String>());
-	private ExecutorService executorService;
+	private static final Map<ImageView, String> imageViews = Collections.synchronizedMap(new WeakHashMap<>());
+	private static final ExecutorService executorService = Executors.newFixedThreadPool(POOL_SIZE);
+	private static final Handler main = new Handler(Looper.getMainLooper());
 	private int thumbnailWidth;
 	private int thumbnailHeight;
 
@@ -95,7 +100,6 @@ public class ProjectAndSceneScreenshotLoader {
 	});
 
 	public ProjectAndSceneScreenshotLoader(int thumbnailWidth, int thumbnailHeight) {
-		executorService = Executors.newFixedThreadPool(POOL_SIZE);
 		this.thumbnailWidth = thumbnailWidth;
 		this.thumbnailHeight = thumbnailHeight;
 	}
@@ -105,6 +109,8 @@ public class ProjectAndSceneScreenshotLoader {
 
 		String screenShotName = screenshotCacheKey(projectName, sceneName, isBackpackScene);
 
+		imageView.clearAnimation();
+		hideLoading(imageView);
 		imageViews.put(imageView, screenShotName);
 		Bitmap bitmap = imageCache.get(screenShotName);
 		if (bitmap != null) {
@@ -113,18 +119,26 @@ public class ProjectAndSceneScreenshotLoader {
 			imageView.setImageBitmap(null);
 			ScreenshotData screenshotData = new ScreenshotData(projectName, sceneName, isBackpackScene, imageView);
 			screenshotData.cacheKey = screenShotName;
+			main.postAtTime(() -> {
+				if (imageViewReused(screenshotData) || !imageView.isShown() || !(imageView.getParent() instanceof ViewGroup)) return;
+				ViewGroup parent = (ViewGroup) imageView.getParent();
+				ViewStub stub = parent.findViewById(R.id.thumbnail_loading_stub);
+				View indicator = stub == null ? parent.findViewById(R.id.thumbnail_loading) : stub.inflate();
+				if (indicator != null) indicator.setVisibility(View.VISIBLE);
+			}, screenshotData, android.os.SystemClock.uptimeMillis() + 180L);
 			executorService.submit(new ScreenshotLoader(screenshotData));
 		}
 	}
 
+	private void hideLoading(ImageView image) {
+		if (image.getParent() instanceof ViewGroup) {
+			View indicator = ((ViewGroup) image.getParent()).findViewById(R.id.thumbnail_loading);
+			if (indicator != null) indicator.setVisibility(View.GONE);
+		}
+	}
+
 	private String screenshotCacheKey(String projectName, String sceneName, boolean isBackpackScene) {
-		String screenShotName = "";
-		if (projectName != null) {
-			screenShotName = projectName;
-		}
-		if (sceneName != null) {
-			screenShotName = screenShotName.concat(sceneName);
-		}
+		String screenShotName = isBackpackScene + "/" + projectName + "/" + sceneName;
 		File screenshotFile = existingScreenshotFile(projectName, sceneName, isBackpackScene);
 		if (screenshotFile != null) {
 			screenShotName = screenShotName.concat("@")
@@ -208,47 +222,29 @@ public class ProjectAndSceneScreenshotLoader {
 		@Override
 		public void run() {
 			if (imageViewReused(projectAndSceneScreenshotData)) {
+				main.removeCallbacksAndMessages(projectAndSceneScreenshotData);
 				return;
 			}
-
-			File projectAndSceneImageFile = getScreenshotFile();
-			String pathOfScreenshot = projectAndSceneImageFile.getAbsolutePath();
-
-			final Bitmap projectAndSceneImage;
-			if (!projectAndSceneImageFile.exists() || ImageEditing.getImageDimensions(pathOfScreenshot)[0] < 0) {
-				projectAndSceneImage = null;
-			} else {
-				projectAndSceneImage = ImageEditing.getScaledBitmapFromPath(pathOfScreenshot, thumbnailWidth, thumbnailHeight,
-						ImageEditing.ResizeType.FILL_RECTANGLE_WITH_SAME_ASPECT_RATIO, true);
-			}
-
-			String screenshotName = projectAndSceneScreenshotData.cacheKey;
-			if (screenshotName == null) {
-				screenshotName = screenshotCacheKey(projectAndSceneScreenshotData.projectName,
-						projectAndSceneScreenshotData.sceneName,
-						projectAndSceneScreenshotData.isBackpackScene);
-			}
-
-			imageCache.put(screenshotName, projectAndSceneImage);
-			if (imageViewReused(projectAndSceneScreenshotData)) {
-				return;
-			}
-
-			Activity uiActivity = UiUtils.getActivityFromView(projectAndSceneScreenshotData.imageView);
-
-			if (uiActivity != null) {
-				uiActivity.runOnUiThread(new Runnable() {
-					@Override
-					public void run() {
-						if (imageViewReused(projectAndSceneScreenshotData)) {
-							return;
-						}
-						if (projectAndSceneImage != null) {
-							projectAndSceneScreenshotData.imageView.setImageBitmap(projectAndSceneImage);
-						} else {
-							projectAndSceneScreenshotData.imageView.setImageBitmap(null);
-						}
-					}
+			Bitmap bitmap = null;
+			try {
+				File file = getScreenshotFile();
+				String path = file.getAbsolutePath();
+				if (file.exists() && ImageEditing.getImageDimensions(path)[0] >= 0) {
+					bitmap = ImageEditing.getScaledBitmapFromPath(path, thumbnailWidth, thumbnailHeight,
+							ImageEditing.ResizeType.FILL_RECTANGLE_WITH_SAME_ASPECT_RATIO, true);
+					if (bitmap != null) imageCache.put(projectAndSceneScreenshotData.cacheKey, bitmap);
+				}
+			} catch (RuntimeException error) {
+				Log.w("ScreenshotLoader", "Cannot load project thumbnail", error);
+			} finally {
+				main.removeCallbacksAndMessages(projectAndSceneScreenshotData);
+				Bitmap loaded = bitmap;
+				main.post(() -> {
+					if (imageViewReused(projectAndSceneScreenshotData)) return;
+					ImageView image = projectAndSceneScreenshotData.imageView;
+					hideLoading(image);
+					image.setImageBitmap(loaded);
+					if (loaded != null && image.isShown()) EditorMotion.from(image.getContext()).revealRow(image);
 				});
 			}
 		}

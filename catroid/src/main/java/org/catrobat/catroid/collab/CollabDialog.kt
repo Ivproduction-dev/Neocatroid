@@ -31,6 +31,7 @@ class CollabDialog(
     private var shownCode: String? = null
 
     private var joining = false
+    private var creating = false
     private var members: Map<String, CollabMember> = emptyMap()
     private var requests: Map<String, CollabRequest> = emptyMap()
     private var meta: CollabMeta? = null
@@ -71,7 +72,7 @@ class CollabDialog(
         }
         scroll.addView(container)
         root = container
-        statusView = TextView(activity).apply { container.addView(this) }
+        addStatus(container)
         membersBox = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             container.addView(this)
@@ -137,12 +138,28 @@ class CollabDialog(
         }
     }
 
+    private fun addStatus(container: LinearLayout) {
+        val row = activity.layoutInflater.inflate(R.layout.collab_connection_status, container, false)
+        statusView = row.findViewById(R.id.collab_connection_label)
+        container.addView(row)
+    }
+
+    private fun showConnecting() {
+        statusView?.apply {
+            setText(R.string.collab_connecting)
+            setPaddingRelative(0, 0, dp(24), 0)
+        }
+        root?.findViewById<View>(R.id.collab_connection_progress)?.visibility = View.VISIBLE
+    }
+
     private fun refresh() {
+        if (dialog?.isShowing != true) return
         val container = root ?: return
         container.removeAllViews()
-        statusView = TextView(activity).apply { container.addView(this) }
+        addStatus(container)
         if (!CollabSession.isActive) {
             buildInactive(container)
+            if (creating || joining) showConnecting()
         } else {
             buildActive(container)
         }
@@ -435,6 +452,7 @@ class CollabDialog(
     }
 
     private fun startCreate(name: String) {
+        if (creating || joining) return
         val selected = (projectSpinner?.selectedItem as? String).orEmpty()
         val targetProject = if (selected.isNotEmpty()) selected else projectName
         if (targetProject.isEmpty()) {
@@ -447,7 +465,8 @@ class CollabDialog(
         val hue = PresenceColors.hueFor(emptyList())
         PresenceRenderer.myHue = hue
         PresenceRenderer.myName = name
-        statusView?.text = activity.getString(R.string.collab_connecting)
+        creating = true
+        showConnecting()
         Thread {
             val root = org.catrobat.catroid.common.FlavoredConstants.DEFAULT_ROOT_DIRECTORY
             val curProj = org.catrobat.catroid.ProjectManager.getInstance().currentProject
@@ -464,6 +483,7 @@ class CollabDialog(
                 }
                 if (!dir.isDirectory || !org.catrobat.catroid.io.asynctask.loadProject(dir, activity)) {
                     activity.runOnUiThread {
+                        creating = false
                         ToastUtil.showError(activity, R.string.collab_project_mismatch)
                         refresh()
                     }
@@ -473,12 +493,13 @@ class CollabDialog(
             activity.runOnUiThread {
                 CollabSession.createSession(projectName, name, hue) { sid, code ->
                     activity.runOnUiThread {
+                        creating = false
                         if (sid == null) {
                             ToastUtil.showError(activity, R.string.collab_no_connection)
                             refresh()
                         } else {
                             shownCode = code
-                            attachCallbacks()
+                            if (dialog?.isShowing == true) attachCallbacks()
                             CollabSession.startListeners()
                             SyncWorker.start(sid, true)
                             refresh()
@@ -495,14 +516,14 @@ class CollabDialog(
             ToastUtil.showError(activity, R.string.collab_bad_code)
             return
         }
-        if (joining) return
+        if (joining || creating) return
         joining = true
         lastCode = raw.trim().uppercase()
         CollabAuth.saveDisplayName(name)
         val hue = PresenceColors.hueFor(emptyList())
         PresenceRenderer.myHue = hue
         PresenceRenderer.myName = name
-        statusView?.text = activity.getString(R.string.collab_connecting)
+        showConnecting()
         CollabSession.claimInvite(parts[0], parts[1], name, hue) { ok ->
             activity.runOnUiThread {
                 if (!ok) {
@@ -511,6 +532,7 @@ class CollabDialog(
                     refresh()
                     return@runOnUiThread
                 }
+                statusView?.setText(R.string.editor_waiting_for_host)
                 CollabSession.awaitApproval(90000L) { role ->
                     activity.runOnUiThread {
                         joining = false
@@ -519,7 +541,7 @@ class CollabDialog(
                             CollabSession.leave()
                         } else {
                             ToastUtil.showSuccess(activity, R.string.collab_joined)
-                            attachCallbacks()
+                            if (dialog?.isShowing == true) attachCallbacks()
                             val joinedSid = CollabSession.sessionId
                             if (joinedSid != null) SyncWorker.start(joinedSid, false)
                         }

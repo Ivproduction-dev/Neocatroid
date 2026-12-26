@@ -8,11 +8,20 @@
     android:paddingTop="16dp"
     android:paddingBottom="16dp">
 
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_weight="1">
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
     <TextView
         android:id="@+id/dialog_import_title"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Импорт проекта"
+        android:text="@string/import_progress_title"
         android:textSize="18sp"
         android:textStyle="bold" />
 
@@ -23,9 +32,8 @@
         android:layout_marginTop="8dp"
         android:textSize="14sp" />
 
-    <ProgressBar
+    <org.catrobat.catroid.ui.animation.WaveProgressIndicator
         android:id="@+id/dialog_import_progress_bar"
-        style="?android:attr/progressBarStyleHorizontal"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="16dp"
@@ -44,7 +52,7 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
-        android:text="Подробнее" />
+        android:text="@string/import_progress_details" />
 
     <TextView
         android:id="@+id/dialog_import_detail_text"
@@ -53,5 +61,15 @@
         android:layout_marginTop="4dp"
         android:textSize="12sp"
         android:visibility="gone" />
+    </LinearLayout>
+    </ScrollView>
+
+    <Button
+        android:id="@+id/dialog_import_cancel_btn"
+        style="@style/Widget.AppCompat.Button.Borderless"
+        android:layout_gravity="end"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="@android:string/cancel" />
 
 </LinearLayout>

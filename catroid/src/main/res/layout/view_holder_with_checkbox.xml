@@ -78,6 +78,12 @@
                     android:cropToPadding="true"
                     android:scaleType="centerCrop"
                     />
+                <ViewStub
+                    android:id="@+id/thumbnail_loading_stub"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_gravity="center"
+                    android:layout="@layout/neo_thumbnail_loading" />
         </com.google.android.material.card.MaterialCardView>
 
           <LinearLayout
@@ -101,7 +107,7 @@
                 android:textColor="@color/view_holder_item_details" />
         </LinearLayout>
 
-        <ImageButton
+        <org.catrobat.catroid.ui.animation.PressMenuButton
             android:id="@+id/settings_button"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

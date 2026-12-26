@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<org.catrobat.catroid.ui.animation.NeoLoadingIndicator
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/thumbnail_loading"
+    android:layout_width="36dp"
+    android:layout_height="36dp"
+    android:layout_gravity="center"
+    android:background="@drawable/bg_project_files_loading_circle"
+    android:importantForAccessibility="no"
+    android:visibility="gone"
+    app:indicatorSize="24dp" />

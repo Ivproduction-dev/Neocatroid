@@ -18,6 +18,7 @@ import android.view.animation.DecelerateInterpolator
 import androidx.core.graphics.ColorUtils
 import org.catrobat.catroid.R
 import org.catrobat.catroid.databinding.DialogProjectFilesActionBinding
+import org.catrobat.catroid.ui.animation.EditorMotion
 
 class ProjectFilesActionOverlay(
     context: Context,
@@ -27,11 +28,11 @@ class ProjectFilesActionOverlay(
 ) : Dialog(context, R.style.NeoCatroid_Dialog_ProjectFilesActions) {
 
     private val binding = DialogProjectFilesActionBinding.inflate(layoutInflater)
+    private val motion = EditorMotion.from(context)
     private val handler = Handler(Looper.getMainLooper())
     private val phrases = intArrayOf(
         actionRes,
-        R.string.project_files_loading_more,
-        R.string.project_files_loading_done
+        R.string.project_files_loading_more
     )
     private var phraseIndex = 0
     private var closing = false
@@ -45,7 +46,7 @@ class ProjectFilesActionOverlay(
                 .alpha(0f)
                 .scaleX(0.92f)
                 .scaleY(0.92f)
-                .setDuration(140L)
+                .setDuration(motion.duration(140))
                 .setInterpolator(AccelerateInterpolator())
                 .withEndAction {
                     if (!isShowing || closing) return@withEndAction
@@ -75,10 +76,9 @@ class ProjectFilesActionOverlay(
         binding.root.alpha = 0f
         binding.root.animate()
             .alpha(1f)
-            .setDuration(160L)
+            .setDuration(motion.duration(160))
             .setInterpolator(DecelerateInterpolator())
             .start()
-        binding.actionOverlayIndicator.show()
         binding.actionOverlayContent.alpha = 0f
         binding.actionOverlayContent.scaleX = 0.9f
         binding.actionOverlayContent.scaleY = 0.9f
@@ -86,7 +86,7 @@ class ProjectFilesActionOverlay(
             .alpha(1f)
             .scaleX(1f)
             .scaleY(1f)
-            .setDuration(220L)
+            .setDuration(motion.duration(220))
             .setInterpolator(DecelerateInterpolator())
             .start()
         if (targetBackgroundColor != null) {
@@ -104,7 +104,7 @@ class ProjectFilesActionOverlay(
                 Color.argb(102, 0, 0, 0),
                 overlayColor
             ).apply {
-                duration = 650L
+                duration = minOf(motion.duration(650), motion.feedbackMs)
                 interpolator = DecelerateInterpolator()
                 addUpdateListener { animator ->
                     binding.actionOverlayDim.setBackgroundColor(animator.animatedValue as Int)
@@ -119,15 +119,10 @@ class ProjectFilesActionOverlay(
                 start()
             }
         }
-        if (!rotating) {
-            showPhrase(phrases[0])
-            return
-        }
-        handler.postDelayed({
-            if (!isShowing || closing) return@postDelayed
-            showPhrase(phrases[0])
+        showPhrase(phrases[0])
+        if (rotating && motion != EditorMotion.OFF) {
             handler.postDelayed(rotatePhrase, PHRASE_INTERVAL_MS)
-        }, PHRASE_DELAY_MS)
+        }
     }
 
     fun setPhrase(res: Int) {
@@ -139,7 +134,7 @@ class ProjectFilesActionOverlay(
             .alpha(0f)
             .scaleX(0.92f)
             .scaleY(0.92f)
-            .setDuration(140L)
+            .setDuration(motion.duration(140))
             .setInterpolator(AccelerateInterpolator())
             .withEndAction {
                 if (!closing) {
@@ -155,12 +150,13 @@ class ProjectFilesActionOverlay(
 
     override fun dismiss() {
         if (closing) return
+        if (motion == EditorMotion.OFF) return dismissNow()
         closing = true
         colorAnimator?.cancel()
         handler.removeCallbacksAndMessages(null)
         binding.root.animate()
             .alpha(0f)
-            .setDuration(140L)
+            .setDuration(motion.duration(140))
             .setInterpolator(AccelerateInterpolator())
             .withEndAction {
                 finishDismiss()
@@ -170,13 +166,14 @@ class ProjectFilesActionOverlay(
 
     fun dismissNow() {
         closing = true
+        binding.root.animate().cancel()
         colorAnimator?.cancel()
         handler.removeCallbacksAndMessages(null)
         finishDismiss()
     }
 
     private fun finishDismiss() {
-        binding.actionOverlayIndicator.hide()
+        binding.actionOverlayPhrase.animate().cancel()
         if (isShowing) super.dismiss()
     }
 
@@ -191,14 +188,13 @@ class ProjectFilesActionOverlay(
                 .alpha(1f)
                 .scaleX(1f)
                 .scaleY(1f)
-                .setDuration(220L)
+                .setDuration(motion.duration(220))
                 .setInterpolator(DecelerateInterpolator())
                 .start()
         }
     }
 
     companion object {
-        private const val PHRASE_DELAY_MS = 200L
-        private const val PHRASE_INTERVAL_MS = 1400L
+        private const val PHRASE_INTERVAL_MS = 3200L
     }
 }

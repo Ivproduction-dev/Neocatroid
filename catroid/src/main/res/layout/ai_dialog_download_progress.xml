@@ -16,9 +16,8 @@
         android:textSize="16sp"
         android:textStyle="bold" />
 
-    <ProgressBar
+    <org.catrobat.catroid.ui.animation.WaveProgressIndicator
         android:id="@+id/download_progress_bar"
-        style="?android:attr/progressBarStyleHorizontal"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="16dp"

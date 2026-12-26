@@ -16,15 +16,13 @@
         android:textColor="@color/solid_white"
         android:layout_marginBottom="16dp"/>
 
-    <ProgressBar
+    <org.catrobat.catroid.ui.animation.WaveProgressIndicator
         android:id="@+id/progressBar"
-        style="?android:attr/progressBarStyleHorizontal"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:indeterminate="false"
         android:max="100"
-        android:progress="0"
-        android:progressTint="@color/accent" />
+        android:progress="0" />
 
     <TextView
         android:id="@+id/progressText"

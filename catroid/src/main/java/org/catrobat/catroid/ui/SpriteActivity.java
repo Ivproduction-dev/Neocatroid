@@ -68,6 +68,7 @@ import org.catrobat.catroid.io.StorageOperations;
 import org.catrobat.catroid.io.asynctask.ProjectSaver;
 import org.catrobat.catroid.soundrecorder.SoundRecorderActivity;
 import org.catrobat.catroid.stage.StageActivity;
+import org.catrobat.catroid.ui.animation.EditorMotion;
 import org.catrobat.catroid.stage.TestResult;
 import org.catrobat.catroid.ui.animation.DeckShuffleAnimator;
 import org.catrobat.catroid.ui.controller.RecentBrickListManager;
@@ -257,9 +258,14 @@ public class SpriteActivity extends BaseActivity {
 						switchTabBySwipe(direction);
 					} else if (container != null) {
 						container.animate().cancel();
+						EditorMotion motion = EditorMotion.from(this);
+						if (motion == EditorMotion.OFF) {
+							container.setTranslationX(0f);
+							return true;
+						}
 						container.animate()
 								.translationX(0f)
-								.setDuration(220L)
+								.setDuration(motion.duration(220L))
 								.setInterpolator(new android.view.animation.DecelerateInterpolator())
 								.start();
 					}
@@ -1461,6 +1467,7 @@ public class SpriteActivity extends BaseActivity {
 	public void handlePlayButton(View view) {
 		Fragment currentFragment = getCurrentFragment();
 		if (currentFragment instanceof ScriptFragment) {
+			((ScriptFragment) currentFragment).cancelPendingSearch();
 			if (((ScriptFragment) currentFragment).isCurrentlyHighlighted()) {
 				((ScriptFragment) currentFragment).cancelHighlighting();
 			}
@@ -1523,7 +1530,7 @@ public class SpriteActivity extends BaseActivity {
 		final String previousSpriteName = projectManager.getCurrentSprite() != null ?
 				projectManager.getCurrentSprite().getName() : null;
 
-		ProjectReloadOverlay.show(this);
+		final ProjectReloadOverlay overlay = ProjectReloadOverlay.show(this);
 
 		new Thread(new Runnable() {
 			@Override
@@ -1576,7 +1583,7 @@ public class SpriteActivity extends BaseActivity {
 						}
 					});
 				} finally {
-					ProjectReloadOverlay.hide();
+					overlay.hide();
 				}
 			}
 		}).start();

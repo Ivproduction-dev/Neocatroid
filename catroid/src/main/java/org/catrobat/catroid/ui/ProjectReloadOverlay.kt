@@ -10,9 +10,10 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import android.widget.TextView
 import org.catrobat.catroid.R
+import org.catrobat.catroid.ui.animation.EditorMotion
+import org.catrobat.catroid.ui.animation.NeoLoadingIndicator
 import java.util.Random
 
 class ProjectReloadOverlay private constructor(private val activity: Activity) {
@@ -43,7 +44,12 @@ class ProjectReloadOverlay private constructor(private val activity: Activity) {
     private fun setupViews() {
         val context = activity
         
-        overlayView = FrameLayout(context).apply {
+        overlayView = object : FrameLayout(context) {
+            override fun onDetachedFromWindow() {
+                this@ProjectReloadOverlay.handler.removeCallbacks(rotateFactRunnable)
+                super.onDetachedFromWindow()
+            }
+        }.apply {
             setBackgroundColor(0xDD000000.toInt())
             isClickable = true
             isFocusable = true
@@ -57,8 +63,9 @@ class ProjectReloadOverlay private constructor(private val activity: Activity) {
             setPadding(padding, padding, padding, padding)
         }
 
-        val progressBar = ProgressBar(context, null, android.R.attr.progressBarStyleLarge).apply {
-            isIndeterminate = true
+        val progressBar = NeoLoadingIndicator(context).apply {
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            setIndicatorColor(android.graphics.Color.WHITE)
         }
         val progressParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -109,7 +116,8 @@ class ProjectReloadOverlay private constructor(private val activity: Activity) {
         }
     }
 
-    fun show() {
+    private fun attach() {
+        if (activity.isDestroyed || activity.isFinishing) return
         val decorView = activity.window.decorView as? ViewGroup ?: return
 
         hideInternal()
@@ -120,10 +128,17 @@ class ProjectReloadOverlay private constructor(private val activity: Activity) {
         ))
 
         showNextFact()
-        handler.postDelayed(rotateFactRunnable, 5000)
+        val motion = EditorMotion.from(activity)
+        if (motion != EditorMotion.OFF) {
+            overlayView?.alpha = 0f
+            overlayView?.animate()?.alpha(1f)?.setDuration(motion.duration(150))?.start()
+            handler.postDelayed(rotateFactRunnable, 5000)
+        }
     }
 
-    internal fun hideInternal() {
+    fun hide() = activity.runOnUiThread { hideInternal() }
+
+    private fun hideInternal() {
         handler.removeCallbacks(rotateFactRunnable)
         val decorView = activity.window.decorView as? ViewGroup ?: return
         overlayView?.let {
@@ -140,31 +155,7 @@ class ProjectReloadOverlay private constructor(private val activity: Activity) {
     }
 
     companion object {
-        private var currentOverlay: ProjectReloadOverlay? = null
-
         @JvmStatic
-        fun show(activity: Activity) {
-            activity.runOnUiThread {
-                try {
-                    val overlay = ProjectReloadOverlay(activity)
-                    currentOverlay = overlay
-                    overlay.show()
-                } catch (e: Exception) {
-                }
-            }
-        }
-
-        @JvmStatic
-        fun hide() {
-            currentOverlay?.let {
-                it.activity.runOnUiThread {
-                    try {
-                        it.hideInternal()
-                    } catch (e: Exception) {
-                    }
-                }
-                currentOverlay = null
-            }
-        }
+        fun show(activity: Activity) = ProjectReloadOverlay(activity).apply { attach() }
     }
 }

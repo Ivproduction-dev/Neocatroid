@@ -1,19 +1,14 @@
 package org.catrobat.catroid.ui.dialogs
 
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
 import android.view.WindowManager
-import android.view.animation.AccelerateInterpolator
-import android.view.animation.DecelerateInterpolator
 import android.widget.EditText
 import android.widget.Switch
 import android.widget.TextView
 import org.catrobat.catroid.R
-import kotlin.random.Random
 
 class CreateObjectNameDialog(
     context: Context,
@@ -26,7 +21,6 @@ class CreateObjectNameDialog(
     private val onCancelCreate: () -> Unit
 ) : ProjectFilesCardDialog(context) {
 
-    private val handler = Handler(Looper.getMainLooper())
     private var finished = false
     private var visualSwitch: Switch? = null
 
@@ -106,47 +100,9 @@ class CreateObjectNameDialog(
     private fun startCreating(root: View, name: String) {
         if (!beginClosing()) return
         finished = true
-        val card = dialogCard ?: return
-        val scrim = dialogScrim
-        val morph = root.findViewById<View>(R.id.create_object_morph)
         val placeVisually = isVisualPlaceChecked
-        card.animate().cancel()
-        card.animate()
-            .alpha(0f)
-            .scaleX(0.96f)
-            .scaleY(0.96f)
-            .setDuration(180L)
-            .setInterpolator(AccelerateInterpolator())
-            .start()
-        morph.alpha = 0f
-        morph.visibility = View.VISIBLE
-        morph.animate()
-            .alpha(1f)
-            .setDuration(220L)
-            .setInterpolator(DecelerateInterpolator())
-            .start()
-        val waitMs = Random.nextLong(300L, 2001L)
-        handler.postDelayed({
-            if (!isShowing) return@postDelayed
+        finishCreation(root.findViewById(R.id.create_object_morph)) {
             onCreate(name, placeVisually)
-            morph.animate()
-                .alpha(0f)
-                .setDuration(200L)
-                .setInterpolator(AccelerateInterpolator())
-                .withEndAction {
-                    scrim?.animate()
-                        ?.alpha(0f)
-                        ?.setDuration(250L)
-                        ?.setInterpolator(AccelerateInterpolator())
-                        ?.withEndAction { dismissImmediately() }
-                        ?.start() ?: dismissImmediately()
-                }
-                .start()
-        }, waitMs)
-    }
-
-    override fun dismiss() {
-        handler.removeCallbacksAndMessages(null)
-        super.dismiss()
+        }
     }
 }

@@ -148,7 +148,8 @@
         android:orientation="vertical"
         android:visibility="gone">
 
-        <com.google.android.material.loadingindicator.LoadingIndicator
+        <org.catrobat.catroid.ui.animation.NeoLoadingIndicator
+            android:importantForAccessibility="no"
             android:layout_width="52dp"
             android:layout_height="52dp"
             app:indicatorColor="@color/solid_white"

@@ -97,7 +97,7 @@
                 android:textColor="@color/view_holder_item_details"/>
         </LinearLayout>
 
-       <ImageButton
+       <org.catrobat.catroid.ui.animation.PressMenuButton
            android:id="@+id/settings_button"
            android:layout_width="wrap_content"
            android:layout_height="wrap_content"

@@ -27,15 +27,15 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.LinearLayout
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Observer
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearSnapHelper
-import androidx.recyclerview.widget.PagerSnapHelper
-import com.google.android.material.snackbar.Snackbar
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.catrobat.catroid.ProjectManager
 import org.catrobat.catroid.R
 import org.catrobat.catroid.common.Constants
@@ -45,14 +45,11 @@ import org.catrobat.catroid.common.FlavoredConstants.DEFAULT_ROOT_DIRECTORY
 import org.catrobat.catroid.common.ProjectData
 import org.catrobat.catroid.databinding.FragmentMainMenuBinding
 import org.catrobat.catroid.io.ProjectAndSceneScreenshotLoader
-import org.catrobat.catroid.io.asynctask.ProjectLoader
 import org.catrobat.catroid.io.asynctask.ProjectLoader.ProjectLoadListener
 import org.catrobat.catroid.io.asynctask.loadProject
 import org.catrobat.catroid.stage.StageActivity
-import org.catrobat.catroid.ui.PROJECT_DIR
 import org.catrobat.catroid.ui.ProjectActivity
 import org.catrobat.catroid.ui.ProjectListActivity
-import org.catrobat.catroid.ui.ProjectUploadActivity
 import org.catrobat.catroid.ui.WebViewActivity
 import org.catrobat.catroid.ui.dialogs.NewProjectDialogFragment
 import org.catrobat.catroid.ui.recyclerview.CategoryTitleCallback
@@ -87,7 +84,8 @@ class MainMenuFragment : Fragment(),
     private val projectManager: ProjectManager by inject()
     private var _binding: FragmentMainMenuBinding? = null
     private val binding get() = _binding!!
-    private var progressBar: LinearLayout? = null
+    private var preload: Job? = null
+    private var opening: Job? = null
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -100,6 +98,8 @@ class MainMenuFragment : Fragment(),
     }
 
     override fun onDestroyView() {
+        opening = null
+        preload = null
         super.onDestroyView()
         _binding = null
     }
@@ -107,13 +107,8 @@ class MainMenuFragment : Fragment(),
     override fun onActivityCreated(savedInstanceState: Bundle?) {
         super.onActivityCreated(savedInstanceState)
 
-        try {
-            progressBar = requireActivity().findViewById<LinearLayout?>(R.id.progress_bar)
-            viewModel.isLoading().observe(viewLifecycleOwner, Observer { show ->
-                progressBar?.setVisibleOrGone(show)
-            })
-        } catch (e: Exception) {
-            e.printStackTrace()
+        viewModel.isLoading().observe(viewLifecycleOwner) { show ->
+            binding.openProjectProgress.setVisibleOrGone(show)
         }
 
         setupFeaturedProjectsRV()
@@ -182,12 +177,12 @@ class MainMenuFragment : Fragment(),
     override fun onResume() {
         super.onResume()
         viewModel.registerNetworkCallback()
-        viewModel.setIsLoading(false)
+        viewModel.setIsLoading(opening?.isActive == true)
         viewModel.update()
         val projectName = requireActivity().intent.getStringExtra(Constants.EXTRA_PROJECT_NAME)
         if (projectName != null) {
             requireActivity().intent.removeExtra(Constants.EXTRA_PROJECT_NAME)
-            loadDownloadedProject(projectName)
+            openProject(projectName)
         }
         refreshData()
     }
@@ -198,32 +193,52 @@ class MainMenuFragment : Fragment(),
     }
 
     private fun setAndLoadCurrentProject(myProjects: List<ProjectData>) {
+        if (viewModel.isLoading().value == true) return
         currentProject = if (myProjects.isNotEmpty()) {
             myProjects[0].name
         } else {
             Utils.getCurrentProjectName(requireContext())
         }
-        val projectDir = File(
-            DEFAULT_ROOT_DIRECTORY,
-            FileMetaDataExtractor.encodeSpecialCharsForFileSystem(currentProject)
-        )
-        CoroutineScope(Dispatchers.IO).launch {
-            loadProject(projectDir, requireContext())
+        val name = currentProject ?: return
+        val projectDir = File(DEFAULT_ROOT_DIRECTORY, FileMetaDataExtractor.encodeSpecialCharsForFileSystem(name))
+        val app = requireContext().applicationContext
+        val previous = preload
+        preload = viewLifecycleOwner.lifecycleScope.launch {
+            previous?.join()
+            if (projectManager.currentProject?.directory != projectDir) {
+                withContext(Dispatchers.IO) { loadProject(projectDir, app) }
+            }
         }
         loadProjectImage()
     }
 
-    private fun loadDownloadedProject(name: String) {
+    private fun openProject(name: String, play: Boolean = false) {
+        if (opening?.isActive == true) return
+        viewModel.setIsLoading(true)
         val projectDir = File(
             DEFAULT_ROOT_DIRECTORY,
             FileMetaDataExtractor.encodeSpecialCharsForFileSystem(name)
         )
-        ProjectLoader(projectDir, requireContext())
-            .setListener(this)
-            .loadProjectAsync()
+        val app = requireContext().applicationContext
+        opening = viewLifecycleOwner.lifecycleScope.launch {
+            preload?.join()
+            val success = if (play && projectManager.currentProject?.directory == projectDir) true
+                else withContext(Dispatchers.IO) { loadProject(projectDir, app) }
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                viewModel.setIsLoading(false)
+                return@launch
+            }
+            if (success && play) {
+                viewModel.setIsLoading(false)
+                StageActivity.handlePlayButton(projectManager, requireActivity())
+            } else {
+                onLoadFinished(success)
+            }
+        }
     }
 
     override fun onLoadFinished(success: Boolean) {
+        if (!isAdded || _binding == null) return
         if (success) {
             val intent = Intent(activity, ProjectActivity::class.java)
             intent.putExtra(
@@ -259,15 +274,8 @@ class MainMenuFragment : Fragment(),
     }
 
     override fun onProjectClick(projectData: ProjectData?) {
-        viewModel.setIsLoading(true)
-        val projectDir = File(
-            DEFAULT_ROOT_DIRECTORY,
-            FileMetaDataExtractor
-                .encodeSpecialCharsForFileSystem(projectData!!.name)
-        )
-        ProjectLoader(projectDir, requireContext())
-            .setListener(this)
-            .loadProjectAsync()
+        if (projectData == null || viewModel.isLoading().value == true) return
+        openProject(projectData.name)
     }
 
     fun refreshData() {
@@ -275,41 +283,27 @@ class MainMenuFragment : Fragment(),
     }
 
     override fun onClick(view: View) {
+        if (viewModel.isLoading().value == true) return
         when (view.id) {
             R.id.image_view,
             R.id.projectImageView,
-            R.id.editProject -> {
-                viewModel.setIsLoading(true)
-                val projectDir = File(
-                    DEFAULT_ROOT_DIRECTORY,
-                    FileMetaDataExtractor.encodeSpecialCharsForFileSystem(currentProject)
-                )
-                ProjectLoader(projectDir, requireContext())
-                    .setListener(this)
-                    .loadProjectAsync()
-            }
+            R.id.editProject -> openProject(currentProject ?: Utils.getCurrentProjectName(requireContext()) ?: return)
 
             R.id.newProjectFloatingActionButton -> {
                 val dialog = NewProjectDialogFragment()
                 dialog.show(parentFragmentManager, NewProjectDialogFragment.TAG)
             }
 
-            R.id.playProject -> {
-                viewModel.setIsLoading(true)
-                StageActivity.handlePlayButton(projectManager, activity)
-            }
+            R.id.playProject -> openProject(currentProject ?: Utils.getCurrentProjectName(requireContext()) ?: return, play = true)
 
             R.id.myProjectsTextView -> {
-                viewModel.setIsLoading(true)
                 startActivity(Intent(activity, ProjectListActivity::class.java))
             }
 
             R.id.featuredProjectsTextView -> {
-                viewModel.setIsLoading(true)
                 startActivity(Intent(activity, WebViewActivity::class.java))
             }
             R.id.featuredProjectsTextView2 -> {
-                viewModel.setIsLoading(true)
                 val webIntent = Intent(activity, WebViewActivity::class.java)
                 webIntent.putExtra(WebViewActivity.INTENT_PARAMETER_URL, FlavoredConstants.COMMUNITY_URL)
                 startActivity(webIntent)
@@ -329,7 +323,6 @@ class MainMenuFragment : Fragment(),
     private fun openWebView(url: String?) {
         val webViewActivityIntent = Intent(activity, WebViewActivity::class.java)
         webViewActivityIntent.putExtra(WebViewActivity.INTENT_PARAMETER_URL, url)
-        viewModel.setIsLoading(true)
         startActivity(webViewActivityIntent)
     }
 

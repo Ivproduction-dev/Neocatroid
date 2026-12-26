@@ -27,12 +27,9 @@ import android.util.Log
 import android.view.Menu
 import android.graphics.Rect
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.AccelerateInterpolator
-import android.view.animation.DecelerateInterpolator
+import org.catrobat.catroid.ui.animation.EditorMotion
 import android.widget.FrameLayout
 import androidx.annotation.PluralsRes
 import androidx.appcompat.app.AppCompatActivity
@@ -102,30 +99,21 @@ class SceneListFragment : RecyclerViewFragment<Scene?>(),
 
     fun animateSceneAppearance(sceneName: String) {
         recyclerView.post {
+            if (view == null) return@post
             val position = adapter.items.indexOfFirst { it?.name == sceneName }
             if (position < 0) return@post
             recyclerView.scrollToPosition(position)
             recyclerView.post {
                 val itemView = recyclerView.findViewHolderForAdapterPosition(position)?.itemView
                     ?: return@post
-                itemView.alpha = 0f
-                itemView.scaleX = 0.94f
-                itemView.scaleY = 0.94f
-                itemView.animate()
-                    .alpha(1f)
-                    .scaleX(1f)
-                    .scaleY(1f)
-                    .setDuration(240L)
-                    .setInterpolator(DecelerateInterpolator())
-                    .start()
+                EditorMotion.from(itemView.context).revealRow(itemView)
             }
         }
     }
 
     private fun shatterScenes(selectedItems: List<Scene?>, then: () -> Unit) {
         val layer = particleLayer
-        var animated = false
-        for (item in selectedItems) {
+        for (item in selectedItems.take(6)) {
             val position = adapter.items.indexOf(item)
             val itemView = if (position >= 0) {
                 recyclerView.findViewHolderForAdapterPosition(position)?.itemView
@@ -133,33 +121,16 @@ class SceneListFragment : RecyclerViewFragment<Scene?>(),
                 null
             }
             if (itemView != null && layer != null) {
-                animated = true
-                itemView.animate()
-                    .scaleX(1.02f)
-                    .scaleY(1.02f)
-                    .setDuration(60L)
-                    .setInterpolator(DecelerateInterpolator())
-                    .withEndAction {
-                        NeoShatter.spawn(layer, itemView, 24)
-                        itemView.animate()
-                            .alpha(0f)
-                            .scaleX(0.92f)
-                            .scaleY(0.92f)
-                            .setDuration(140L)
-                            .setInterpolator(AccelerateInterpolator())
-                            .start()
-                    }
-                    .start()
+                NeoShatter.spawn(layer, itemView, 24)
             }
         }
-        if (animated) {
-            Handler(Looper.getMainLooper()).postDelayed(then, 260L)
-        } else {
-            then()
-        }
+        then()
     }
 
+    private var enteringScene = false
+
     override fun onResume() {
+        enteringScene = false
         super.onResume()
         clearDeckShuffleReturnAnchor()
         val currentProject = projectManager.currentProject ?: return
@@ -376,6 +347,7 @@ class SceneListFragment : RecyclerViewFragment<Scene?>(),
     }
 
     override fun onItemClick(item: Scene?, selectionManager: MultiSelectionManager?) {
+        if (enteringScene) return
         when (actionModeType) {
             RENAME -> {
                 super.onItemClick(item, null)
@@ -401,6 +373,7 @@ class SceneListFragment : RecyclerViewFragment<Scene?>(),
                 } else {
                     null
                 }
+                enteringScene = true
                 rememberDeckShuffleReturnAnchor(anchorView, recyclerView)
                 markPendingDeckShuffleIn(RecyclerViewFragment.DECK_SHUFFLE_TARGET_SPRITE, -1)
                 animateDeckShuffleOut(anchorView) {

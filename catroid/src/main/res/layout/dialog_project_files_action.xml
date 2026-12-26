@@ -33,7 +33,8 @@
                 android:background="@drawable/bg_project_files_loading_circle"
                 android:importantForAccessibility="no" />
 
-            <com.google.android.material.loadingindicator.LoadingIndicator
+            <org.catrobat.catroid.ui.animation.NeoLoadingIndicator
+                android:importantForAccessibility="no"
                 android:id="@+id/action_overlay_indicator"
                 android:layout_width="52dp"
                 android:layout_height="52dp"
@@ -46,10 +47,10 @@
         <TextView
             android:id="@+id/action_overlay_phrase"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
             android:layout_marginTop="48dp"
             android:gravity="center"
-            android:maxLines="2"
             android:textColor="@color/solid_white"
             android:textSize="15sp"
             android:visibility="invisible" />

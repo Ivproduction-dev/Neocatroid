@@ -65,7 +65,7 @@
             app:layout_constraintTop_toBottomOf="@id/file_name"
             app:layout_constraintBottom_toBottomOf="parent"/>
 
-        <ImageButton
+        <org.catrobat.catroid.ui.animation.PressMenuButton
             android:id="@+id/file_menu_button"
             android:layout_width="40dp"
             android:layout_height="40dp"

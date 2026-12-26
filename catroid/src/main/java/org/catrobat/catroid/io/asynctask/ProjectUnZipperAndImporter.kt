@@ -54,6 +54,8 @@ import org.xmlpull.v1.XmlPullParserFactory
 import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.util.concurrent.atomic.AtomicReference
 
 private val TAG = ProjectUnZipperAndImporter::class.java.simpleName
 
@@ -67,6 +69,20 @@ sealed class ImportResult {
     object LockedProject : ImportResult()
     data class BakedProject(val projectDir: File) : ImportResult()
     data class UnsupportedVersion(val version: Double, val projectDir: File?) : ImportResult()
+}
+
+// Only the temporary copy can be discarded. Installing it in the project list is irreversible.
+internal class ImportCancellation {
+    private enum class State { PREPARING, CANCELLED, INSTALLING }
+    private val state = AtomicReference(State.PREPARING)
+
+    val cancelled get() = state.get() == State.CANCELLED
+    fun checkCancelled() {
+        if (cancelled) throw InterruptedIOException("Import cancelled")
+    }
+
+    fun request() = state.compareAndSet(State.PREPARING, State.CANCELLED)
+    fun beginInstall() = state.compareAndSet(State.PREPARING, State.INSTALLING) || state.get() == State.INSTALLING
 }
 
 class ProjectUnZipperAndImporter @JvmOverloads constructor(
@@ -83,6 +99,8 @@ class ProjectUnZipperAndImporter @JvmOverloads constructor(
 ) {
 
 
+
+    internal val cancellation = ImportCancellation()
 
     fun reportProgress(percent: Int, detail: String) {
         onProgress?.invoke(percent, detail)
@@ -126,45 +144,48 @@ class ProjectUnZipperAndImporter @JvmOverloads constructor(
     }
 
     fun unZipAndImportFromUris(uris: List<Uri>) {
-        scope.launch {
-            try {
-                Log.d(TAG, "Starting import from URIs...")
-                val result = if (uris.isNotEmpty()) {
-                    val cachedFile = copyUrisToCache(uris)
-                    if (cachedFile != null) {
-                        Log.d(TAG, "Copy success, starting unzip: ${cachedFile.absolutePath}")
-                        unzipAndImportProject(cachedFile)
-                    } else {
-                        Log.e(TAG, "No valid file could be copied to cache")
-                        ImportResult.Failure
-                    }
-                } else {
-                    ImportResult.Failure
-                }
-                withContext(Dispatchers.Main) {
-                    onImportFinished(result)
+        scope.launch(Dispatchers.IO) {
+            val result = try {
+                importFirstArchive(uris)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!cancellation.cancelled) Log.e(TAG, "Cannot import project", e)
+                ImportResult.Failure
             }
-        } catch (e: Throwable) {
-            Log.e(TAG, "CRITICAL ERROR during import from URIs: ${e.message}", e)
-            withContext(Dispatchers.Main) {
-                onImportFinished(ImportResult.Failure)
-            }
-        }
+            withContext(Dispatchers.Main) { onImportFinished(result) }
         }
     }
 
-    private fun copyUrisToCache(uris: List<Uri>): File? {
-        val resolver = contentResolver ?: return null
+    private fun importFirstArchive(uris: List<Uri>): ImportResult {
+        val resolver = contentResolver ?: return ImportResult.Failure
         for (uri in uris) {
+            cancellation.checkCancelled()
             val fileName = StorageOperations.resolveFileName(resolver, uri)
             if (!isValidImportExtension(fileName)) continue
             reportProgress(0, "import_step_prepare")
-            reportProgress(7, "import_step_prepare")
-            val cachedFile = StorageOperations.copyUriToDir(resolver, uri, CACHE_DIRECTORY, fileName)
-            reportProgress(14, "import_step_prepare")
-            return cachedFile
+            val archive = File.createTempFile("import-", ".${File(fileName).extension}", CACHE_DIRECTORY)
+            try {
+                val input = resolver.openInputStream(uri) ?: throw IOException("Cannot read project archive")
+                input.use { source ->
+                    archive.outputStream().use { dest ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            cancellation.checkCancelled()
+                            val count = source.read(buffer)
+                            if (count < 0) break
+                            dest.write(buffer, 0, count)
+                        }
+                    }
+                }
+                cancellation.checkCancelled()
+                reportProgress(14, "import_step_prepare")
+                return unzipAndImportProject(archive)
+            } finally {
+                archive.delete()
+            }
         }
-        return null
+        return ImportResult.Failure
     }
 
     companion object {
@@ -183,6 +204,8 @@ class ProjectUnZipperAndImporter @JvmOverloads constructor(
 private fun ProjectUnZipperAndImporter.unzipAndImportProject(projectZipFile: File): ImportResult {
     val tempDirName = StorageOperations.getSanitizedFileName(projectZipFile.name) + "_temp_import"
     val cachedProjectDir = File(CACHE_DIRECTORY, tempDirName)
+    var keepDirectory = false
+    var decrypted: File? = null
     return try {
         if (cachedProjectDir.isDirectory) { StorageOperations.deleteDir(cachedProjectDir) }
         val requiredCacheSpace = estimateRequiredCacheSpace(projectZipFile)
@@ -207,6 +230,7 @@ private fun ProjectUnZipperAndImporter.unzipAndImportProject(projectZipFile: Fil
         if (ProjectCrypto.isPasswordContainer(projectZipFile)) {
             reportProgress(5, "import_step_decrypt")
             val decryptedFile = File(CACHE_DIRECTORY, tempDirName + "_protected_decrypted.zip")
+            decrypted = decryptedFile
             if (!ProjectCrypto.decryptPasswordContainer(projectZipFile, decryptedFile)) {
                 Log.e(TAG, "Failed to decrypt protected project container")
                 return@unzipAndImportProject ImportResult.Failure
@@ -220,6 +244,7 @@ private fun ProjectUnZipperAndImporter.unzipAndImportProject(projectZipFile: Fil
                 return@unzipAndImportProject ImportResult.WrongPassword
             }
             val decryptedFile = File(CACHE_DIRECTORY, tempDirName + "_decrypted.zip")
+            decrypted = decryptedFile
             if (!ProjectCrypto.decrypt(projectZipFile, decryptedFile, key)) {
                 Log.e(TAG, "Failed to decrypt project (wrong password?)")
                 return@unzipAndImportProject ImportResult.WrongPassword
@@ -227,16 +252,17 @@ private fun ProjectUnZipperAndImporter.unzipAndImportProject(projectZipFile: Fil
             fileToUnzip = decryptedFile
         }
 
-        val zipArchiver = ZipArchiver()
-        zipArchiver.unzip(fileToUnzip, cachedProjectDir, object : ZipArchiver.UnzipProgressListener {
+        cancellation.checkCancelled()
+        ZipArchiver().unzip(fileToUnzip, cachedProjectDir, object : ZipArchiver.UnzipProgressListener {
+            override fun checkCancelled() = cancellation.checkCancelled()
+
             override fun onProgress(percent: Int, filesDone: Int, totalFiles: Int, currentFile: String) {
-                val overallPercent = 15 + (percent * 10 / 100)
-                reportProgress(overallPercent, "import_step_unzip|$filesDone|$totalFiles|$currentFile")
+                reportProgress(15 + percent / 10, "import_step_unzip|$filesDone|$totalFiles|$currentFile")
             }
         })
-        if (fileToUnzip != projectZipFile) { fileToUnzip.delete() }
+        cancellation.checkCancelled()
         org.catrobat.catroid.io.DedupManifestApplier.apply(cachedProjectDir)
-
+        cancellation.checkCancelled()
         try {
             org.catrobat.catroid.utils.MatryoshkaManager.unpackIfMatryoshka(cachedProjectDir)
         } catch (e: Exception) {
@@ -244,25 +270,30 @@ private fun ProjectUnZipperAndImporter.unzipAndImportProject(projectZipFile: Fil
         }
         // Подпись автора только помечается, импорт не блокируется ни для
         // старых проектов без подписи, ни для битой подписи
+        cancellation.checkCancelled()
         showAuthorSignatureMark(cachedProjectDir)
         val codeXml = File(cachedProjectDir, Constants.CODE_XML_FILE_NAME)
         val initLunoTxt = File(cachedProjectDir, "init.luno.txt")
         val initLunoBin = File(cachedProjectDir, "init.bin")
 
         if (codeXml.exists()) {
-            val appVersion = readApplicationVersion(codeXml)
+            val appVersion = if (projectZipFile.name.endsWith(Constants.OLD_CATROBAT_EXTENSION, true)) {
+                codeXml.inputStream().use { readApplicationVersion(it, cancellation) }
+            } else null
             if (appVersion != null &&
-                projectZipFile.name.endsWith(Constants.OLD_CATROBAT_EXTENSION, true) &&
                 isUnsupportedVersion(appVersion)
             ) {
                 Log.e(TAG, "Unsupported .newtrobat application version: $appVersion")
+                if (!cancellation.beginInstall()) throw IOException("Import cancelled")
+                keepDirectory = true
                 return@unzipAndImportProject ImportResult.UnsupportedVersion(appVersion.toDoubleOrNull() ?: 0.0, cachedProjectDir)
             }
             reportProgress(25, "import_step_scanning")
-            val entries = scanProjectEntries(codeXml)
+            val entries = codeXml.inputStream().use { scanProjectEntries(it, cancellation) }
             val totalEntries = entries.size.coerceAtLeast(1)
             var current = 0
             for ((sceneName, spriteName) in entries) {
+                cancellation.checkCancelled()
                 current++
                 val pct = 25 + (current * 45 / totalEntries)
                 val detail = if (spriteName != null) {
@@ -273,16 +304,17 @@ private fun ProjectUnZipperAndImporter.unzipAndImportProject(projectZipFile: Fil
                 reportProgress(pct, detail)
             }
 
+            if (!cancellation.beginInstall()) throw IOException("Import cancelled")
             reportProgress(75, "import_step_copy")
             if (importStandardProject(cachedProjectDir) != null) {
                 reportProgress(100, "import_step_finish")
-                // importStandardProject мог переименовать папку, а не скопировать
-                if (cachedProjectDir.exists()) StorageOperations.deleteDir(cachedProjectDir)
                 ImportResult.Success
             } else { ImportResult.Failure }
         } else if (initLunoTxt.exists() || initLunoBin.exists()) {
+            if (!cancellation.beginInstall()) throw IOException("Import cancelled")
             Log.d(TAG, "Detected baked project in: ${cachedProjectDir.absolutePath}")
             reportProgress(100, "import_step_finish")
+            keepDirectory = true
             ImportResult.BakedProject(cachedProjectDir)
         } else {
             reportProgress(100, "import_step_finish")
@@ -290,11 +322,11 @@ private fun ProjectUnZipperAndImporter.unzipAndImportProject(projectZipFile: Fil
             ImportResult.Failure
         }
     } catch (e: Throwable) {
-        Log.e(TAG, "Cannot unzip project ${projectZipFile.name}: ${e.javaClass.simpleName}: ${e.message}", e)
-        try {
-            if (cachedProjectDir.exists()) StorageOperations.deleteDir(cachedProjectDir)
-        } catch (_: Exception) {}
+        if (!cancellation.cancelled) Log.e(TAG, "Cannot unzip project ${projectZipFile.name}: ${e.javaClass.simpleName}: ${e.message}", e)
         ImportResult.Failure
+    } finally {
+        decrypted?.delete()
+        if (!keepDirectory && cachedProjectDir.exists()) cachedProjectDir.deleteRecursively()
     }
 }
 
@@ -330,12 +362,12 @@ private fun sumUncompressedZipSizes(zipFile: File): Long {
     }
 }
 
-private fun scanProjectEntries(codeXml: File): List<Pair<String, String?>> {
+private fun scanProjectEntries(input: FileInputStream, cancellation: ImportCancellation): List<Pair<String, String?>> {
     val entries = mutableListOf<Pair<String, String?>>()
     try {
         val factory = XmlPullParserFactory.newInstance()
         val parser = factory.newPullParser()
-        parser.setInput(FileInputStream(codeXml), "UTF-8")
+        parser.setInput(input, "UTF-8")
 
         var currentSceneName: String? = null
         var depth = 0
@@ -343,6 +375,7 @@ private fun scanProjectEntries(codeXml: File): List<Pair<String, String?>> {
         var inSpriteList = false
 
         while (parser.eventType != XmlPullParser.END_DOCUMENT) {
+            cancellation.checkCancelled()
             when (parser.eventType) {
                 XmlPullParser.START_TAG -> {
                     val tagName = parser.name
@@ -378,6 +411,8 @@ private fun scanProjectEntries(codeXml: File): List<Pair<String, String?>> {
             }
             parser.next()
         }
+    } catch (e: InterruptedIOException) {
+        throw e
     } catch (e: Exception) {
         Log.e(TAG, "Failed to scan project XML", e)
     }
@@ -454,25 +489,18 @@ private fun ProjectUnZipperAndImporter.normalizeProject(projectDir: File) {
 
 private fun warmUpBricks(project: Project, context: Context) {
     val projectManager = ProjectManager.getInstance()
-    val previousProject = projectManager.getCurrentProject()
-    val previousScene = projectManager.getCurrentlyEditedScene()
-    val previousSprite = projectManager.getCurrentSprite()
-
-    projectManager.setCurrentProject(project)
-
+    val themedContext = android.view.ContextThemeWrapper(context, R.style.Catroid)
     var brickCount = 0
-    try {
-        for (scene in project.sceneList) {
-            projectManager.setCurrentlyEditedScene(scene)
-            for (sprite in scene.spriteList) {
-                projectManager.setCurrentSprite(sprite)
+    for (scene in project.sceneList) {
+        for (sprite in scene.spriteList) {
+            projectManager.withBrickPreview(project, scene, sprite) {
                 for (script in sprite.scriptList) {
                     for (brick in script.brickList) {
                         if (brick == null) {
                             continue
                         }
                         try {
-                            brick.getView(context)
+                            brick.getView(themedContext)
                             brickCount++
                         } catch (t: Throwable) {
                             Log.w(TAG, "Brick warm-up failed for ${brick.javaClass.simpleName}: ${t.message}")
@@ -481,16 +509,8 @@ private fun warmUpBricks(project: Project, context: Context) {
                 }
             }
         }
-        Log.d(TAG, "Warm-up completed for $brickCount bricks")
-    } finally {
-        if (previousProject == null) {
-            projectManager.resetProjectManager()
-        } else {
-            projectManager.setCurrentProject(previousProject)
-            previousScene?.let { projectManager.setCurrentlyEditedScene(it) }
-            previousSprite?.let { projectManager.setCurrentSprite(it) }
-        }
     }
+    Log.d(TAG, "Warm-up completed for $brickCount bricks")
 }
 
 private fun getProjectName(projectDir: File): String? {
@@ -507,13 +527,14 @@ private fun getProjectName(projectDir: File): String? {
     }
 }
 
-private fun readApplicationVersion(codeXml: File): String? {
+private fun readApplicationVersion(input: FileInputStream, cancellation: ImportCancellation): String? {
     return try {
         val factory = XmlPullParserFactory.newInstance()
         val parser = factory.newPullParser()
-        parser.setInput(FileInputStream(codeXml), "UTF-8")
+        parser.setInput(input, "UTF-8")
         var inHeader = false
         while (parser.eventType != XmlPullParser.END_DOCUMENT) {
+            cancellation.checkCancelled()
             when (parser.eventType) {
                 XmlPullParser.START_TAG -> {
                     if (parser.name == "header") inHeader = true
@@ -528,6 +549,8 @@ private fun readApplicationVersion(codeXml: File): String? {
             parser.next()
         }
         null
+    } catch (e: InterruptedIOException) {
+        throw e
     } catch (_: Exception) { null }
 }
 

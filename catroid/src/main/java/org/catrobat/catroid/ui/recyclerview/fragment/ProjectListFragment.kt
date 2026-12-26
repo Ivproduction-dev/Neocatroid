@@ -44,6 +44,7 @@ import android.widget.TextView
 import android.text.InputType
 import androidx.annotation.PluralsRes
 import androidx.annotation.RequiresApi
+import androidx.fragment.app.viewModels
 import androidx.lifecycle.lifecycleScope
 import io.noties.markwon.Markwon
 import io.noties.markwon.image.ImagesPlugin
@@ -68,7 +69,8 @@ import org.catrobat.catroid.io.asynctask.ProjectCopier
 import org.catrobat.catroid.io.asynctask.ProjectLoader
 import org.catrobat.catroid.io.asynctask.ProjectLoader.ProjectLoadListener
 import org.catrobat.catroid.io.asynctask.ProjectRenamer
-import org.catrobat.catroid.io.asynctask.ProjectUnZipperAndImporter
+import org.catrobat.catroid.io.asynctask.ImportResult
+import org.catrobat.catroid.ui.recyclerview.viewmodel.ProjectImportViewModel
 import org.catrobat.catroid.libraries.LibraryManager
 import org.catrobat.catroid.libraryeditor.data.LibraryEditorActivity
 import org.catrobat.catroid.stage.StageActivity
@@ -95,7 +97,9 @@ import java.io.IOException
 class ProjectListFragment : RecyclerViewFragment<ProjectData?>(), ProjectLoadListener {
     private var filesForUnzipAndImportTask: ArrayList<File>? = null
     private var hasUnzipAndImportTaskFinished = false
-    private var importTask: ProjectUnZipperAndImporter? = null
+    private val importModel: ProjectImportViewModel by viewModels()
+    private var importProgress: AlertDialog? = null
+    private var importPrompt: AlertDialog? = null
     private var lastUnreadableProjectCount = 0
 
     private val projectManager: ProjectManager by inject()
@@ -104,8 +108,33 @@ class ProjectListFragment : RecyclerViewFragment<ProjectData?>(), ProjectLoadLis
         super.onActivityCreated(savedInstance)
         filesForUnzipAndImportTask = ArrayList()
         hasUnzipAndImportTaskFinished = true
-        if (arguments != null) {
-            importProject(requireArguments().getParcelable("intent"))
+        importModel.progress.observe(viewLifecycleOwner) { progress ->
+            if (progress == null) {
+                importProgress?.dismiss()
+                importProgress = null
+            } else {
+                showImportProgress(progress)
+            }
+        }
+        importModel.result.observe(viewLifecycleOwner) { result ->
+            if (result == null) return@observe
+            if (result is ImportResult.UnsupportedVersion) {
+                showUnsupportedVersionDialog()
+                return@observe
+            }
+            val cancelled = importModel.cancelled
+            importModel.consumeResult()
+            if (cancelled) {
+                setShowProgressBar(false)
+                ToastUtil.showInfoLong(requireContext(), getString(R.string.import_cancelled))
+            } else {
+                onImportProjectFinished(result)
+            }
+        }
+        importModel.awaitingPassword?.let { showEncryptedImportDialog(it) }
+        arguments?.getParcelable<Intent>("intent")?.let { pending ->
+            arguments?.remove("intent")
+            importProject(pending)
         }
         if (requireActivity().intent?.hasExtra(ProjectListActivity.IMPORT_LOCAL_INTENT) == true) {
             adapter.showSettings = false
@@ -149,15 +178,15 @@ class ProjectListFragment : RecyclerViewFragment<ProjectData?>(), ProjectLoadLis
         }
     }
 
-    private fun showUnsupportedVersionDialog(result: org.catrobat.catroid.io.asynctask.ImportResult.UnsupportedVersion) {
-        AlertDialog.Builder(requireContext())
+    private fun showUnsupportedVersionDialog() {
+        importPrompt = AlertDialog.Builder(requireContext())
             .setTitle(R.string.unsupported_version_dialog_title)
             .setMessage(R.string.unsupported_version_dialog_message)
             .setPositiveButton(R.string.unsupported_version_skip) { _, _ ->
-                result.projectDir?.let { importTask?.continueImport(it) }
+                importModel.resolveVersion(true)
             }
             .setNegativeButton(R.string.unsupported_version_cancel) { _, _ ->
-                result.projectDir?.let { importTask?.cancelImport(it) }
+                importModel.resolveVersion(false)
                 ToastUtil.showError(requireContext(), R.string.import_cancelled)
             }
             .setCancelable(false)
@@ -329,7 +358,6 @@ class ProjectListFragment : RecyclerViewFragment<ProjectData?>(), ProjectLoadLis
     }
 
     private fun showImportChooser() {
-        setShowProgressBar(true)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             importUsingSystemFilePicker()
         } else {
@@ -395,6 +423,7 @@ class ProjectListFragment : RecyclerViewFragment<ProjectData?>(), ProjectLoadLis
             importProjectUris(uris)
         } catch (e: IOException) {
             Log.e(TAG, "Cannot resolve project to import.", e)
+            onImportError()
         }
     }
 
@@ -435,138 +464,89 @@ class ProjectListFragment : RecyclerViewFragment<ProjectData?>(), ProjectLoadLis
 
         if (fileName.endsWith(Constants.NPC_EXTENSION, ignoreCase = true)
             || fileName.endsWith(".ncp", ignoreCase = true)) {
-            showEncryptedImportDialog(firstUri, uris)
+            importModel.awaitingPassword = uris
+            showEncryptedImportDialog(uris)
         } else {
-            doImportWithUris(uris, null)
+            importModel.start(requireContext(), uris, fileName, null)
         }
     }
 
-    private fun showEncryptedImportDialog(encryptedUri: Uri, uris: ArrayList<Uri>) {
+    private fun showEncryptedImportDialog(uris: List<Uri>) {
         val builder = AlertDialog.Builder(requireContext())
         builder.setTitle(R.string.import_protected_title)
-        val fileName = StorageOperations.resolveFileName(requireActivity().contentResolver, encryptedUri)
+        val fileName = StorageOperations.resolveFileName(requireActivity().contentResolver, uris.first())
         builder.setMessage(getString(R.string.import_protected_name, fileName))
         val input = EditText(requireContext())
         input.hint = getString(R.string.import_password_hint)
         input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         builder.setView(input)
-        builder.setPositiveButton(R.string.import_encrypted_action) { _, _ ->
+        builder.setPositiveButton(R.string.import_encrypted_action, null)
+        builder.setNegativeButton(R.string.cancel) { _, _ -> importModel.awaitingPassword = null }
+        builder.setOnCancelListener { importModel.awaitingPassword = null }
+        val prompt = builder.show()
+        importPrompt = prompt
+        prompt.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
             val password = input.text.toString()
             if (password.isEmpty()) {
                 ToastUtil.showError(requireContext(), R.string.password_empty)
-                return@setPositiveButton
+                return@setOnClickListener
             }
-            doImportWithUris(uris, password)
+            prompt.dismiss()
+            importModel.start(requireContext(), uris, fileName, password)
         }
-        builder.setNegativeButton(R.string.cancel, null)
-        builder.show()
     }
 
-    private fun doImportWithUris(uris: List<Uri>, password: String?) {
-        val context = requireContext()
-        val dialogView = layoutInflater.inflate(R.layout.dialog_import_progress, null)
-        val titleView = dialogView.findViewById<TextView>(R.id.dialog_import_title)
-        val nameView = dialogView.findViewById<TextView>(R.id.dialog_import_project_name)
-        val progressBar = dialogView.findViewById<ProgressBar>(R.id.dialog_import_progress_bar)
-        val percentView = dialogView.findViewById<TextView>(R.id.dialog_import_percent)
-        val detailsBtn = dialogView.findViewById<Button>(R.id.dialog_import_details_btn)
-        val detailText = dialogView.findViewById<TextView>(R.id.dialog_import_detail_text)
-
-        val firstUri = uris.firstOrNull()
-        val projectFileName = firstUri?.let { StorageOperations.resolveFileName(requireActivity().contentResolver, it) } ?: ""
-
-        titleView.text = getString(R.string.import_progress_title)
-        nameView.text = projectFileName
-
-        var detailsExpanded = false
-        detailsBtn.setOnClickListener {
-            detailsExpanded = !detailsExpanded
-            detailText.visibility = if (detailsExpanded) View.VISIBLE else View.GONE
-            detailsBtn.setText(if (detailsExpanded) R.string.import_progress_hide_details else R.string.import_progress_details)
-        }
-
-        progressBar.progress = 0
-        percentView.text = "0%"
-
-        val dialog = AlertDialog.Builder(context)
-            .setView(dialogView)
+    private fun showImportProgress(progress: ProjectImportViewModel.Progress) {
+        val dialog = importProgress ?: AlertDialog.Builder(requireContext())
+            .setView(R.layout.dialog_import_progress)
             .setCancelable(false)
-            .show()
+            .show().also { created ->
+                importProgress = created
+                created.findViewById<TextView>(R.id.dialog_import_project_name)?.text = progress.name
+                created.findViewById<Button>(R.id.dialog_import_details_btn)?.setOnClickListener {
+                    importModel.detailsExpanded = !importModel.detailsExpanded
+                    importModel.progress.value?.let(::showImportProgress)
+                }
+                created.findViewById<Button>(R.id.dialog_import_cancel_btn)?.setOnClickListener {
+                    it.isEnabled = false
+                    importModel.cancel()
+                }
+            }
+        val expanded = importModel.detailsExpanded
+        dialog.findViewById<TextView>(R.id.dialog_import_title)?.setText(
+            if (importModel.cancelled) R.string.editor_import_cancelling else R.string.import_progress_title)
+        dialog.findViewById<Button>(R.id.dialog_import_cancel_btn)?.isEnabled = !importModel.cancelled && progress.percent < 75
+        dialog.findViewById<ProgressBar>(R.id.dialog_import_progress_bar)?.progress = progress.percent
+        dialog.findViewById<TextView>(R.id.dialog_import_percent)?.text = "${progress.percent}%"
+        dialog.findViewById<Button>(R.id.dialog_import_details_btn)?.setText(
+            if (expanded) R.string.import_progress_hide_details else R.string.import_progress_details)
+        dialog.findViewById<TextView>(R.id.dialog_import_detail_text)?.apply {
+            visibility = if (expanded) View.VISIBLE else View.GONE
+            if (expanded) text = progress.detail.lines().joinToString("\n") { line ->
+                val fields = line.split('|', limit = 4)
+                when (fields[0]) {
+                    "scene" -> getString(R.string.import_step_scene, line.substringAfter('|'))
+                    "sprite" -> getString(R.string.import_step_sprite, line.substringAfter('|'))
+                    "import_step_unzip" -> if (fields.size == 4) getString(R.string.import_step_unzip_progress,
+                        fields[1].toIntOrNull() ?: 0, fields[2].toIntOrNull() ?: 0, fields[3])
+                        else getString(R.string.import_step_unzip)
+                    "import_step_prepare" -> getString(R.string.import_step_prepare)
+                    "import_step_decrypt" -> getString(R.string.import_step_decrypt)
+                    "import_step_scanning" -> getString(R.string.import_step_scanning)
+                    "import_step_copy" -> getString(R.string.import_step_copy)
+                    "import_step_finish" -> getString(R.string.import_step_finish)
+                    else -> line
+                }
+            }
+        }
+    }
 
-        val importer = ProjectUnZipperAndImporter(
-            onImportFinished = { result ->
-                if (isAdded) {
-                    try {
-                        dialog.dismiss()
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Could not dismiss import dialog", e)
-                    }
-                    if (result is org.catrobat.catroid.io.asynctask.ImportResult.UnsupportedVersion) {
-                        showUnsupportedVersionDialog(result)
-                    } else {
-                        onImportProjectFinished(result)
-                    }
-                }
-            },
-            password = password,
-            onProgress = { percent, detail ->
-                activity?.runOnUiThread {
-                    if (!isAdded) return@runOnUiThread
-                    progressBar.progress = percent
-                    percentView.text = "$percent%"
-                    val sb = StringBuilder()
-                    val lines = detail.split("\n")
-                    for (line in lines) {
-                        val trimmed = line.trim()
-                        if (trimmed.startsWith("scene|")) {
-                            val sceneName = trimmed.removePrefix("scene|")
-                            if (sb.isNotEmpty()) sb.append("\n")
-                            sb.append(getString(R.string.import_step_scene, sceneName))
-                        } else if (trimmed.startsWith("sprite|")) {
-                            val spriteName = trimmed.removePrefix("sprite|")
-                            sb.append("\n")
-                            sb.append(getString(R.string.import_step_sprite, spriteName))
-                        } else if (trimmed.startsWith("import_step_unzip|")) {
-                            val parts = trimmed.split("\\|".toRegex())
-                            if (parts.size >= 4) {
-                                val filesDone = parts[1].toIntOrNull() ?: 0
-                                val totalFiles = parts[2].toIntOrNull() ?: 0
-                                val currentFile = parts[3]
-                                sb.append(getString(R.string.import_step_unzip_progress, filesDone, totalFiles, currentFile))
-                            } else {
-                                if (sb.isNotEmpty()) sb.append("\n")
-                                sb.append(getString(R.string.import_step_unzip))
-                            }
-                        } else {
-                            val resId = when (trimmed) {
-                                "import_step_prepare" -> R.string.import_step_prepare
-                                "import_step_decrypt" -> R.string.import_step_decrypt
-                                "import_step_unzip" -> R.string.import_step_unzip
-                                "import_step_scanning" -> R.string.import_step_scanning
-                                "import_step_copy" -> R.string.import_step_copy
-                                "import_step_finish" -> R.string.import_step_finish
-                                else -> 0
-                            }
-                            if (resId != 0) {
-                                if (sb.isNotEmpty()) sb.append("\n")
-                                sb.append(getString(resId))
-                            } else if (trimmed.isNotBlank()) {
-                                if (sb.isNotEmpty()) sb.append("\n")
-                                sb.append(trimmed)
-                            }
-                        }
-                    }
-                    detailText.text = sb.toString()
-                    if (detailsExpanded) {
-                        detailText.visibility = View.VISIBLE
-                    }
-                }
-            },
-            contentResolver = context.contentResolver,
-            importContext = context
-        )
-        importTask = importer
-        importer.unZipAndImportFromUris(uris)
+    override fun onDestroyView() {
+        importPrompt?.dismiss()
+        importPrompt = null
+        importProgress?.dismiss()
+        importProgress = null
+        super.onDestroyView()
     }
 
     private fun isValidNewStructure(projectDir: File): Boolean {
@@ -682,6 +662,7 @@ class ProjectListFragment : RecyclerViewFragment<ProjectData?>(), ProjectLoadLis
     }
 
     override fun onLoadFinished(success: Boolean) {
+        if (!isAdded || view == null) return
         try {
             if (success) {
                 val intent = Intent(requireContext(), ProjectActivity::class.java)
@@ -695,6 +676,7 @@ class ProjectListFragment : RecyclerViewFragment<ProjectData?>(), ProjectLoadLis
                 ToastUtil.showError(requireContext(), R.string.error_load_project)
             }
         } catch (e: Exception) {
+            setShowProgressBar(false)
             ToastUtil.showError(CatroidApplication.getAppContext(), "Something went wrong")
             e.printStackTrace()
         }
@@ -724,8 +706,8 @@ class ProjectListFragment : RecyclerViewFragment<ProjectData?>(), ProjectLoadLis
                 return
             }
             NONE -> {
-                setShowProgressBar(true)
                 val directoryFile = item?.directory ?: return
+                setShowProgressBar(true)
                 ProjectLoader(directoryFile, requireContext()).setListener(this).loadProjectAsync()
             }
             IMPORT_LOCAL -> {

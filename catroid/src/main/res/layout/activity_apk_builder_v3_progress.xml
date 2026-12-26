@@ -28,15 +28,12 @@
         android:textColor="@color/solid_white"
         android:layout_marginBottom="14dp" />
 
-    <com.google.android.material.progressindicator.LinearProgressIndicator
+    <org.catrobat.catroid.ui.animation.WaveProgressIndicator
         android:id="@+id/v3_build_progress_bar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:max="100"
         android:progress="0"
-        app:trackThickness="10dp"
-        app:trackCornerRadius="2dp"
-        app:indicatorColor="@color/solid_white"
         app:trackColor="@color/surface_card"
         android:layout_marginBottom="18dp" />
 

@@ -147,14 +147,12 @@
                     </com.google.android.material.textfield.TextInputLayout>
                 </LinearLayout>
 
-                <ProgressBar
+                <org.catrobat.catroid.ui.animation.NeoLoadingIndicator
                     android:id="@+id/git_progress_bar"
-                    style="?android:attr/progressBarStyleHorizontal"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:indeterminate="true"
+                    android:layout_height="16dp"
                     android:visibility="gone"
-                    android:indeterminateTint="@color/accent" />
+                    app:indicatorSize="16dp" />
 
             </LinearLayout>
         </LinearLayout>

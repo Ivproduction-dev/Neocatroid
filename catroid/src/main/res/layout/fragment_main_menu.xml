@@ -10,8 +10,6 @@
     android:layout_marginTop="?attr/element_spacing"
     android:layout_marginBottom="?attr/element_spacing">
 
-    <include layout="@layout/progress_bar" />
-
     <RelativeLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent">
@@ -54,7 +52,7 @@
                             android:layout_height="match_parent"
                             android:background="#33000000" />
 
-                        <ImageView
+                        <org.catrobat.catroid.ui.animation.PressImage
                             android:id="@+id/editProject"
                             android:contentDescription="@string/main_menu_continue"
                             android:layout_width="120dp"
@@ -65,7 +63,7 @@
                             android:src="@drawable/ic_edit_circle"
                             app:tint="@color/solid_white"/>
 
-                        <ImageView
+                        <org.catrobat.catroid.ui.animation.PressImage
                             android:id="@+id/playProject"
                             android:contentDescription="@string/main_menu_play"
                             android:layout_width="64dp"
@@ -176,7 +174,7 @@
             </LinearLayout>
         </androidx.core.widget.NestedScrollView>
 
-        <com.google.android.material.floatingactionbutton.FloatingActionButton
+        <org.catrobat.catroid.ui.animation.PressFab
             android:id="@+id/newProjectFloatingActionButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -190,6 +188,17 @@
             app:shapeAppearanceOverlay="@style/ShapeAppearance.NeoCatroid.FAB"
             app:fabCustomSize="65dp"
             app:elevation="6dp" />
+
+        <org.catrobat.catroid.ui.animation.NeoLoadingIndicator
+            android:id="@+id/open_project_progress"
+            android:layout_width="72dp"
+            android:layout_height="72dp"
+            android:layout_centerInParent="true"
+            android:background="@drawable/bg_project_files_loading_circle"
+            android:contentDescription="@string/loading_project"
+            android:elevation="10dp"
+            android:visibility="gone"
+            app:indicatorSize="48dp" />
 
     </RelativeLayout>
 </LinearLayout>

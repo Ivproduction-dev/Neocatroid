@@ -64,7 +64,7 @@ import org.catrobat.catroid.databinding.ActivityMainMenuBinding
 import org.catrobat.catroid.databinding.ActivityMainMenuSplashscreenBinding
 import org.catrobat.catroid.databinding.DeclinedTermsOfUseAndServiceAlertViewBinding
 import org.catrobat.catroid.databinding.PrivacyPolicyViewBinding
-import org.catrobat.catroid.databinding.ProgressBarBinding
+import org.catrobat.catroid.ui.animation.EditorMotion
 import org.catrobat.catroid.io.ProjectCrypto
 import org.catrobat.catroid.io.ZipArchiver
 import org.catrobat.catroid.io.asynctask.ProjectLoader
@@ -84,7 +84,6 @@ import org.catrobat.catroid.utils.NativeLibraryManager
 import org.catrobat.catroid.utils.ScreenValueHandler
 import org.catrobat.catroid.utils.ToastUtil
 import org.catrobat.catroid.utils.Utils
-import org.catrobat.catroid.utils.setVisibleOrGone
 import org.koin.android.ext.android.inject
 import java.io.File
 import java.io.IOException
@@ -143,7 +142,8 @@ class MainMenuActivity : BaseCastActivity(), ProjectLoadListener {
         }
 
         if (!BuildConfig.FEATURE_APK_GENERATOR_ENABLED) {
-            val startTime = System.currentTimeMillis()
+            val startTime = android.os.SystemClock.uptimeMillis()
+            val motion = EditorMotion.from(this)
 
             mainMenuBinding = ActivityMainMenuBinding.inflate(layoutInflater)
             setContentView(mainMenuBinding.root)
@@ -157,131 +157,60 @@ class MainMenuActivity : BaseCastActivity(), ProjectLoadListener {
 
             windowContent.addView(loadingBinding.root)
 
-            loadingBinding.loadingLogo.alpha = 0f
-            loadingBinding.loadingLogo.scaleX = 0.6f
-            loadingBinding.loadingLogo.scaleY = 0.6f
-            loadingBinding.loadingLogo.translationY = 80f * density
-
-            loadingBinding.loadingProgressBar.scaleX = 0f
-            loadingBinding.loadingProgressBar.alpha = 0f
-            loadingBinding.loadingProgressBar.translationY = 50f * density
-
-            loadingBinding.factTextView.alpha = 0f
-            loadingBinding.factTextView.translationY = 40f * density
-
-            val waveView = loadingBinding.loadingProgressBar as? WaveLoadingView
-
-            loadingBinding.loadingLogo.animate()
-                .alpha(1f)
-                .scaleX(1f)
-                .scaleY(1f)
-                .translationY(0f)
-                .setDuration(800)
-                .setInterpolator(android.view.animation.OvershootInterpolator(1.4f))
-                .withEndAction {
-                    val waveLocation = IntArray(2)
-                    waveView?.getLocationOnScreen(waveLocation)
-
-                    val logoLocation = IntArray(2)
-                    loadingBinding.loadingLogo.getLocationOnScreen(logoLocation)
-
-                    val logoX = logoLocation[0] + loadingBinding.loadingLogo.width / 2f - waveLocation[0]
-                    val logoY = logoLocation[1] + loadingBinding.loadingLogo.height / 2f - waveLocation[1]
-
-                    waveView?.explode(logoX, logoY, 45)
+            showRandomFacts()
+            val wave = loadingBinding.loadingProgressBar
+            if (motion != EditorMotion.OFF) {
+                loadingBinding.loadingLogo.apply {
+                    alpha = 0f
+                    scaleX = 0.72f
+                    scaleY = 0.72f
+                    translationY = 24f * density
+                    animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
+                        .setDuration(motion.duration(420))
+                        .setInterpolator(android.view.animation.OvershootInterpolator(1.1f))
+                        .withEndAction {
+                            if (motion == EditorMotion.FULL) wave.explode(wave.width / 2f, wave.height * 0.7f, 24)
+                        }.start()
                 }
-                .start()
-
-            loadingBinding.loadingProgressBar.animate()
-                .alpha(1f)
-                .scaleX(1f)
-                .translationY(0f)
-                .setDuration(900)
-                .setInterpolator(android.view.animation.DecelerateInterpolator())
-                .start()
-
-            loadingBinding.factTextView.animate()
-                .alpha(0.8f)
-                .translationY(0f)
-                .setDuration(800)
-                .setStartDelay(300)
-                .setInterpolator(android.view.animation.DecelerateInterpolator())
-                .start()
-
-            loadingBinding.root.setOnClickListener {
-                val currentTime = System.currentTimeMillis()
-                if (currentTime - lastTapTime > 500) {
-                    safeModeTapCounter = 0
-                }
-                lastTapTime = currentTime
-                safeModeTapCounter++
-
-                if (safeModeTapCounter >= 5) {
-                    val prefs = PreferenceManager.getDefaultSharedPreferences(this)
-                    prefs.edit().putBoolean("force_safe_mode", true).apply()
-                    Toast.makeText(this, "Safe Mode for next launch", Toast.LENGTH_LONG).show()
-                    safeModeTapCounter = 0
+                wave.scaleX = 0f
+                wave.animate().scaleX(1f).setDuration(motion.duration(480))
+                    .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+                loadingBinding.factTextView.apply {
+                    alpha = 0f
+                    translationY = 12f * density
+                    animate().alpha(0.9f).translationY(0f).setDuration(motion.duration(300))
+                        .setStartDelay(motion.duration(100)).start()
                 }
             }
 
-            lifecycleScope.launch {
-                val factJob = launch { showRandomFacts() }
+            loadingBinding.root.setOnClickListener { registerSafeModeTap() }
 
+            lifecycleScope.launch {
                 try {
                     withContext(Dispatchers.IO) {
                         heavyInitialization()
                     }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     Log.e(TAG, "heavyInitialization failed", e)
                 }
 
-                factJob.cancel()
-
-                val elapsedTime = System.currentTimeMillis() - startTime
-                val remainingTime = maxOf(1600L, 2500L - elapsedTime)
-                if (remainingTime > 0) {
-                    kotlinx.coroutines.delay(remainingTime)
+                kotlinx.coroutines.delay(motion.remaining(startTime, motion.splashMs))
+                loadFinalContent()
+                fun finishSplash() {
+                    windowContent.removeView(loadingBinding.root)
+                    developerSupportUiReady = true
+                    if (!isFinishing && !isDestroyed) maybeShowDeveloperSupportPrompt()
                 }
-
-                var exitTransitionStarted = false
-                val performExitTransition = {
-                    if (!exitTransitionStarted) {
-                        exitTransitionStarted = true
-                        loadingBinding.root.pivotX = loadingBinding.root.width / 2f
-                        loadingBinding.root.pivotY = loadingBinding.root.height / 2f
-
-                        loadingBinding.root.animate()
-                            .scaleX(3.5f)
-                            .scaleY(3.5f)
-                            .alpha(0f)
-                            .setDuration(600)
-                            .setInterpolator(android.view.animation.AccelerateInterpolator())
-                            .withEndAction {
-                                windowContent.removeView(loadingBinding.root)
-                                developerSupportUiReady = true
-                                maybeShowDeveloperSupportPrompt()
-                            }
-                            .start()
-                    }
-                }
-
-                if (waveView != null) {
-                    waveView.flatline(350) {
-                        loadFinalContent()
-
-                        lifecycleScope.launch {
-                            kotlinx.coroutines.delay(150)
-                            performExitTransition()
-                        }
-                    }
-                    kotlinx.coroutines.delay(1200)
-                    if (!exitTransitionStarted) {
-                        loadFinalContent()
-                        performExitTransition()
-                    }
+                if (motion == EditorMotion.OFF) {
+                    finishSplash()
                 } else {
-                    loadFinalContent()
-                    performExitTransition()
+                    wave.flatline(motion.duration(180))
+                    loadingBinding.root.animate().alpha(0f).scaleX(1.08f).scaleY(1.08f)
+                        .setDuration(motion.duration(240))
+                        .setInterpolator(android.view.animation.AccelerateInterpolator())
+                        .withEndAction { finishSplash() }.start()
                 }
             }
         } else {
@@ -300,6 +229,17 @@ class MainMenuActivity : BaseCastActivity(), ProjectLoadListener {
                 developerSupportUiReady = true
                 maybeShowDeveloperSupportPrompt()
             }
+        }
+    }
+
+    private fun registerSafeModeTap() {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastTapTime > 500) safeModeTapCounter = 0
+        lastTapTime = now
+        if (++safeModeTapCounter >= 5) {
+            PreferenceManager.getDefaultSharedPreferences(this).edit().putBoolean("force_safe_mode", true).apply()
+            Toast.makeText(this, R.string.editor_safe_mode_next_launch, Toast.LENGTH_LONG).show()
+            safeModeTapCounter = 0
         }
     }
 
@@ -452,6 +392,7 @@ class MainMenuActivity : BaseCastActivity(), ProjectLoadListener {
         setSupportActionBar(findViewById(R.id.toolbar))
         supportActionBar?.setIcon(R.drawable.main_menu_toolbar_logo)
         supportActionBar?.setTitle(R.string.app_name)
+        findViewById<android.view.View>(R.id.toolbar).setOnClickListener { registerSafeModeTap() }
 
         if (SettingsFragment.isCastSharedPreferenceEnabled(this)) {
             CastManager.getInstance().initializeCast(this)
@@ -515,8 +456,6 @@ class MainMenuActivity : BaseCastActivity(), ProjectLoadListener {
             )
             .commitAllowingStateLoss()
 
-        setShowProgressBar(false)
-
         val intent = intent
         if (intent.action != null && intent.action == "android.intent.action.VIEW" && intent.data != null) {
             val shareUri = intent.data
@@ -524,12 +463,6 @@ class MainMenuActivity : BaseCastActivity(), ProjectLoadListener {
             webIntent.putExtra(WebViewActivity.INTENT_PARAMETER_URL, shareUri.toString())
             startActivity(webIntent)
         }
-    }
-
-    private fun setShowProgressBar(show: Boolean) {
-        val progressBarBinding = ProgressBarBinding.inflate(layoutInflater)
-        progressBarBinding.root.setVisibleOrGone(show)
-        mainMenuBinding.fragmentContainer.setVisibleOrGone(!show)
     }
 
     private fun checkOverlayPermission() {

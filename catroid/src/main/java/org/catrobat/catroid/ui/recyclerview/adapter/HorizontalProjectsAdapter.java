@@ -43,6 +43,8 @@ public class HorizontalProjectsAdapter extends RecyclerView.Adapter<HorizontalPr
 	private List<ProjectData> items;
 	private ProjectListener listener;
 	private static final int THUMBNAIL_SIZE = 150;
+	private final ProjectAndSceneScreenshotLoader loader =
+			new ProjectAndSceneScreenshotLoader(THUMBNAIL_SIZE, THUMBNAIL_SIZE);
 
 	public HorizontalProjectsAdapter(ProjectListener listener) {
 		this.listener = listener;
@@ -65,8 +67,7 @@ public class HorizontalProjectsAdapter extends RecyclerView.Adapter<HorizontalPr
 	public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
 		ProjectData project = items.get(position);
 
-		ProjectAndSceneScreenshotLoader loader =
-				new ProjectAndSceneScreenshotLoader(THUMBNAIL_SIZE, THUMBNAIL_SIZE);
+		holder.itemView.setContentDescription(project.getName());
 
 		loader.loadAndShowScreenshot(project.getName(),
 				loader.getScreenshotSceneName(project.getDirectory()), false,
@@ -93,7 +94,10 @@ public class HorizontalProjectsAdapter extends RecyclerView.Adapter<HorizontalPr
 
 		@Override
 		public void onClick(View view) {
-			listener.onProjectClick(items.get(getAdapterPosition()));
+			int position = getBindingAdapterPosition();
+			if (position != RecyclerView.NO_POSITION && position < getItemCount()) {
+				listener.onProjectClick(items.get(position));
+			}
 		}
 	}
 }

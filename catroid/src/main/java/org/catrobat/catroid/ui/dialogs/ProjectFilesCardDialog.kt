@@ -4,6 +4,7 @@ import android.app.Dialog
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
@@ -11,6 +12,7 @@ import android.view.WindowManager
 import android.view.animation.AccelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import org.catrobat.catroid.R
+import org.catrobat.catroid.ui.animation.EditorMotion
 
 abstract class ProjectFilesCardDialog(context: Context) :
     Dialog(context, R.style.NeoCatroid_Dialog_ProjectFilesActions) {
@@ -18,7 +20,8 @@ abstract class ProjectFilesCardDialog(context: Context) :
     private var scrim: View? = null
     private var card: View? = null
     private var closing = false
-    private var pendingAction: (() -> Unit)? = null
+    protected val motion = EditorMotion.from(context)
+    private val closeAfterCreation = Runnable { dismissImmediately() }
 
     protected var onOutsideTap: (() -> Unit)? = null
 
@@ -49,6 +52,31 @@ abstract class ProjectFilesCardDialog(context: Context) :
         if (isShowing) dismiss()
     }
 
+    protected fun finishCreation(indicator: View, create: () -> Unit) {
+        val started = SystemClock.uptimeMillis()
+        val card = dialogCard
+        if (motion.feedbackMs > 0) {
+            card?.animate()?.cancel()
+            card?.animate()?.alpha(0f)?.setDuration(motion.duration(120))?.start()
+            indicator.visibility = View.VISIBLE
+        }
+        create()
+        val remaining = motion.remaining(started)
+        if (remaining == 0L || card == null || !isShowing) {
+            dismissImmediately()
+            return
+        }
+        val fadeMs = minOf(remaining, motion.duration(120))
+        indicator.animate().alpha(0f).setStartDelay(remaining - fadeMs).setDuration(fadeMs).start()
+        dialogScrim?.animate()?.alpha(0f)?.setStartDelay(remaining - fadeMs)?.setDuration(fadeMs)?.start()
+        card.postDelayed(closeAfterCreation, remaining)
+    }
+
+    override fun onStop() {
+        card?.removeCallbacks(closeAfterCreation)
+        super.onStop()
+    }
+
     protected fun setCardContent(root: View) {
         setContentView(root)
         scrim = root.findViewById(R.id.actions_dialog_scrim)
@@ -59,6 +87,7 @@ abstract class ProjectFilesCardDialog(context: Context) :
     override fun show() {
         super.show()
         window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        if (motion == EditorMotion.OFF) return
         val scrim = this.scrim ?: return
         val card = this.card ?: return
         scrim.alpha = 0f
@@ -67,15 +96,15 @@ abstract class ProjectFilesCardDialog(context: Context) :
         card.scaleY = 0.94f
         scrim.animate()
             .alpha(1f)
-            .setDuration(180L)
+            .setDuration(motion.duration(180))
             .setInterpolator(DecelerateInterpolator())
             .start()
         card.animate()
             .alpha(1f)
             .scaleX(1f)
             .scaleY(1f)
-            .setDuration(200L)
-            .setInterpolator(DecelerateInterpolator())
+            .setDuration(motion.duration(220))
+            .setInterpolator(android.view.animation.OvershootInterpolator(0.9f))
             .start()
     }
 
@@ -85,30 +114,29 @@ abstract class ProjectFilesCardDialog(context: Context) :
     }
 
     fun dismissAnimated(then: (() -> Unit)? = null) {
-        if (closing) return
-        closing = true
-        pendingAction = then
-        val scrim = this.scrim ?: return
-        val card = this.card ?: return
+        if (!beginClosing()) return
+        val scrim = this.scrim
+        val card = this.card
+        if (motion == EditorMotion.OFF || scrim == null || card == null || !isShowing) {
+            dismissImmediately()
+            then?.invoke()
+            return
+        }
         scrim.animate().cancel()
         card.animate().cancel()
         scrim.animate()
             .alpha(0f)
-            .setDuration(150L)
+            .setDuration(motion.duration(140))
             .setInterpolator(AccelerateInterpolator())
             .start()
         card.animate()
             .alpha(0f)
             .scaleX(0.96f)
             .scaleY(0.96f)
-            .setDuration(150L)
+            .setDuration(motion.duration(140))
             .setInterpolator(AccelerateInterpolator())
-            .withEndAction {
-                if (isShowing) dismiss()
-                val action = pendingAction
-                pendingAction = null
-                action?.invoke()
-            }
+            .withEndAction { dismissImmediately() }
             .start()
+        then?.invoke()
     }
 }

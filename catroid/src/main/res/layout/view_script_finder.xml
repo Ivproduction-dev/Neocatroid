@@ -22,8 +22,7 @@
   ~ along with this program.  If not, see <http://www.gnu.org/licenses/>.
   -->
 <merge xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
-    xmlns:tools="http://schemas.android.com/tools">
+    xmlns:app="http://schemas.android.com/apk/res-auto">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -32,14 +31,14 @@
         android:tag="toolbar_background"
         android:orientation="horizontal">
 
-        <ImageView
+        <org.catrobat.catroid.ui.animation.PressImage
             style="?attr/actionButtonStyle"
             android:id="@+id/close"
             android:layout_width="wrap_content"
             android:layout_height="match_parent"
             android:src="?attr/homeAsUpIndicator"
             app:tint="@color/solid_white"
-            tools:ignore="ContentDescription" />
+            android:contentDescription="@string/close" />
 
         <EditText
             android:id="@+id/search_bar"
@@ -74,16 +73,16 @@
                     android:textColor="@color/toolbar_title"
                     android:visibility="gone" />
 
-                <ImageView
+                <org.catrobat.catroid.ui.animation.PressImage
                     android:id="@+id/find"
                     android:layout_width="wrap_content"
                     android:layout_height="match_parent"
                     android:src="@drawable/ic_search"
                     style="?attr/actionButtonStyle"
                     app:tint="@color/solid_white"
-                    tools:ignore="ContentDescription" />
+                    android:contentDescription="@string/search" />
 
-                <ImageView
+                <org.catrobat.catroid.ui.animation.PressImage
                     android:id="@+id/find_previous"
                     android:layout_width="wrap_content"
                     android:layout_height="match_parent"
@@ -91,9 +90,9 @@
                     android:visibility="gone"
                     app:tint="@color/solid_white"
                     style="?attr/actionButtonStyle"
-                    tools:ignore="ContentDescription" />
+                    android:contentDescription="@string/editor_previous_match" />
 
-                <ImageView
+                <org.catrobat.catroid.ui.animation.PressImage
                     android:id="@+id/find_next"
                     android:layout_width="wrap_content"
                     android:layout_height="match_parent"
@@ -101,16 +100,16 @@
                     android:visibility="gone"
                     app:tint="@color/solid_white"
                     style="?attr/actionButtonStyle"
-                    tools:ignore="ContentDescription" />
+                    android:contentDescription="@string/editor_next_match" />
             </LinearLayout>
 
-            <ProgressBar
+            <org.catrobat.catroid.ui.animation.NeoLoadingIndicator
                 android:id="@+id/progress_bar"
-                android:layout_width="wrap_content"
+                android:layout_width="48dp"
                 android:layout_height="match_parent"
                 android:layout_gravity="center"
-                android:paddingTop="@dimen/brick_space_padding"
-                android:paddingBottom="@dimen/brick_space_padding"
+                android:contentDescription="@string/editor_searching"
+                app:indicatorSize="28dp"
                 android:visibility="gone" />
 
         </FrameLayout>

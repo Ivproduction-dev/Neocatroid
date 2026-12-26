@@ -103,6 +103,9 @@ import org.catrobat.catroid.apkbuild.AlignedApkBuilder
 import org.catrobat.catroid.ui.fragment.ApkBuilderV3ExportDialog
 import org.catrobat.catroid.ui.dialogs.ProjectExportDialog
 import org.catrobat.catroid.ui.dialogs.NeoLaunchOverlay
+import org.catrobat.catroid.ui.animation.EditorMotion
+import org.catrobat.catroid.ui.animation.NeoLoadingIndicator
+import org.catrobat.catroid.ui.animation.WaveProgressIndicator
 import org.catrobat.catroid.ui.dialogs.NeoOptionsDialog
 import org.catrobat.catroid.ui.dialogs.NeoOrientationDialog
 import org.catrobat.catroid.ui.animation.DeckShuffleAnimator
@@ -147,6 +150,7 @@ class ProjectOptionsFragment : Fragment() {
     private var encFileToSave: File? = null
     private lateinit var gitController: GitController
     private var progressDialog: NeoOptionsDialog? = null
+    private var exportProgress: NeoOptionsDialog? = null
     private var deckShuffle: DeckShuffleAnimator? = null
     private var leavingOptions = false
 
@@ -216,11 +220,11 @@ class ProjectOptionsFragment : Fragment() {
         binding.projectOptionsExport.setOnClickListener {
             ProjectExportDialog(requireContext()) { which ->
                 when (which) {
-                    0 -> runExportWalkthrough { exportProject() }
-                    1 -> runExportWalkthrough { exportBakedProject() }
-                    2 -> runExportWalkthrough { exportWithPassword() }
+                    0 -> exportProject()
+                    1 -> exportBakedProject()
+                    2 -> exportWithPassword()
                     3 -> buildApkV3()
-                    4 -> runExportWalkthrough { exportProtectedProject() }
+                    4 -> exportProtectedProject()
                 }
             }.show()
         }
@@ -658,6 +662,7 @@ class ProjectOptionsFragment : Fragment() {
     private fun showProgressDialog(message: String) {
         progressDialog = NeoOptionsDialog(requireContext())
             .setMessageText(message)
+            .addCustomView(NeoLoadingIndicator(requireContext()))
             .setOutsideTapCloses(false)
         progressDialog?.show()
     }
@@ -901,56 +906,6 @@ class ProjectOptionsFragment : Fragment() {
 
 
 
-    private fun runExportWalkthrough(onExport: () -> Unit) {
-        saveProject()
-        val proj = project ?: return
-        val context: Context = requireContext()
-        val density = resources.displayMetrics.density
-        val pad = (24 * density).toInt()
-
-        val status = TextView(context).apply {
-            textSize = 15f
-            gravity = android.view.Gravity.CENTER
-            setPadding(pad, pad, pad, pad)
-            setText(R.string.export_exporting)
-        }
-        val dialog = NeoOptionsDialog(context)
-            .setTitleText(R.string.export_project)
-            .addCustomView(status)
-            .setOutsideTapCloses(false)
-        dialog.show()
-
-        lifecycleScope.launch(Dispatchers.IO) {
-            val scenes = proj.sceneList
-            if (scenes.isEmpty()) {
-                withContext(Dispatchers.Main) { status.setText(R.string.export_summary_empty) }
-                delay(600)
-            }
-            for (scene in scenes) {
-                withContext(Dispatchers.Main) {
-                    status.text = "${getString(R.string.export_summary_scene)}: ${scene.name}"
-                }
-                delay(120)
-                for (sprite in scene.spriteList) {
-                    withContext(Dispatchers.Main) {
-                        status.text = "${getString(R.string.export_summary_object)}: ${sprite.name}"
-                    }
-                    delay(60)
-                    for (sound in sprite.soundList) {
-                        withContext(Dispatchers.Main) {
-                            status.text = "${getString(R.string.export_summary_sound)}: ${sound.name}"
-                        }
-                        delay(30)
-                    }
-                }
-            }
-            withContext(Dispatchers.Main) {
-                dialog.dismiss()
-                onExport()
-            }
-        }
-    }
-
     private fun setupClearVars() {
         binding.projectOptionsClearVars.setOnClickListener {
             clearVars()
@@ -1023,6 +978,8 @@ class ProjectOptionsFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        exportProgress?.dismiss()
+        exportProgress = null
         deckShuffle?.cancel()
         deckShuffle = null
         progressDialog?.dismiss()
@@ -1284,6 +1241,11 @@ class ProjectOptionsFragment : Fragment() {
     }
 
     private fun exportProject() {
+        val directory = project?.directory ?: return
+        if (directory in exportingDirectories) {
+            showToast(getString(R.string.editor_export_running))
+            return
+        }
         saveProject()
         project?.let { org.catrobat.catroid.io.LookFileGarbageCollector().cleanUpUnusedLookFiles(it) }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -1308,6 +1270,7 @@ class ProjectOptionsFragment : Fragment() {
         val progressDialog = NeoOptionsDialog(requireContext())
             .setTitleText(R.string.exporting_project)
             .setMessageText(R.string.export_exporting)
+            .addCustomView(NeoLoadingIndicator(requireContext()))
             .setOutsideTapCloses(false)
         progressDialog.show()
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
@@ -2013,9 +1976,7 @@ class ProjectOptionsFragment : Fragment() {
 
     private fun startEncryptedExport(password: String) {
         val proj = project ?: return
-        val progressView = android.widget.ProgressBar(requireContext()).apply {
-            isIndeterminate = true
-        }
+        val progressView = NeoLoadingIndicator(requireContext())
         val progressLayout = android.widget.LinearLayout(requireContext()).apply {
             orientation = android.widget.LinearLayout.VERTICAL
             setPadding(80, 40, 80, 0)
@@ -2126,33 +2087,7 @@ class ProjectOptionsFragment : Fragment() {
             startAsyncProjectBuild(projectDestination)
         }
         if (requestCode == REQUEST_SELECT_IMAGE && resultCode == Activity.RESULT_OK) {
-            data?.data?.let { uri ->
-                try {
-                    val contentResolver: ContentResolver = CatroidApplication.getAppContext().contentResolver
-
-                    val inputStream = contentResolver.openInputStream(uri)
-                    val outputStream = FileOutputStream(File(project?.directory, "manual_screenshot.png"))
-
-
-                    inputStream?.copyTo(outputStream)
-
-                    inputStream?.close()
-                    outputStream.close()
-
-                    val overlay = NeoLaunchOverlay(
-                        requireContext(),
-                        R.string.neo_changing_icon
-                    )
-                    overlay.show()
-                    view?.postDelayed({
-                        overlay.dismissSequentially {
-                            showToast(getString(R.string.neo_done))
-                        }
-                    }, Random.nextLong(500L, 1001L))
-                } catch (e: Exception) {
-                    showToast("Ошибка при сохранении изображения: ${e.message}")
-                }
-            } ?: showToast(getRandomError())
+            data?.data?.let { saveProjectCover(it) } ?: showToast(getRandomError())
         }
         if (requestCode == org.catrobat.catroid.apkbuildV3.neoui.NeoUiEditorDialog.REQUEST_CODE_IMAGE) {
             org.catrobat.catroid.apkbuildV3.neoui.NeoUiEditorDialog.onImagePicked(
@@ -2166,6 +2101,40 @@ class ProjectOptionsFragment : Fragment() {
         }
         if (requestCode == org.catrobat.catroid.apkbuildV3.neoui.NeoUiEditorDialog.REQUEST_CODE_NEOUI_EXPORT) {
             org.catrobat.catroid.apkbuildV3.neoui.NeoUiEditorDialog.onNeouiExportPicked(if (resultCode == Activity.RESULT_OK) data?.data else null)
+        }
+    }
+
+    private fun saveProjectCover(uri: Uri) {
+        val directory = project?.directory ?: return
+        val context = requireContext()
+        val overlay = NeoLaunchOverlay(context, R.string.neo_changing_icon)
+        val motion = EditorMotion.from(context)
+        viewLifecycleOwner.lifecycleScope.launch {
+            val started = android.os.SystemClock.uptimeMillis()
+            overlay.show()
+            try {
+                withContext(Dispatchers.IO) {
+                    val temp = File.createTempFile("cover", ".tmp", directory)
+                    try {
+                        val input = context.contentResolver.openInputStream(uri) ?: throw java.io.IOException("No image stream")
+                        val size = input.use { source -> temp.outputStream().use { source.copyTo(it) } }
+                        if (size == 0L || !temp.renameTo(File(directory, "manual_screenshot.png"))) {
+                            throw java.io.IOException("Could not replace project cover")
+                        }
+                    } finally {
+                        temp.delete()
+                    }
+                }
+                delay(motion.remaining(started))
+                showToast(getString(R.string.neo_done))
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Could not save project cover", e)
+                showToast(getString(R.string.editor_cover_error))
+            } finally {
+                overlay.dismissNow()
+            }
         }
     }
 
@@ -2202,6 +2171,11 @@ class ProjectOptionsFragment : Fragment() {
 
     private fun startAsyncProjectExport(projectDestination: Uri) {
         project?.let { proj ->
+            val directory = proj.directory ?: return
+            if (directory in exportingDirectories) {
+                showToast(getString(R.string.editor_export_running))
+                return
+            }
             val notificationData = StatusBarNotificationManager(requireContext())
                 .createSaveProjectToExternalMemoryNotification(
                     requireContext(),
@@ -2209,8 +2183,9 @@ class ProjectOptionsFragment : Fragment() {
                     proj.name
                 )
             val context = requireContext()
-            val progressBar = android.widget.ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
-                isIndeterminate = true
+            val waiting = NeoLoadingIndicator(context)
+            val progressBar = WaveProgressIndicator(context).apply {
+                visibility = View.INVISIBLE
                 max = 100
             }
             val statusView = android.widget.TextView(context).apply {
@@ -2221,30 +2196,43 @@ class ProjectOptionsFragment : Fragment() {
                 orientation = android.widget.LinearLayout.VERTICAL
                 setPadding(80, 40, 80, 0)
                 addView(statusView)
-                addView(progressBar)
+                addView(android.widget.FrameLayout(context).apply {
+                    addView(waiting, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    addView(progressBar, android.widget.FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.CENTER
+                    ))
+                })
             }
             val progressDialog = NeoOptionsDialog(context)
                 .setTitleText(R.string.exporting_project)
                 .addCustomView(layout)
+                .setNegative(R.string.editor_hide_progress)
                 .setOutsideTapCloses(false)
+            val hideButton = progressDialog.findViewById<View>(R.id.neo_options_negative)
+            hideButton?.isEnabled = false
+            hideButton?.alpha = 0.45f
+            exportProgress = progressDialog
+            progressDialog.setOnDismissListener { if (exportProgress === progressDialog) exportProgress = null }
             progressDialog.show()
-            val task = ProjectExportTask(proj.directory, projectDestination, notificationData, context)
+            val task = ProjectExportTask(directory, projectDestination, notificationData, context)
             task.setProgressListener(object : ProjectExportTask.ProjectExportProgressListener {
                 override fun onPhaseChanged(phase: ProjectExportTask.ExportPhase) {
                     activity?.runOnUiThread {
                         if (!progressDialog.isShowing) return@runOnUiThread
+                        val copying = phase == ProjectExportTask.ExportPhase.COPYING
+                        waiting.visibility = if (copying) View.INVISIBLE else View.VISIBLE
+                        progressBar.visibility = if (copying) View.VISIBLE else View.INVISIBLE
                         when (phase) {
                             ProjectExportTask.ExportPhase.ZIPPING -> {
-                                progressBar.isIndeterminate = true
                                 statusView.text = getString(R.string.export_progress_zipping)
                             }
                             ProjectExportTask.ExportPhase.COPYING -> {
-                                progressBar.isIndeterminate = false
+                                hideButton?.isEnabled = true
+                                hideButton?.alpha = 1f
                                 progressBar.progress = 0
                                 statusView.text = getString(R.string.export_progress_copying, 0)
                             }
                             ProjectExportTask.ExportPhase.VERIFYING -> {
-                                progressBar.isIndeterminate = true
                                 statusView.text = getString(R.string.export_progress_verifying)
                             }
                         }
@@ -2256,7 +2244,6 @@ class ProjectOptionsFragment : Fragment() {
                     val percent = ((bytesDone * 100) / bytesTotal).toInt().coerceIn(0, 100)
                     activity?.runOnUiThread {
                         if (!progressDialog.isShowing) return@runOnUiThread
-                        progressBar.isIndeterminate = false
                         progressBar.progress = percent
                         statusView.text = getString(R.string.export_progress_copying, percent)
                     }
@@ -2264,20 +2251,25 @@ class ProjectOptionsFragment : Fragment() {
             })
             task.registerCallback(object : ProjectExportTask.ProjectExportCallback {
                 override fun onProjectExportFinished() {
+                    exportingDirectories.remove(directory)
                     activity?.runOnUiThread {
+                        if (!isAdded) return@runOnUiThread
                         if (progressDialog.isShowing) progressDialog.dismiss()
                         showToast(getString(R.string.export_project) + " ✓")
                     }
                 }
 
                 override fun onProjectExportFailed(errorMessage: String?) {
+                    exportingDirectories.remove(directory)
                     activity?.runOnUiThread {
+                        if (!isAdded) return@runOnUiThread
                         if (progressDialog.isShowing) progressDialog.dismiss()
                         ToastUtil.showError(activity,
                             getString(R.string.export_verify_failed, errorMessage ?: ""))
                     }
                 }
             })
+            exportingDirectories.add(directory)
             task.execute()
         }
     }
@@ -2347,6 +2339,7 @@ class ProjectOptionsFragment : Fragment() {
 
     companion object {
         val TAG: String = ProjectOptionsFragment::class.java.simpleName
+        private val exportingDirectories = java.util.concurrent.ConcurrentHashMap.newKeySet<File>()
         private const val KEY_ENC_FILE = "encFileToSave"
 
         private const val PERMISSIONS_REQUEST_EXPORT_TO_EXTERNAL_STORAGE = 802

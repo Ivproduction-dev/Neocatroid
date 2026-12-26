@@ -141,6 +141,7 @@ object ThemeApplier {
                 "button_background" -> view.setBackgroundColor(palette.button)
             }
         }
+        if (view is org.catrobat.catroid.ui.animation.NeoLoadingIndicator) view.refreshContrast()
         if (view is ViewGroup) {
             for (index in 0 until view.childCount) {
                 applyToView(view.getChildAt(index), palette)

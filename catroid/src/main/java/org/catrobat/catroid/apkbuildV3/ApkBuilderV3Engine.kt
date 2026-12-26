@@ -68,6 +68,14 @@ object ApkBuilderV3Engine {
                 listener.onProgress(10f, "Packaging project resources...", file)
             }
 
+            // The editor may change or close the project once the progress dialog is hidden.
+            val packedConfig = config.copy(
+                iconFile = config.iconFile?.copyTo(File(tempDir, "icon.${config.iconFile.extension}")),
+                loadingScreenBgImage = config.loadingScreenBgImage?.copyTo(File(tempDir, "loading.${config.loadingScreenBgImage.extension}")),
+                compilationScreenBgImage = config.compilationScreenBgImage?.copyTo(File(tempDir, "compile.${config.compilationScreenBgImage.extension}"))
+            )
+            listener.onProjectPacked()
+
             listener.onProgress(30f, "Generating encryption keys...", "")
 
             if (config.packageName.isBlank()) {
@@ -134,7 +142,7 @@ object ApkBuilderV3Engine {
 
             val assembledApk = V3ApkAssembler.assemble(
                 context = context,
-                config = config,
+                config = packedConfig,
                 encryptedPayload = encryptedPayload,
                 payloadAssetName = payloadAssetName,
                 keyMaterial = material,

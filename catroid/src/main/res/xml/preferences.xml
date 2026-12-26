@@ -344,4 +344,12 @@
             android:summary="@string/recovery_desc" />
     </PreferenceCategory>
 
+    <ListPreference
+        android:key="editor_motion"
+        android:title="@string/editor_motion_title"
+        android:summary="@string/editor_motion_summary"
+        android:entries="@array/editor_motion_labels"
+        android:entryValues="@array/editor_motion_values"
+        android:defaultValue="expressive" />
+
 </PreferenceScreen>

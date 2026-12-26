@@ -28,6 +28,8 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.Fragment
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.textfield.TextInputEditText
 import org.catrobat.catroid.R
@@ -45,6 +47,7 @@ import org.catrobat.catroid.apkbuildV3.neoui.NeoUiEditorDialog
 import org.catrobat.catroid.apkbuildV3.neoui.NeoUiLayout
 import org.catrobat.catroid.io.asynctask.saveProjectSerial
 import org.catrobat.catroid.utils.ToastUtil
+import org.catrobat.catroid.ui.animation.EditorMotion
 import java.io.File
 import java.io.FileInputStream
 import kotlinx.coroutines.Dispatchers
@@ -78,6 +81,7 @@ class ApkBuilderV3ExportDialog {
     companion object {
         private const val TOTAL_STEPS = 5
         private const val CUSTOM_ICON_SIZE = 512
+        private var currentBuild: kotlinx.coroutines.Job? = null
 
         @Volatile
         var activeInstance: ApkBuilderV3ExportDialog? = null
@@ -88,6 +92,10 @@ class ApkBuilderV3ExportDialog {
     }
 
     fun show(activity: Fragment, projectDir: File, firebaseLauncher: ActivityResultLauncher<Array<String>>) {
+        if (currentBuild?.isCompleted == false) {
+            ToastUtil.showInfoLong(activity.requireContext(), activity.getString(R.string.editor_build_running))
+            return
+        }
         this.projectDir = projectDir
         this.hostContext = activity.requireContext()
         this.hostFragment = activity
@@ -615,9 +623,12 @@ class ApkBuilderV3ExportDialog {
     }
 
     private fun updateStepUI(view: android.view.View, ctx: android.content.Context) {
-        (view.findViewById<View>(R.id.v3_wizard_root) as? ViewGroup)?.let { root ->
+        val classic = hostFragment is ProjectOptions2Fragment
+        val motion = if (classic) EditorMotion.EXPRESSIVE else EditorMotion.from(ctx)
+        val root = view.findViewById<ViewGroup>(R.id.v3_wizard_root)
+        if (root != null && motion != EditorMotion.OFF) {
             androidx.transition.TransitionManager.beginDelayedTransition(
-                root, androidx.transition.AutoTransition()
+                root, androidx.transition.AutoTransition().apply { if (!classic) duration = motion.duration(200) }
             )
         }
 
@@ -629,9 +640,13 @@ class ApkBuilderV3ExportDialog {
         val progressBar = view.findViewById<ProgressBar>(R.id.v3_step_progress)
         if (progressBar != null) {
             val target = currentStep * 100 / TOTAL_STEPS
-            android.animation.ObjectAnimator.ofInt(progressBar, "progress", progressBar.progress, target)
-                .setDuration(300)
-                .start()
+            if (motion == EditorMotion.OFF) {
+                progressBar.progress = target
+            } else {
+                android.animation.ObjectAnimator.ofInt(progressBar, "progress", progressBar.progress, target)
+                    .setDuration(if (classic) 300L else motion.duration(240))
+                    .start()
+            }
         }
 
         val stepCircles = listOf(
@@ -906,6 +921,7 @@ class ApkBuilderV3ExportDialog {
     }
 
     private fun startBuild(host: Fragment) {
+        if (currentBuild?.isCompleted == false) return
         val ctx = host.requireContext()
         val cfg = config ?: return
         val projDir = projectDir ?: return
@@ -917,10 +933,21 @@ class ApkBuilderV3ExportDialog {
         val fileText = progressView.findViewById<TextView>(R.id.v3_progress_file)
         val factText = progressView.findViewById<TextView>(R.id.v3_build_fact)
 
+        val classic = host is ProjectOptions2Fragment
+        if (classic) {
+            (progressBar as org.catrobat.catroid.ui.animation.WaveProgressIndicator).apply {
+                setWaveAmplitude(0)
+                setPadding(0, 0, 0, 0)
+                setTrackThickness((10 * resources.displayMetrics.density).toInt())
+                setIndicatorColor(ctx.getColor(R.color.solid_white))
+            }
+        }
         val buildDialog = AlertDialog.Builder(ctx)
             .setView(progressView)
             .setCancelable(false)
+            .apply { if (!classic) setNegativeButton(R.string.editor_hide_progress, null) }
             .create()
+        buildDialog.setCanceledOnTouchOutside(false)
 
         val mainHandler = Handler(Looper.getMainLooper())
 
@@ -938,13 +965,24 @@ class ApkBuilderV3ExportDialog {
                 mainHandler.postDelayed(this, 10_000)
             }
         }
-        buildDialog.setOnDismissListener { mainHandler.removeCallbacks(factRunnable) }
+        val owner = host.requireActivity()
+        val observer = object : DefaultLifecycleObserver {
+            override fun onDestroy(owner: LifecycleOwner) { buildDialog.dismiss() }
+        }
+        owner.lifecycle.addObserver(observer)
+        buildDialog.setOnDismissListener {
+            mainHandler.removeCallbacks(factRunnable)
+            owner.lifecycle.removeObserver(observer)
+        }
         buildDialog.show()
+        val hideButton = buildDialog.getButton(android.content.DialogInterface.BUTTON_NEGATIVE)
+        hideButton?.isEnabled = false
         mainHandler.post(factRunnable)
 
-        host.lifecycleScope.launch(Dispatchers.IO) {
+        val project = ProjectManager.getInstance().currentProject
+        val build = owner.lifecycleScope.launch(Dispatchers.IO) {
             try {
-                ProjectManager.getInstance().currentProject?.let {
+                project?.let {
                     saveProjectSerial(it, ctx)
                 }
 
@@ -952,38 +990,45 @@ class ApkBuilderV3ExportDialog {
                     context = ctx,
                     projectDir = projDir,
                     config = cfg,
-                    listener = BuildProgressListener { progress, stage, currentFile ->
-                        mainHandler.post {
-                            progressBar.progress = progress.toInt()
-                            percentText.text = "${progress.toInt()}%"
-                            stageText.text = stage
-                            fileText.text = if (currentFile.isNotBlank()) {
-                                ctx.getString(R.string.v3_current_file, currentFile)
-                            } else ""
+                    listener = object : BuildProgressListener {
+                        override fun onProjectPacked() {
+                            mainHandler.post { if (buildDialog.isShowing) hideButton?.isEnabled = true }
+                        }
+
+                        override fun onProgress(progress: Float, stage: String, currentFile: String) {
+                            mainHandler.post {
+                                if (!buildDialog.isShowing) return@post
+                                val percent = progress.toInt().coerceIn(0, 100)
+                                progressBar.progress = percent
+                                percentText.text = "$percent%"
+                                stageText.text = stage
+                                fileText.text = if (currentFile.isNotBlank()) {
+                                    ctx.getString(R.string.v3_current_file, currentFile)
+                                } else ""
+                            }
                         }
                     }
                 )
 
-                withContext(Dispatchers.Main) {
-                    buildDialog.dismiss()
-                    when (result) {
-                        is AssemblyResult.Success -> {
-                            saveApkToDownloads(ctx, result.apkFile)
-                            Log.i(tag, "Build successful: ${result.apkFile.absolutePath} " +
-                                    "(${result.totalSizeBytes / (1024 * 1024)} MB, ${result.templateType})")
-                        }
-                        is AssemblyResult.Failure -> {
-                            ToastUtil.showError(ctx, "Build failed: ${result.message}")
-                            Log.e(tag, "Build failed: ${result.message}", result.cause)
-                        }
+                when (result) {
+                    is AssemblyResult.Success -> saveApkToDownloads(ctx, result.apkFile)
+                    is AssemblyResult.Failure -> {
+                        ToastUtil.showError(ctx, "Build failed: ${result.message}")
+                        Log.e(tag, "Build failed: ${result.message}", result.cause)
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                withContext(Dispatchers.Main) {
-                    buildDialog.dismiss()
-                    ToastUtil.showError(ctx, "Build error: ${e.message}")
-                    Log.e(tag, "Build error", e)
-                }
+                ToastUtil.showError(ctx, "Build error: ${e.message}")
+                Log.e(tag, "Build error", e)
+            }
+        }
+        currentBuild = build
+        build.invokeOnCompletion {
+            mainHandler.post {
+                if (currentBuild === build) currentBuild = null
+                if (buildDialog.isShowing) buildDialog.dismiss()
             }
         }
     }

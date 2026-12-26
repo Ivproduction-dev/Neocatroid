@@ -28,6 +28,10 @@ import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.asLiveData
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -76,7 +80,9 @@ class MainFragmentViewModel(
     }
 
     fun forceUpdate() {
-        projectList.postValue(getProjectData())
+        viewModelScope.launch {
+            projectList.value = withContext(Dispatchers.IO) { getProjectData() }
+        }
     }
 
     init {
@@ -102,7 +108,7 @@ class MainFragmentViewModel(
     fun isLoading(): LiveData<Boolean> = isLoadingData
 
     fun setIsLoading(loading: Boolean = false) {
-        isLoadingData.postValue(loading)
+        isLoadingData.value = loading
     }
 
     fun connectionStatusAndFeaturedProjectsAndProjectCategoriesLiveData() =

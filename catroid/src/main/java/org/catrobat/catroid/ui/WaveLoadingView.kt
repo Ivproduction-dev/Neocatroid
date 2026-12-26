@@ -1,5 +1,7 @@
 package org.catrobat.catroid.ui
 
+import org.catrobat.catroid.ui.animation.EditorMotion
+
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
@@ -103,26 +105,24 @@ class WaveLoadingView @JvmOverloads constructor(
         invalidate()
     }
 
-    fun flatline(duration: Long = 350, onComplete: () -> Unit) {
+    fun flatline(duration: Long) {
         amplitudeAnimator?.cancel()
-        ValueAnimator.ofFloat(currentAmplitude, 0f).apply {
+        amplitudeAnimator = ValueAnimator.ofFloat(currentAmplitude, 0f).apply {
             this.duration = duration
             interpolator = DecelerateInterpolator()
             addUpdateListener { animation ->
                 currentAmplitude = animation.animatedValue as Float
                 invalidate()
             }
-            addListener(object : android.animation.AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: android.animation.Animator) {
-                    onComplete()
-                }
-            })
             start()
         }
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        val motion = EditorMotion.from(context)
+        if (motion == EditorMotion.OFF) return
+        amplitudeAnimator?.duration = motion.duration(500)
         phaseAnimator?.start()
         amplitudeAnimator?.start()
     }

@@ -34,8 +34,15 @@
         android:id="@+id/project_image_view"
         android:layout_width="100dp"
         android:layout_height="100dp"
-        android:contentDescription="Project ID"
+        android:importantForAccessibility="no"
         android:cropToPadding="true"
         android:scaleType="centerCrop" />
+
+    <ViewStub
+        android:id="@+id/thumbnail_loading_stub"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:layout_gravity="center"
+        android:layout="@layout/neo_thumbnail_loading" />
 
 </com.google.android.material.card.MaterialCardView>

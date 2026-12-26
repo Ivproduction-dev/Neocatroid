@@ -78,7 +78,7 @@
             android:textStyle="bold"
             android:visibility="gone" />
 
-        <ImageButton
+        <org.catrobat.catroid.ui.animation.PressMenuButton
             android:id="@+id/theme_card_menu"
             android:layout_width="40dp"
             android:layout_height="40dp"

@@ -23,6 +23,8 @@
 
 package org.catrobat.catroid.ui
 
+import org.catrobat.catroid.ui.animation.EditorMotion
+
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.view.View
@@ -55,12 +57,17 @@ private class SpriteActivityOnTabSelectedListener(val loadFragment: KFunction1<I
     override fun onTabUnselected(tab: Tab?) {}
 
     override fun onTabSelected(tab: Tab?) {
+        if (tab != null && EditorMotion.from(tab.view.context) == EditorMotion.OFF) {
+            tab.view.rootView.findViewById<TabLayout>(R.id.tab_layout)?.setScrollPosition(tab.position, 0f, true)
+        }
         animateTabIcon(tab)
         loadFragment(tab?.position ?: FRAGMENT_SCRIPTS)
     }
 
     private fun animateTabIcon(tab: Tab?) {
         val tabView = tab?.view ?: return
+        val motion = EditorMotion.from(tabView.context)
+        if (motion == EditorMotion.OFF) return
         for (index in 0 until tabView.childCount) {
             val child = tabView.getChildAt(index)
             if (child is ImageView) {
@@ -70,7 +77,7 @@ private class SpriteActivityOnTabSelectedListener(val loadFragment: KFunction1<I
                 child.animate()
                     .scaleX(1f)
                     .scaleY(1f)
-                    .setDuration(260L)
+                    .setDuration(motion.duration(240))
                     .setInterpolator(OvershootInterpolator(2.2f))
                     .start()
             }
@@ -147,7 +154,8 @@ fun SpriteActivity.loadFragment(fragmentPosition: Int) {
         fragmentPosition, FRAGMENT_SCRIPTS, FRAGMENT_LOOKS, FRAGMENT_SOUNDS)
 
     val previousPosition = currentFragment.getTabPositionInSpriteActivity()
-    if (currentFragment.isFragmentWithTablayout() && previousPosition != fragmentPosition) {
+    val motion = EditorMotion.from(this)
+    if (currentFragment.isFragmentWithTablayout() && previousPosition != fragmentPosition && motion != EditorMotion.OFF) {
         if (fragmentPosition > previousPosition) {
             fragmentTransaction.setCustomAnimations(
                 R.anim.tab_enter_right, R.anim.tab_exit_left)

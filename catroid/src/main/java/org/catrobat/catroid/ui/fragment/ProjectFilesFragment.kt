@@ -30,7 +30,6 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.graphics.PointF
-import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -44,8 +43,6 @@ import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.AccelerateInterpolator
-import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.Toast
 import android.widget.EditText
@@ -82,6 +79,7 @@ import org.catrobat.catroid.ui.adapter.ProjectFilesParentAdapter
 import org.catrobat.catroid.ui.animation.DeckShuffleAnimator
 import org.catrobat.catroid.ui.dialogs.ProjectFilesActionsDialog
 import org.catrobat.catroid.ui.dialogs.ProjectFilesActionOverlay
+import org.catrobat.catroid.ui.animation.EditorMotion
 import org.catrobat.catroid.ui.dialogs.ProjectFilesSortDialog
 import org.catrobat.catroid.ui.dialogs.ProjectFilesSortMode
 import org.catrobat.catroid.utils.SimpleTextEditorActivity
@@ -92,10 +90,9 @@ import org.koin.android.ext.android.inject
 import java.io.File
 import java.io.FileOutputStream
 import kotlin.random.Random
-import kotlin.math.roundToInt
+import org.catrobat.catroid.ui.dialogs.NeoShatter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -705,11 +702,12 @@ class ProjectFilesFragment : Fragment() {
 
     private fun setupRecyclerView() {
         deckShuffle = DeckShuffleAnimator(recyclerView)
-        recyclerView.itemAnimator = DefaultItemAnimator().apply {
-            addDuration = 320L
-            removeDuration = 220L
-            moveDuration = 220L
-            changeDuration = 220L
+        val motion = EditorMotion.from(requireContext())
+        recyclerView.itemAnimator = if (motion == EditorMotion.OFF) null else DefaultItemAnimator().apply {
+            addDuration = motion.duration(260)
+            removeDuration = motion.duration(200)
+            moveDuration = motion.duration(200)
+            changeDuration = motion.duration(200)
         }
         parentFolderAdapter = ProjectFilesParentAdapter { anchor -> navigateUp(anchor) }
         filesAdapter = FilesAdapter(
@@ -963,13 +961,14 @@ class ProjectFilesFragment : Fragment() {
             val success = withContext(Dispatchers.IO) {
                 try {
                     work()
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     Log.e(ProjectFilesFragment::class.java.simpleName, "File action failed", e)
                     false
                 }
             }
-            val remaining = MIN_ACTION_OVERLAY_MS - (SystemClock.uptimeMillis() - started)
-            if (remaining > 0) delay(remaining)
+            if (success) delay(EditorMotion.from(overlay.context).remaining(started))
             if (actionOverlay === overlay) {
                 overlay.dismiss()
             }
@@ -1070,57 +1069,34 @@ class ProjectFilesFragment : Fragment() {
             .show()
     }
 
-    private data class DeleteSnapshot(
-        val name: String,
-        val isDirectory: Boolean,
-        val children: List<String>
-    )
-
     private fun deleteSelected(fileNames: List<String>) {
         val dir = currentDir ?: return
-        val snapshots = fileNames.map { name ->
-            val file = File(dir, name)
-            DeleteSnapshot(
-                name = name,
-                isDirectory = file.isDirectory,
-                children = if (file.isDirectory) {
-                    file.listFiles()?.map { it.name } ?: emptyList()
-                } else {
-                    emptyList()
-                }
-            )
-        }
         if (!isAdded || _binding == null) return
-        val overlay = createActionOverlay(R.string.project_files_loading_delete)
-        viewLifecycleOwner.lifecycleScope.launch {
-            try {
-                val deletion = async(Dispatchers.IO) { deleteSnapshots(dir, snapshots) }
-                animateDeletion(dir, snapshots)
-                val success = deletion.await()
-                overlay.dismiss()
-                if (isAdded && _binding != null) {
-                    reloadCurrentDirectory()
-                    org.catrobat.catroid.collab.SyncWorker.markDirty()
-                    val message = if (success) {
-                        R.string.project_files_deleted_toast
-                    } else {
-                        R.string.project_files_delete_error
-                    }
-                    Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show()
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e(ProjectFilesFragment::class.java.simpleName, "Delete animation failed", e)
-                overlay.dismiss()
+        val names = fileNames.toSet()
+        runFileAction(R.string.project_files_loading_delete, { deleteFiles(dir, names) }) { success ->
+            reloadCurrentDirectory()
+            org.catrobat.catroid.collab.SyncWorker.markDirty()
+            val message = if (success) R.string.project_files_deleted_toast else R.string.project_files_delete_error
+            Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show()
+        }
+        if (!::particleLayer.isInitialized) return
+        val offset = parentFolderAdapter.itemCount
+        var bursts = 0
+        for (index in 0 until recyclerView.childCount) {
+            val row = recyclerView.getChildAt(index)
+            val position = recyclerView.getChildAdapterPosition(row) - offset
+            val name = filesList.getOrNull(position) ?: continue
+            if (name in names) {
+                NeoShatter.spawn(particleLayer, row)
+                if (++bursts == 6) break
             }
         }
     }
 
-    private fun deleteSnapshots(dir: File, snapshots: List<DeleteSnapshot>): Boolean {
+    private fun deleteFiles(dir: File, names: Set<String>): Boolean {
         var success = true
-        for (snapshot in snapshots) {
-            val file = File(dir, snapshot.name)
+        for (name in names) {
+            val file = File(dir, name)
             val deleted = try {
                 if (file.isDirectory) file.deleteRecursively() else file.delete()
             } catch (e: Exception) {
@@ -1132,152 +1108,6 @@ class ProjectFilesFragment : Fragment() {
         }
         return success
     }
-
-    private suspend fun animateDeletion(dir: File, snapshots: List<DeleteSnapshot>) {
-        val originalDir = currentDir
-        val originalList = filesList.toList()
-        try {
-            for (snapshot in snapshots) {
-                if (snapshot.isDirectory) {
-                    val parentList = filesList.toList()
-                    val folder = File(dir, snapshot.name)
-                    currentDir = folder
-                    filesList.clear()
-                    filesList.addAll(orderedNames(folder, snapshot.children))
-                    filesAdapter.notifyDataSetChanged()
-                    updateParentFolderCard()
-                    recyclerView.scrollToPosition(0)
-                    animateListIn()
-                    for (child in filesList.toList()) {
-                        val position = filesList.indexOf(child)
-                        if (position >= 0) {
-                            shatterItem(position)
-                        }
-                    }
-                    animateListOut()
-                    currentDir = originalDir
-                    filesList.clear()
-                    filesList.addAll(parentList)
-                    filesAdapter.notifyDataSetChanged()
-                    updateParentFolderCard()
-                    recyclerView.scrollToPosition(0)
-                    animateListIn()
-                    delay(300L)
-                }
-                val position = filesList.indexOf(snapshot.name)
-                if (position >= 0) {
-                    shatterItem(position)
-                }
-            }
-        } finally {
-            currentDir = originalDir
-            val remaining = originalList.filterNot { name -> snapshots.any { it.name == name } }
-            filesList.clear()
-            filesList.addAll(remaining)
-            filesAdapter.notifyDataSetChanged()
-            updateParentFolderCard()
-            recyclerView.alpha = 1f
-            recyclerView.scaleX = 1f
-            recyclerView.scaleY = 1f
-        }
-    }
-
-    private suspend fun animateListIn() {
-        recyclerView.animate().cancel()
-        recyclerView.alpha = 0f
-        recyclerView.scaleX = 0.98f
-        recyclerView.scaleY = 0.98f
-        recyclerView.animate()
-            .alpha(1f)
-            .scaleX(1f)
-            .scaleY(1f)
-            .setDuration(180L)
-            .setInterpolator(DecelerateInterpolator())
-            .start()
-        delay(180L)
-    }
-
-    private suspend fun animateListOut() {
-        recyclerView.animate().cancel()
-        recyclerView.animate()
-            .alpha(0f)
-            .scaleX(0.97f)
-            .scaleY(0.97f)
-            .setDuration(140L)
-            .setInterpolator(AccelerateInterpolator())
-            .start()
-        delay(140L)
-    }
-
-    private suspend fun shatterItem(position: Int) {
-        if (position !in filesList.indices) return
-        val absolutePosition = position + parentFolderAdapter.itemCount
-        val view = recyclerView.findViewHolderForAdapterPosition(absolutePosition)?.itemView
-        if (view != null) {
-            view.animate()
-                .scaleX(1.02f)
-                .scaleY(1.02f)
-                .setDuration(60L)
-                .setInterpolator(DecelerateInterpolator())
-                .start()
-            delay(60L)
-            spawnParticles(view)
-            view.animate()
-                .alpha(0f)
-                .scaleX(0.92f)
-                .scaleY(0.92f)
-                .setDuration(120L)
-                .setInterpolator(AccelerateInterpolator())
-                .start()
-            delay(70L)
-        }
-        if (position in filesList.indices) {
-            filesList.removeAt(position)
-            filesAdapter.notifyItemRemoved(position)
-        }
-        delay(90L)
-    }
-
-    private fun spawnParticles(source: View) {
-        if (!::particleLayer.isInitialized) return
-        val sourceLocation = IntArray(2)
-        val layerLocation = IntArray(2)
-        source.getLocationOnScreen(sourceLocation)
-        particleLayer.getLocationOnScreen(layerLocation)
-        val left = sourceLocation[0] - layerLocation[0]
-        val top = sourceLocation[1] - layerLocation[1]
-        val width = source.width
-        val height = source.height
-        if (width <= 0 || height <= 0) return
-        repeat(PARTICLE_COUNT) {
-            val size = dp(4f + Random.nextFloat() * 6f)
-            val particle = View(requireContext()).apply {
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dp(1.5f).toFloat()
-                    setColor(if (Random.nextBoolean()) 0xFFB8B8BD.toInt() else 0xFF8E8E93.toInt())
-                }
-            }
-            val params = FrameLayout.LayoutParams(size, size).apply {
-                leftMargin = (left + Random.nextFloat() * width).toInt()
-                topMargin = (top + Random.nextFloat() * height).toInt()
-            }
-            particleLayer.addView(particle, params)
-            val dx = (Random.nextFloat() - 0.5f) * dp(140f)
-            val dy = dp(90f + Random.nextFloat() * 180f).toFloat()
-            particle.animate()
-                .translationX(dx)
-                .translationY(dy)
-                .rotation(Random.nextFloat() * 360f)
-                .alpha(0f)
-                .setDuration(500L + Random.nextInt(350))
-                .setInterpolator(AccelerateInterpolator())
-                .withEndAction { particleLayer.removeView(particle) }
-                .start()
-        }
-    }
-
-    private fun dp(value: Float): Int = (value * resources.displayMetrics.density).roundToInt()
 
     private fun updateFilesList(directory: File) {
         val newFiles = directory.listFiles()?.map { it.name } ?: emptyList()
@@ -1397,7 +1227,6 @@ class ProjectFilesFragment : Fragment() {
         overlay.setPhrase(R.string.project_files_loading_add_file)
         viewLifecycleOwner.lifecycleScope.launch {
             val started = SystemClock.uptimeMillis()
-            delay(260L)
             val proj = project
             val filesDir = currentDir ?: proj?.let { File(it.directory, "files") }
             val imported = if (proj == null || filesDir == null) {
@@ -1407,8 +1236,7 @@ class ProjectFilesFragment : Fragment() {
                     saveFileToProject(uri, filesDir, context.contentResolver)
                 }
             }
-            val remaining = MIN_ACTION_OVERLAY_MS - (SystemClock.uptimeMillis() - started)
-            if (remaining > 0) delay(remaining)
+            if (imported != null) delay(EditorMotion.from(overlay.context).remaining(started))
             if (!isAdded || _binding == null) {
                 if (actionOverlay === overlay) {
                     overlay.dismissNow()
@@ -1478,7 +1306,11 @@ class ProjectFilesFragment : Fragment() {
             val target = parentFolderAdapter.itemCount + position
             val count = recyclerView.adapter?.itemCount ?: 0
             if (target in 0 until count) {
-                recyclerView.smoothScrollToPosition(target)
+                if (EditorMotion.from(recyclerView.context) == EditorMotion.OFF) {
+                    recyclerView.scrollToPosition(target)
+                } else {
+                    recyclerView.smoothScrollToPosition(target)
+                }
             }
         }
     }
@@ -1486,14 +1318,7 @@ class ProjectFilesFragment : Fragment() {
     private fun handleAdd() {
         if (!isAdded || _binding == null || actionOverlay != null) return
         createActionOverlay(R.string.project_files_loading_open_explorer, rotating = false)
-        binding.root.postDelayed({
-            if (!isAdded || _binding == null) {
-                actionOverlay?.dismissNow()
-                actionOverlay = null
-                return@postDelayed
-            }
-            openFilePicker()
-        }, 240L)
+        openFilePicker()
     }
 
     private fun openFilePicker() {
@@ -1661,12 +1486,10 @@ class ProjectFilesFragment : Fragment() {
 
         private const val ADD_FILE_REQUEST = 15
         private const val SORT_MODE_KEY = "project_files_sort_mode"
-        private const val MIN_ACTION_OVERLAY_MS = 650L
         private const val ACTION_NONE = 0
         private const val ACTION_COPY = 1
         private const val ACTION_DELETE = 2
         private const val ACTION_RENAME = 3
         private const val ACTION_BACKPACK = 4
-        private const val PARTICLE_COUNT = 18
     }
 }

@@ -3,14 +3,15 @@
     android:layout_height="wrap_content"
     android:orientation="horizontal"
     android:padding="24dp">
-    <ProgressBar
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content" />
+    <org.catrobat.catroid.ui.animation.NeoLoadingIndicator
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:importantForAccessibility="no" />
     <TextView
         android:id="@+id/progress_message"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="center_vertical"
         android:layout_marginStart="16dp"
-        android:text="Загрузка..." />
+        android:text="@string/loading" />
 </LinearLayout>

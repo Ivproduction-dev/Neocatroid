@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <declare-styleable name="NeoLoadingIndicator">
+        <attr name="indicatorSize" />
+        <attr name="indicatorColor" />
+    </declare-styleable>
+    <string name="editor_motion_title">Editor animations</string>
+    <string name="editor_safe_mode_next_launch">Safe mode will start on the next launch</string>
+    <string name="editor_motion_summary" formatted="false">%s · Transitions and loading effects</string>
+    <string-array name="editor_motion_labels">
+        <item>Off</item>
+        <item>Quick</item>
+        <item>Expressive</item>
+        <item>Full</item>
+    </string-array>
+    <string-array name="editor_motion_values" translatable="false">
+        <item>off</item>
+        <item>quick</item>
+        <item>expressive</item>
+        <item>full</item>
+    </string-array>
+    <string name="editor_searching">Searching…</string>
+    <string name="editor_import_cancelling">Cancelling import…</string>
+    <string name="editor_previous_match">Previous match</string>
+    <string name="editor_next_match">Next match</string>
+    <string name="editor_hide_progress">Hide progress</string>
+    <string name="editor_build_running">Building the APK in the background</string>
+    <string name="editor_export_running">This project is already being exported</string>
+    <string name="editor_waiting_for_host">Waiting for the host to approve…</string>
+    <string name="editor_cover_error">Could not save the project cover</string>
+</resources>

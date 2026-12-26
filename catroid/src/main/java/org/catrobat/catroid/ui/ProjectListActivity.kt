@@ -39,7 +39,9 @@ class ProjectListActivity : BaseCastActivity() {
     private lateinit var binding: ActivityRecyclerBinding
 
     public override fun onCreate(savedInstanceState: Bundle?) {
+        savedInstanceStateExpected = lastNonConfigurationInstance != null
         super.onCreate(savedInstanceState)
+        if (isFinishing) return
         binding = ActivityRecyclerBinding.inflate(layoutInflater)
         setContentView(binding.root)
         setSupportActionBar(binding.toolbar.toolbar)
@@ -51,22 +53,17 @@ class ProjectListActivity : BaseCastActivity() {
         BottomBar.hidePlayButton(this)
         BottomBar.hideAiAssistButton(this)
 
-        savedInstanceStateExpected = true
-
-        val projectListFragment = ProjectListFragment()
         if (intent.hasExtra(IMPORT_LOCAL_INTENT)) {
             BottomBar.hideAddButton(this)
             supportActionBar?.setTitle(R.string.import_from_project)
         }
-        intent?.apply {
-            if (action != null) {
-                val data = Bundle()
-                data.putParcelable("intent", intent)
-                projectListFragment.arguments = data
+        if (supportFragmentManager.findFragmentByTag(ProjectListFragment.TAG) == null) {
+            val projectListFragment = ProjectListFragment()
+            if (savedInstanceState == null && intent.action != null) {
+                projectListFragment.arguments = Bundle().apply { putParcelable("intent", intent) }
             }
+            loadFragment(projectListFragment)
         }
-
-        loadFragment(projectListFragment)
         org.catrobat.catroid.utils.ProjectTrashManager.cleanExpiredTrash(applicationContext)
     }
 

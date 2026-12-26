@@ -22,8 +22,8 @@
  */
 package org.catrobat.catroid.ui
 
-import android.app.Activity
 import android.content.Context
+import android.os.SystemClock
 import android.text.Editable
 import android.text.TextWatcher
 import android.util.AttributeSet
@@ -40,8 +40,6 @@ import android.widget.TextView
 import org.catrobat.catroid.ProjectManager
 import org.catrobat.catroid.R
 import org.catrobat.catroid.common.Nameable
-import org.catrobat.catroid.content.Scene
-import org.catrobat.catroid.content.Sprite
 import org.catrobat.catroid.content.bricks.Brick
 import org.catrobat.catroid.databinding.ViewScriptFinderBinding
 import org.catrobat.catroid.utils.ToastUtil
@@ -59,6 +57,7 @@ class ScriptFinder(context: Context, attrs: AttributeSet?) : LinearLayout(contex
     private var searchResults: MutableList<Array<Int>>? = null
     private var searchResultIndex = 0
     private var searchQuery = ""
+    private var pendingSearch: Runnable? = null
 
     private var binding: ViewScriptFinderBinding
 
@@ -94,7 +93,8 @@ class ScriptFinder(context: Context, attrs: AttributeSet?) : LinearLayout(contex
                 Unit
 
             override fun onTextChanged(newText: CharSequence, start: Int, before: Int, count: Int) {
-                if (searchQuery == formatSearchQuery(newText)) {
+                if (pendingSearch != null && searchQuery != formatSearchQuery(newText)) cancelSearch()
+                if (searchQuery.isNotEmpty() && searchQuery == formatSearchQuery(newText) && pendingSearch == null) {
                     showNavigationButtons()
                 } else {
                     hideNavigationButtons()
@@ -107,7 +107,7 @@ class ScriptFinder(context: Context, attrs: AttributeSet?) : LinearLayout(contex
         binding.searchBar.setOnEditorActionListener { _, actionId, keyEvent ->
             when (actionId) {
                 EditorInfo.IME_ACTION_SEARCH, EditorInfo.IME_ACTION_DONE -> find()
-                else -> if (keyEvent.action == KeyEvent.KEYCODE_ENTER) find()
+                else -> if (keyEvent?.keyCode == KeyEvent.KEYCODE_ENTER && keyEvent.action == KeyEvent.ACTION_DOWN) find()
             }
             false
         }
@@ -148,13 +148,10 @@ class ScriptFinder(context: Context, attrs: AttributeSet?) : LinearLayout(contex
 
     private fun find() {
         val query = formatSearchQuery(binding.searchBar.text)
+        if (pendingSearch != null && searchQuery == query) return
         if (query.isNotEmpty()) {
             if (searchQuery != query) {
-                searchQuery = query
                 fillIndices(query)
-                binding.find.visibility = GONE
-                binding.findNext.visibility = VISIBLE
-                binding.findPrevious.visibility = VISIBLE
             } else if (searchResults != null) {
                 findNext()
             }
@@ -208,68 +205,104 @@ class ScriptFinder(context: Context, attrs: AttributeSet?) : LinearLayout(contex
         }
     }
 
-    fun fillIndices(query: String) {
-        searchResultIndex = -1
-        val activeScene = projectManager.currentlyEditedScene
-        val activeSprite = projectManager.currentSprite
-
-        if (searchResults != null) {
-            searchResults?.clear()
-        } else {
-            searchResults = ArrayList()
-        }
-        startThreadToFillIndices(query, activeScene, activeSprite)
+    fun cancelPendingSearch() {
+        if (pendingSearch != null) cancelSearch()
     }
 
-    private fun startThreadToFillIndices(query: String, activeScene: Scene, activeSprite: Sprite) {
-        Thread {
-            val activity = context as Activity
-            if (!activity.isFinishing) {
-                activity.runOnUiThread {
-                    binding.find.visibility = GONE
-                    binding.findNext.visibility = GONE
-                    binding.findPrevious.visibility = GONE
-                    binding.progressBar.visibility = VISIBLE
-                }
-            }
-            val scenes = projectManager.currentProject.sceneList
-            for (i in scenes.indices) {
-                val scene = scenes[i]
-                val spriteList = scene.spriteList
-                for (j in spriteList.indices) {
-                    val sprite = spriteList[j]
-                    val scriptList = sprite.scriptList
-                    val bricks: List<Brick> = ArrayList()
-                    projectManager.setCurrentSceneAndSprite(
-                        scene.name,
-                        sprite.name
-                    )
-                    for (script in scriptList) {
-                        script.setParents()
-                        script.addToFlatList(bricks)
-                    }
-                    for (k in bricks.indices) {
-                        val brick = bricks[k]
-                        if (searchBrickViews(brick.getView(context), query)) {
-                            searchResults?.add(arrayOf(i, j, k))
+    private fun cancelSearch() {
+        pendingSearch?.let { removeCallbacks(it) }
+        pendingSearch = null
+        searchQuery = ""
+        binding.progressBar.visibility = GONE
+        hideNavigationButtons()
+    }
+
+    fun fillIndices(query: String) {
+        cancelSearch()
+        val project = projectManager.currentProject ?: return
+        val results = ArrayList<Array<Int>>()
+        searchResultIndex = -1
+        searchQuery = query
+        searchResults = null
+        binding.find.visibility = GONE
+        binding.progressBar.visibility = VISIBLE
+
+        // Inflate views on the UI thread, yielding between scripts and individual bricks.
+        val search = object : Runnable {
+            var sceneIndex = 0
+            var spriteIndex = 0
+            var scriptIndex = 0
+            var scriptOffset = 0
+            var brickIndex = 0
+            val bricks = ArrayList<Brick>()
+
+            override fun run() {
+                if (pendingSearch !== this) return
+                if (!isOpen || !isAttachedToWindow || project !== projectManager.currentProject) return cancelSearch()
+                val deadline = SystemClock.uptimeMillis() + 6L
+                try {
+                    while (sceneIndex < project.sceneList.size) {
+                        val scene = project.sceneList[sceneIndex]
+                        val sprite = scene.spriteList.getOrNull(spriteIndex)
+                        if (sprite == null) {
+                            sceneIndex++
+                            spriteIndex = 0
+                            continue
+                        }
+                        projectManager.withBrickPreview(project, scene, sprite) {
+                            while (scriptIndex < sprite.scriptList.size) {
+                                if (bricks.isEmpty()) {
+                                    val script = sprite.scriptList[scriptIndex]
+                                    script.setParents()
+                                    script.addToFlatList(bricks)
+                                }
+                                while (brickIndex < bricks.size) {
+                                    val brick = bricks[brickIndex]
+                                    if (searchBrickViews(brick.getView(context), query)) {
+                                        results.add(arrayOf(sceneIndex, spriteIndex, scriptOffset + brickIndex))
+                                    }
+                                    brickIndex++
+                                    if (SystemClock.uptimeMillis() >= deadline) return@withBrickPreview
+                                }
+                                scriptOffset += bricks.size
+                                bricks.clear()
+                                brickIndex = 0
+                                scriptIndex++
+                                if (SystemClock.uptimeMillis() >= deadline) break
+                            }
+                        }
+                        if (scriptIndex >= sprite.scriptList.size) {
+                            bricks.clear()
+                            brickIndex = 0
+                            scriptOffset = 0
+                            scriptIndex = 0
+                            spriteIndex++
+                        }
+                        if (SystemClock.uptimeMillis() >= deadline) {
+                            postOnAnimation(this)
+                            return
                         }
                     }
+                } catch (e: Exception) {
+                    cancelSearch()
+                    Log.e(TAG, "Could not search script views", e)
+                    ToastUtil.showError(context, R.string.search_failed)
+                    return
                 }
+                pendingSearch = null
+                binding.progressBar.visibility = GONE
+                searchResults = results
+                showNavigationButtons()
+                findNext()
             }
-            if (!activity.isFinishing) {
-                activity.runOnUiThread {
-                    binding.findNext.visibility = VISIBLE
-                    binding.findPrevious.visibility = VISIBLE
-                    binding.searchPositionIndicator.visibility = VISIBLE
-                    binding.progressBar.visibility = GONE
-                    projectManager.setCurrentSceneAndSprite(
-                        activeScene.name,
-                        activeSprite.name
-                    )
-                    findNext()
-                }
-            }
-        }.start()
+        }
+        pendingSearch = search
+        postOnAnimation(search)
+    }
+
+    override fun onDetachedFromWindow() {
+        cancelPendingSearch()
+        super.onDetachedFromWindow()
     }
 
     val isOpen: Boolean
@@ -288,6 +321,7 @@ class ScriptFinder(context: Context, attrs: AttributeSet?) : LinearLayout(contex
     }
 
     fun close() {
+        cancelSearch()
         this.visibility = GONE
         searchResults?.clear()
 

@@ -59,11 +59,11 @@
                 android:layout_above="@id/pocketpaint_main_bottom_bar"
                 android:layout_below="@id/pocketpaint_layout_top_bar"/>
 
-            <androidx.core.widget.ContentLoadingProgressBar
+            <org.catrobat.catroid.ui.animation.NeoLoadingIndicator
                 android:id="@+id/pocketpaint_content_loading_progress_bar"
-                style="?android:attr/progressBarStyleLarge"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+                android:layout_width="64dp"
+                android:layout_height="64dp"
+                android:background="@drawable/bg_project_files_loading_circle"
                 android:layout_centerInParent="true"
                 android:visibility="gone"
                 />

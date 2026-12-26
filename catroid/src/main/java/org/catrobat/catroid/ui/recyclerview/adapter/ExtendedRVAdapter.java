@@ -28,6 +28,7 @@ import android.view.View;
 import android.view.ViewGroup;
 
 import org.catrobat.catroid.R;
+import org.catrobat.catroid.ui.animation.EditorMotion;
 import org.catrobat.catroid.ui.recyclerview.viewholder.CheckableViewHolder;
 import org.catrobat.catroid.ui.recyclerview.viewholder.ExtendedViewHolder;
 
@@ -56,23 +57,11 @@ public abstract class ExtendedRVAdapter<T> extends RVAdapter<T> {
 	}
 
 	protected void animateCardIn(ExtendedViewHolder holder, int position) {
+		holder.itemView.clearAnimation();
 		if (position < 0 || position > 24 || !animatedPositions.add(position)) {
 			return;
 		}
-		View itemView = holder.itemView;
-		itemView.animate().cancel();
-		itemView.setAlpha(0f);
-		itemView.setTranslationY(28f);
-		itemView.setScaleX(0.98f);
-		itemView.setScaleY(0.98f);
-		itemView.animate()
-				.alpha(1f)
-				.translationY(0f)
-				.scaleX(1f)
-				.scaleY(1f)
-				.setStartDelay(Math.min(position, 8) * 30L)
-				.setDuration(240L)
-				.start();
+		EditorMotion.from(holder.itemView.getContext()).revealRow(holder.itemView);
 	}
 
 	@Override

@@ -18,13 +18,15 @@ import kotlin.math.min
 class DeckShuffleAnimator(private val container: ViewGroup) {
 
     private var generation = 0
+    private var motion = EditorMotion.from(container.context)
     private var running: AnimatorSet? = null
     private val savedAlphas = WeakHashMap<View, Float>()
 
     fun animateOut(anchor: PointF, onFinished: () -> Unit) {
         cancel()
+        motion = EditorMotion.from(container.context)
         val cards = attachedCards()
-        if (cards.isEmpty()) {
+        if (cards.isEmpty() || motion == EditorMotion.OFF) {
             onFinished()
             return
         }
@@ -65,7 +67,7 @@ class DeckShuffleAnimator(private val container: ViewGroup) {
                 )
             }
             AnimatorSet().apply {
-                startDelay = min(index, 5) * 16L
+                startDelay = motion.duration(min(index, 5) * 16L)
                 play(gather).before(fly)
             }
         }
@@ -88,9 +90,10 @@ class DeckShuffleAnimator(private val container: ViewGroup) {
 
     fun animateIn(anchor: PointF, onFinished: () -> Unit) {
         cancel()
+        motion = EditorMotion.from(container.context)
         container.visibility = View.VISIBLE
         val cards = attachedCards()
-        if (cards.isEmpty()) {
+        if (cards.isEmpty() || motion == EditorMotion.OFF) {
             onFinished()
             return
         }
@@ -115,7 +118,7 @@ class DeckShuffleAnimator(private val container: ViewGroup) {
             card.alpha = 0f
 
             AnimatorSet().apply {
-                startDelay = min(index, 6) * 20L
+                startDelay = motion.duration(min(index, 6) * 20L)
                 playTogether(
                     property(card, View.TRANSLATION_X, startDx, 0f, ENTER_MS, enterInterpolator),
                     property(card, View.TRANSLATION_Y, startDy, 0f, ENTER_MS, enterInterpolator),
@@ -147,8 +150,7 @@ class DeckShuffleAnimator(private val container: ViewGroup) {
         running?.cancel()
         running = null
         container.visibility = View.VISIBLE
-        attachedCards().forEach { resetCard(it) }
-        savedAlphas.clear()
+        savedAlphas.keys.toList().forEach { resetCard(it) }
     }
 
     private fun property(
@@ -159,7 +161,7 @@ class DeckShuffleAnimator(private val container: ViewGroup) {
         durationMs: Long,
         interpolation: TimeInterpolator
     ): ObjectAnimator = ObjectAnimator.ofFloat(card, name, from, to).apply {
-        duration = durationMs
+        duration = motion.duration(durationMs)
         interpolator = interpolation
     }
 
@@ -167,7 +169,7 @@ class DeckShuffleAnimator(private val container: ViewGroup) {
         (0 until container.childCount).map { container.getChildAt(it) }
 
     private fun resetCard(card: View) {
-        val alpha = savedAlphas.remove(card) ?: 1f
+        val alpha = savedAlphas.remove(card) ?: return
         card.translationX = 0f
         card.translationY = 0f
         card.rotation = 0f

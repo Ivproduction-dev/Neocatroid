@@ -90,6 +90,7 @@ public final class ProjectManager {
 	private Scene currentlyPlayingScene;
 	private Scene startScene;
 	private Sprite currentSprite;
+	private final ThreadLocal<BrickPreview> brickPreview = new ThreadLocal<>();
 	private HashMap<String, Boolean> downloadedProjects;
 	private final String downloadedProjectsName = "downloaded_projects";
 
@@ -642,11 +643,42 @@ public final class ProjectManager {
 		currentlyPlayingScene = currentlyEditedScene;
 	}
 
+	// Brick views read the editor selection. A preview must not select a scene for playback.
+	private static final class BrickPreview {
+		final Project project;
+		final Scene scene;
+		final Sprite sprite;
+
+		BrickPreview(Project project, Scene scene, Sprite sprite) {
+			this.project = project;
+			this.scene = scene;
+			this.sprite = sprite;
+		}
+	}
+
+	public void withBrickPreview(Project project, Scene scene, Sprite sprite, Runnable render) {
+		BrickPreview previous = brickPreview.get();
+		brickPreview.set(new BrickPreview(project, scene, sprite));
+		try {
+			render.run();
+		} finally {
+			if (previous == null) {
+				brickPreview.remove();
+			} else {
+				brickPreview.set(previous);
+			}
+		}
+	}
+
 	public Project getCurrentProject() {
-		return project;
+		BrickPreview preview = brickPreview.get();
+		return preview == null ? project : preview.project;
 	}
 
 	public Scene getCurrentlyPlayingScene() {
+		if (currentlyPlayingScene == null && brickPreview.get() != null) {
+			return currentlyEditedScene;
+		}
 		if (currentlyPlayingScene == null) {
 			currentlyPlayingScene = getCurrentlyEditedScene();
 		}
@@ -658,6 +690,9 @@ public final class ProjectManager {
 	}
 
 	public Scene getStartScene() {
+		if (startScene == null && brickPreview.get() != null) {
+			return currentlyEditedScene;
+		}
 		if (startScene == null) {
 			startScene = getCurrentlyEditedScene();
 		}
@@ -669,6 +704,10 @@ public final class ProjectManager {
 	}
 
 	public Scene getCurrentlyEditedScene() {
+		BrickPreview preview = brickPreview.get();
+		if (preview != null) {
+			return preview.scene;
+		}
 		if (currentlyEditedScene == null && project != null) {
 			currentlyEditedScene = project.getDefaultScene();
 		}
@@ -694,6 +733,10 @@ public final class ProjectManager {
 	}
 
 	public Sprite getCurrentSprite() {
+		BrickPreview preview = brickPreview.get();
+		if (preview != null) {
+			return preview.sprite;
+		}
         if (currentSprite != null) {
             return currentSprite;
         }

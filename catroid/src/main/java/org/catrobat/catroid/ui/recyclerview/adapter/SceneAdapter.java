@@ -39,6 +39,7 @@ import java.util.List;
 import java.util.Locale;
 
 public class SceneAdapter extends ExtendedRVAdapter<Scene> {
+	private ProjectAndSceneScreenshotLoader loader;
 
 	public SceneAdapter(List<Scene> items) {
 		super(items);
@@ -46,9 +47,11 @@ public class SceneAdapter extends ExtendedRVAdapter<Scene> {
 
 	@Override
 	public void onBindViewHolder(ExtendedViewHolder holder, int position) {
-		int thumbnailWidth = holder.itemView.getContext().getResources().getDimensionPixelSize(R.dimen.project_thumbnail_width);
-		int thumbnailHeight = holder.itemView.getContext().getResources().getDimensionPixelSize(R.dimen.project_thumbnail_height);
-		ProjectAndSceneScreenshotLoader loader = new ProjectAndSceneScreenshotLoader(thumbnailWidth, thumbnailHeight);
+		if (loader == null) {
+			int width = holder.itemView.getResources().getDimensionPixelSize(R.dimen.project_thumbnail_width);
+			int height = holder.itemView.getResources().getDimensionPixelSize(R.dimen.project_thumbnail_height);
+			loader = new ProjectAndSceneScreenshotLoader(width, height);
+		}
 		Scene item = items.get(position);
 		holder.title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
 		holder.title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);

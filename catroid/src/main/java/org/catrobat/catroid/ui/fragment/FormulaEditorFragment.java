@@ -82,7 +82,7 @@ import org.catrobat.catroid.ui.UiUtils;
 import org.catrobat.catroid.ui.dialogs.FormulaEditorComputeDialog;
 import org.catrobat.catroid.ui.dialogs.FormulaEditorIntroDialog;
 import org.catrobat.catroid.ui.dialogs.FormulaFilePickerDialog;
-import org.catrobat.catroid.ui.dialogs.NeoLaunchOverlay;
+import org.catrobat.catroid.ui.animation.EditorMotion;
 import org.catrobat.catroid.ui.dialogs.regexassistant.RegularExpressionAssistantDialog;
 import org.catrobat.catroid.ui.recyclerview.adapter.CategoryListRVAdapter;
 import org.catrobat.catroid.ui.recyclerview.dialog.TextInputDialog;
@@ -765,9 +765,6 @@ public class FormulaEditorFragment extends Fragment implements ViewTreeObserver.
 				.show();
 	}
 
-	private final Handler filePickerHandler = new Handler(android.os.Looper.getMainLooper());
-	private Runnable filePickerTypewriter;
-
 	private void showProjectFilePicker() {
 		if (getContext() == null) {
 			return;
@@ -789,53 +786,20 @@ public class FormulaEditorFragment extends Fragment implements ViewTreeObserver.
 		if (getContext() == null || path == null || path.isEmpty()) {
 			return;
 		}
-		NeoLaunchOverlay overlay = new NeoLaunchOverlay(requireContext(),
-				R.string.formula_file_picker_picking, true);
-		overlay.show();
-		long morphTime = 700 + new java.util.Random().nextInt(1000);
-		filePickerHandler.postDelayed(() -> {
-			overlay.dismiss();
-			typeProjectFilePath(path);
-		}, morphTime);
-	}
-
-	private void typeProjectFilePath(String path) {
-		if (filePickerTypewriter != null) {
-			filePickerHandler.removeCallbacks(filePickerTypewriter);
-		}
+		if (getView() == null) return;
 		String previousString = getSelectedFormulaText();
-		boolean replaceSelected = previousString != null && !previousString.matches("\\s*");
-		if (!replaceSelected) {
-			addStringToActiveFormula(path.substring(0, 1));
-			if (!formulaEditorEditText.selectInsertedStringToken()) {
-				addString(path);
-				return;
-			}
-		}
-		int[] typed = {replaceSelected ? 0 : 1};
-		filePickerTypewriter = new Runnable() {
-			@Override
-			public void run() {
-				if (!isAdded()) {
-					return;
-				}
-				typed[0] = Math.min(typed[0] + 1, path.length());
-				boolean done = typed[0] >= path.length();
-				formulaEditorEditText.updateSelectedStringText(
-						path.substring(0, typed[0]), done);
-				if (done) {
-					updateButtonsOnKeyboardAndInvalidateOptionsMenu();
-				} else {
-					filePickerHandler.postDelayed(this, 35);
-				}
-			}
-		};
-		if (path.length() <= 1 && !replaceSelected) {
+		if (previousString != null && !previousString.matches("\\s*")) {
 			formulaEditorEditText.updateSelectedStringText(path, true);
-			updateButtonsOnKeyboardAndInvalidateOptionsMenu();
-			return;
+		} else {
+			addStringToActiveFormula(path);
+			formulaEditorEditText.selectInsertedStringToken();
 		}
-		filePickerHandler.postDelayed(filePickerTypewriter, 35);
+		updateButtonsOnKeyboardAndInvalidateOptionsMenu();
+		EditorMotion motion = EditorMotion.from(requireContext());
+		if (motion != EditorMotion.OFF) {
+			formulaEditorEditText.setAlpha(0.65f);
+			formulaEditorEditText.animate().alpha(1f).setDuration(motion.duration(200)).start();
+		}
 	}
 
 	public void addString(String string) {

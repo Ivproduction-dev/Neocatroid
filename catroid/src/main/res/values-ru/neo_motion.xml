@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="editor_motion_title">Анимации редактора</string>
+    <string name="editor_safe_mode_next_launch">При следующем запуске включится безопасный режим</string>
+    <string name="editor_motion_summary" formatted="false">%s · Переходы и эффекты загрузки</string>
+    <string-array name="editor_motion_labels">
+        <item>Без анимации</item>
+        <item>Быстрые</item>
+        <item>Выразительные</item>
+        <item>Максимальные</item>
+    </string-array>
+    <string name="editor_searching">Идёт поиск…</string>
+    <string name="editor_import_cancelling">Отменяем импорт…</string>
+    <string name="editor_previous_match">Предыдущее совпадение</string>
+    <string name="editor_next_match">Следующее совпадение</string>
+    <string name="editor_hide_progress">Скрыть прогресс</string>
+    <string name="editor_build_running">Сборка APK продолжается в фоне</string>
+    <string name="editor_export_running">Этот проект уже экспортируется</string>
+    <string name="editor_waiting_for_host">Ждём подтверждения от хоста…</string>
+    <string name="editor_cover_error">Не удалось сохранить обложку проекта</string>
+</resources>

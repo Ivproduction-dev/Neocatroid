@@ -9,6 +9,7 @@ import android.graphics.Shader
 import android.util.AttributeSet
 import android.view.animation.LinearInterpolator
 import androidx.appcompat.widget.AppCompatTextView
+import org.catrobat.catroid.ui.animation.EditorMotion
 
 class ShimmerTextView @JvmOverloads constructor(
     context: Context,
@@ -26,7 +27,7 @@ class ShimmerTextView @JvmOverloads constructor(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        buildGradient()
+        if (shimmerAnimator != null) buildGradient()
     }
 
     private fun buildGradient() {
@@ -53,6 +54,10 @@ class ShimmerTextView @JvmOverloads constructor(
     }
 
     fun startShimmer() {
+        if (EditorMotion.from(context) == EditorMotion.OFF) {
+            stopShimmer()
+            return
+        }
         if (shimmerAnimator?.isRunning == true) return
         if (width > 0) buildGradient()
         shimmerAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
@@ -71,6 +76,7 @@ class ShimmerTextView @JvmOverloads constructor(
     fun stopShimmer() {
         shimmerAnimator?.cancel()
         shimmerAnimator = null
+        gradient = null
         paint.shader = null
         setTextColor(highlightColor)
         invalidate()

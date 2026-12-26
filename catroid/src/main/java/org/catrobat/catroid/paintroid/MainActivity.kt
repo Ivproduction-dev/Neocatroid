@@ -47,7 +47,7 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.appcompat.widget.Toolbar
 import androidx.appcompat.widget.TooltipCompat
 import androidx.core.content.ContextCompat
-import androidx.core.widget.ContentLoadingProgressBar
+import org.catrobat.catroid.ui.animation.NeoLoadingIndicator
 import androidx.drawerlayout.widget.DrawerLayout
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -170,7 +170,8 @@ class MainActivity : AppCompatActivity(), MainView, CommandListener, Ui2Onboardi
     lateinit var defaultToolController: DefaultToolController
     private lateinit var commandFactory: CommandFactory
     private var deferredRequestPermissionsResult: Runnable? = null
-    private lateinit var progressBar: ContentLoadingProgressBar
+    private lateinit var progressBar: NeoLoadingIndicator
+    private val revealProgress = Runnable { progressBar.visibility = View.VISIBLE }
 
     @Volatile
     private var lastInteractionTime = System.currentTimeMillis()
@@ -909,6 +910,7 @@ class MainActivity : AppCompatActivity(), MainView, CommandListener, Ui2Onboardi
     }
 
     override fun onDestroy() {
+        if (::progressBar.isInitialized) progressBar.removeCallbacks(revealProgress)
         FontImportLauncherHolder.clear()
         autoSaveScope.cancel()
         commandManager.removeCommandListener(this)
@@ -1012,11 +1014,13 @@ class MainActivity : AppCompatActivity(), MainView, CommandListener, Ui2Onboardi
     }
 
     override fun showContentLoadingProgressBar() {
-        progressBar.show()
+        progressBar.removeCallbacks(revealProgress)
+        progressBar.postDelayed(revealProgress, 180L)
     }
 
     override fun hideContentLoadingProgressBar() {
-        progressBar.hide()
+        progressBar.removeCallbacks(revealProgress)
+        progressBar.visibility = View.GONE
     }
 
     override fun onUserInteraction() {

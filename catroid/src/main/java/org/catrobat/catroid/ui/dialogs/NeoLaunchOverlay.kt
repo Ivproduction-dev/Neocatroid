@@ -13,7 +13,7 @@ import android.view.WindowManager
 import android.view.animation.AccelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.widget.TextView
-import com.google.android.material.loadingindicator.LoadingIndicator
+import org.catrobat.catroid.ui.animation.EditorMotion
 import org.catrobat.catroid.R
 import kotlin.random.Random
 
@@ -24,6 +24,7 @@ class NeoLaunchOverlay(
 ) : Dialog(context, R.style.NeoCatroid_Dialog_ProjectFilesActions) {
 
     private val handler = Handler(Looper.getMainLooper())
+    private val motion = EditorMotion.from(context)
     private var closing = false
     private var factIndex = 0
     private var facts: Array<String> = emptyArray()
@@ -77,50 +78,25 @@ class NeoLaunchOverlay(
     override fun show() {
         super.show()
         window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        if (motion == EditorMotion.OFF) return
         val root = findViewById<View>(R.id.neo_launch_root)
         root.alpha = 0f
         root.animate()
             .alpha(1f)
-            .setDuration(220L)
+            .setDuration(motion.duration(150))
             .setInterpolator(DecelerateInterpolator())
             .start()
-        findViewById<LoadingIndicator>(R.id.neo_launch_indicator).show()
         if (facts.isNotEmpty()) {
             handler.postDelayed(rotateFact, FACT_INTERVAL_MS)
         }
     }
 
-    fun dismissSequentially(then: (() -> Unit)? = null) {
-        if (closing) return
+    fun dismissNow() {
         closing = true
         handler.removeCallbacksAndMessages(null)
-        val root = findViewById<View>(R.id.neo_launch_root)
-        val indicator = findViewById<View>(R.id.neo_launch_indicator)
-        val label = findViewById<View>(R.id.neo_launch_label)
-        if (root == null) {
-            super.dismiss()
-            then?.invoke()
-            return
-        }
-        indicator?.animate()?.alpha(0f)?.setDuration(180L)
-            ?.setInterpolator(AccelerateInterpolator())
-            ?.withEndAction {
-                label?.animate()?.alpha(0f)?.setDuration(180L)
-                    ?.setInterpolator(AccelerateInterpolator())?.start()
-                factView.animate().alpha(0f).setDuration(180L)
-                    .setInterpolator(AccelerateInterpolator())
-                    .withEndAction {
-                        root.animate().alpha(0f).setDuration(220L)
-                            .setInterpolator(AccelerateInterpolator())
-                            .withEndAction {
-                                findViewById<LoadingIndicator>(R.id.neo_launch_indicator)?.hide()
-                                if (isShowing) super.dismiss()
-                                then?.invoke()
-                            }
-                            .start()
-                    }
-                    .start()
-            }?.start()
+        factView.animate().cancel()
+        findViewById<View>(R.id.neo_launch_root)?.animate()?.cancel()
+        if (isShowing) super.dismiss()
     }
 
     override fun dismiss() {
@@ -128,16 +104,12 @@ class NeoLaunchOverlay(
         closing = true
         handler.removeCallbacksAndMessages(null)
         val root = findViewById<View>(R.id.neo_launch_root)
-        if (root == null) {
-            super.dismiss()
-            return
-        }
+        if (root == null || !root.isShown || motion == EditorMotion.OFF) return dismissNow()
         root.animate()
             .alpha(0f)
-            .setDuration(180L)
+            .setDuration(motion.duration(140))
             .setInterpolator(AccelerateInterpolator())
             .withEndAction {
-                findViewById<LoadingIndicator>(R.id.neo_launch_indicator)?.hide()
                 if (isShowing) super.dismiss()
             }
             .start()

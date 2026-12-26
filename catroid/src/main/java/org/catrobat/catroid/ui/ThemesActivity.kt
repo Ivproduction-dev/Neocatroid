@@ -39,6 +39,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.floatingactionbutton.FloatingActionButton
 import org.catrobat.catroid.R
 import org.catrobat.catroid.ui.dialogs.ProjectFilesActionOverlay
+import org.catrobat.catroid.ui.animation.EditorMotion
 import org.catrobat.catroid.ui.dialogs.ThemeActionsDialog
 import org.catrobat.catroid.ui.theme.NeoThemeException
 import org.catrobat.catroid.ui.theme.ThemeManager
@@ -103,6 +104,14 @@ class ThemesActivity : BaseActivity() {
             return
         }
         val palette = if (entry.isDefault) ThemePalette.DEFAULT else entry.palette
+        if (applyOverlay != null) return
+        val motion = EditorMotion.from(this)
+        val started = android.os.SystemClock.uptimeMillis()
+        if (motion.feedbackMs == 0L) {
+            ThemeManager.applyTheme(this, entry)
+            recreate()
+            return
+        }
         val overlay = ProjectFilesActionOverlay(
             this,
             R.string.theme_applying_progress,
@@ -115,7 +124,7 @@ class ThemesActivity : BaseActivity() {
             applyOverlay?.dismissNow()
             applyOverlay = null
             recreate()
-        }, THEME_APPLY_DELAY_MS)
+        }, motion.remaining(started))
     }
 
     private fun showThemeMenu(entry: ThemeEntry, anchor: android.view.View) {
@@ -232,6 +241,5 @@ class ThemesActivity : BaseActivity() {
 
     companion object {
         private const val REQUEST_IMPORT_THEME = 4711
-        private const val THEME_APPLY_DELAY_MS = 1200L
     }
 }

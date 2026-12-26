@@ -5,9 +5,8 @@
     android:orientation="vertical"
     android:padding="24dp">
 
-    <ProgressBar
+    <org.catrobat.catroid.ui.animation.WaveProgressIndicator
         android:id="@+id/download_progress_bar"
-        style="?android:attr/progressBarStyleHorizontal"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:max="100"
