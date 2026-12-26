@@ -25,8 +25,6 @@ package org.catrobat.catroid.io.asynctask
 import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.catrobat.catroid.content.LegoEV3Setting
 import org.catrobat.catroid.content.LegoNXTSetting
 import org.catrobat.catroid.content.Project
@@ -44,25 +42,25 @@ class ProjectSaver(private val project: Project, context: Context) {
         scope: CoroutineScope = CoroutineScope(Dispatchers.IO)
     ) {
         val context = weakContextReference.get() ?: return
-        scope.launch {
-            val projectSaved = saveProjectSerial(project, context)
-
-            withContext(Dispatchers.Main) {
-                onSaveProjectComplete(projectSaved)
-            }
-        }
+        val appContext = context.applicationContext ?: context
+        ProjectSaveQueue.enqueue(scope, { prepareAndSave(project, appContext) }, onSaveProjectComplete)
     }
 }
 
 fun saveProjectSerial(project: Project?, context: Context): Boolean {
     project ?: return false
-    saveLegoNXTSettingsToProject(project, context)
-    saveLegoEV3SettingsToProject(project, context)
+    return ProjectSaveQueue.save { prepareAndSave(project, context) }
+}
+
+private fun prepareAndSave(project: Project, context: Context): Boolean {
+    val resources = project.requiredResources
+    saveLegoNXTSettingsToProject(project, context, resources.contains(Brick.BLUETOOTH_LEGO_NXT))
+    saveLegoEV3SettingsToProject(project, context, resources.contains(Brick.BLUETOOTH_LEGO_EV3))
     return XstreamSerializer.getInstance().saveProject(project)
 }
 
-private fun saveLegoNXTSettingsToProject(project: Project, context: Context) {
-    if (!project.requiredResources.contains(Brick.BLUETOOTH_LEGO_NXT)) {
+private fun saveLegoNXTSettingsToProject(project: Project, context: Context, required: Boolean) {
+    if (!required) {
         project.settings.toTypedArray().filterIsInstance<LegoNXTSetting>().forEach { setting ->
             project.settings.remove(setting)
         }
@@ -77,8 +75,8 @@ private fun saveLegoNXTSettingsToProject(project: Project, context: Context) {
     project.settings.add(LegoNXTSetting(sensorMapping))
 }
 
-private fun saveLegoEV3SettingsToProject(project: Project, context: Context) {
-    if (!project.requiredResources.contains(Brick.BLUETOOTH_LEGO_EV3)) {
+private fun saveLegoEV3SettingsToProject(project: Project, context: Context, required: Boolean) {
+    if (!required) {
         project.settings.toTypedArray().filterIsInstance<LegoEV3Setting>().forEach { setting ->
             project.settings.remove(setting)
         }

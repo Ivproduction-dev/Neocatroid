@@ -114,6 +114,7 @@ import org.catrobat.catroid.content.bricks.*;
 import org.catrobat.catroid.exceptions.LoadingProjectException;
 import org.catrobat.catroid.formulaeditor.UserList;
 import org.catrobat.catroid.formulaeditor.UserVariable;
+import org.catrobat.catroid.io.asynctask.ProjectSaveQueue;
 import org.catrobat.catroid.userbrick.UserDefinedBrickData;
 import org.catrobat.catroid.userbrick.UserDefinedBrickInput;
 import org.catrobat.catroid.userbrick.UserDefinedBrickLabel;
@@ -125,7 +126,6 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.util.Iterator;
 import java.util.Objects;
-import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -155,13 +155,13 @@ public final class XstreamSerializer {
 
 	private BackwardCompatibleCatrobatLanguageXStream xstream;
 	private final java.util.Map<String, Object[]> xstreamCache = new java.util.HashMap<>();
-	private Lock loadSaveLock = new ReentrantLock();
+	private final ReentrantLock loadSaveLock = new ReentrantLock();
 
 	private XstreamSerializer() {
 		prepareXstream(Project.class, Scene.class);
 	}
 
-	public static XstreamSerializer getInstance() {
+	public static synchronized XstreamSerializer getInstance() {
 		if (instance == null) {
 			instance = new XstreamSerializer();
 		}
@@ -1435,21 +1435,22 @@ public final class XstreamSerializer {
 		if (project == null) {
 			return false;
 		}
+		if (loadSaveLock.isHeldByCurrentThread()) {
+			return saveProjectLocked(project);
+		}
+		return ProjectSaveQueue.save(() -> saveProjectLocked(project));
+	}
 
+	private boolean saveProjectLocked(Project project) {
+		loadSaveLock.lock();
 		try {
 			cleanUpTmpCodeFile(project.getDirectory());
-		} catch (LoadingProjectException e) {
-			return false;
-		}
+			if (BuildConfig.FLAVOR.equals("pocketCodeBeta")) {
+				project.getXmlHeader().setApplicationBuildType("debug");
+			} else {
+				project.getXmlHeader().setApplicationBuildType(BuildConfig.BUILD_TYPE);
+			}
 
-		loadSaveLock.lock();
-		if (BuildConfig.FLAVOR.equals("pocketCodeBeta")) {
-			project.getXmlHeader().setApplicationBuildType("debug");
-		} else {
-			project.getXmlHeader().setApplicationBuildType(BuildConfig.BUILD_TYPE);
-		}
-
-		try {
 			String currentXml = XML_HEADER.concat(xstream.toXML(project));
 			File tmpCodeFile = new File(project.getDirectory(), TMP_CODE_XML_FILE_NAME);
 			File currentCodeFile = new File(project.getDirectory(), CODE_XML_FILE_NAME);
