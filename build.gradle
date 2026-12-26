@@ -28,6 +28,7 @@ buildscript {
     ext.jacoco_core_version = '0.8.7'
     repositories {
         google()
+        maven { url 'https://maven-central.storage-download.googleapis.com/maven2' } // Google mirror of Maven Central, repo.maven.apache.org rate-limits CI runners with 429
         mavenCentral()
         maven { url "https://developer.huawei.com/repo/" }
         maven { url 'https://jitpack.io' }
@@ -50,6 +51,7 @@ allprojects {
     repositories {
         mavenLocal()
         google()
+        maven { url 'https://maven-central.storage-download.googleapis.com/maven2' } // Google mirror of Maven Central, repo.maven.apache.org rate-limits CI runners with 429
         mavenCentral()
         maven { url "https://developer.huawei.com/repo/" }
         maven { url 'https://jitpack.io' }

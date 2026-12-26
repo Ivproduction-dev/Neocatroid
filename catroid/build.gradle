@@ -24,6 +24,7 @@
 buildscript {
     repositories {
         google()
+        maven { url 'https://maven-central.storage-download.googleapis.com/maven2' } // Google mirror of Maven Central, repo.maven.apache.org rate-limits CI runners with 429
         mavenCentral()
         maven { url 'https://jitpack.io' }
     }
@@ -47,6 +48,7 @@ if (githubLocalPropsFile.exists()) {
 repositories {
     mavenLocal()
     google()
+    maven { url 'https://maven-central.storage-download.googleapis.com/maven2' } // Google mirror of Maven Central, repo.maven.apache.org rate-limits CI runners with 429
     mavenCentral()
     maven { url 'https://jitpack.io' }
     maven { url "https://oss.sonatype.org/content/repositories/snapshots/" }
@@ -280,6 +282,9 @@ android {
         unitTests.returnDefaultValues = true
         unitTests.includeAndroidResources = true
         unitTests.all {
+            // Robolectric downloads android-all jars at test runtime, keep it off rate-limited Maven Central
+            systemProperty 'robolectric.dependency.repo.id', 'google-maven-central-mirror'
+            systemProperty 'robolectric.dependency.repo.url', 'https://maven-central.storage-download.googleapis.com/maven2'
             jvmArgs '-Xmx4g'
             // PowerMock needs reflective access to JDK internals, blocked by JDK 17 module encapsulation
             jvmArgs '--add-opens', 'java.base/java.lang=ALL-UNNAMED'
