@@ -28,7 +28,6 @@ import android.content.Context
 import com.badlogic.gdx.scenes.scene2d.actions.TemporalAction
 import android.app.Activity
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import org.catrobat.catroid.stage.StageActivity
 import org.catrobat.catroid.stage.StageActivity.IntentListener
 import android.util.Log
@@ -44,7 +43,6 @@ import org.catrobat.catroid.utils.GlobalShaderManager
 import java.io.File
 import java.io.FileOutputStream
 import java.util.ArrayList
-import kotlin.math.abs
 
 class CutLookAction() : TemporalAction() {
     var scope: Scope? = null
@@ -58,44 +56,35 @@ class CutLookAction() : TemporalAction() {
         val y1_i: Int = y1?.interpretInteger(scope) ?: 0
         val x2_i: Int = x2?.interpretInteger(scope) ?: 0
         val y2_i: Int = y2?.interpretInteger(scope) ?: 0
-        val lookData: LookData? = scope?.sprite?.look?.lookData
+        val look = scope?.sprite?.look?.lookData ?: return
+        if (look.file == null) return
+        val cropX = minOf(x1_i, x2_i)
+        val cropY = minOf(y1_i, y2_i)
+        val right = maxOf(x1_i, x2_i)
+        val bottom = maxOf(y1_i, y2_i)
+        if (cropX < 0 || cropY < 0 || right == cropX || bottom == cropY) return
+        val size = look.measure
+        if (right > size[0] || bottom > size[1]) return
 
-        lookData?.let {
-            val file: File = it.file
-            try {
-                val originalBitmap = BitmapFactory.decodeFile(file.absolutePath)
-                if (originalBitmap == null) {
-                    return
-                }
-
-                val cropX = minOf(x1_i, x2_i)
-                val cropY = minOf(y1_i, y2_i)
-                val width = abs(x2_i - x1_i)
-                val height = abs(y2_i - y1_i)
-
-                if (width > 0 && height > 0 &&
-                    cropX + width <= originalBitmap.width &&
-                    cropY + height <= originalBitmap.height) {
-
-                    val croppedBitmap = Bitmap.createBitmap(originalBitmap, cropX, cropY, width, height)
-
-                    val context = CatroidApplication.getAppContext()
-                    val tempFile = File.createTempFile("cropped_look_", ".png", context?.cacheDir)
-                    FileOutputStream(tempFile).use { out ->
-                        croppedBitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        try {
+            val original = look.decodeBitmap() ?: return
+            val tempFile = try {
+                val cropped = Bitmap.createBitmap(original, cropX, cropY, right - cropX, bottom - cropY)
+                try {
+                    val file = File.createTempFile("cropped_look_", ".png", CatroidApplication.getAppContext()?.cacheDir)
+                    FileOutputStream(file).use { out ->
+                        if (!cropped.compress(Bitmap.CompressFormat.PNG, 100, out)) return
                     }
-
-                    val newLook = createlook(tempFile)
-                    setLook(newLook)
-
-                    originalBitmap.recycle()
-                    croppedBitmap.recycle()
+                    file
+                } finally {
+                    if (cropped !== original) cropped.recycle()
                 }
-
-            } catch (e: Exception) {
-                ErrorLog.log(e.message)
-                e.printStackTrace()
+            } finally {
+                original.recycle()
             }
+            setLook(createlook(tempFile))
+        } catch (e: Exception) {
+            ErrorLog.log(e.message)
         }
     }
 

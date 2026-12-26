@@ -1,22 +1,28 @@
 package org.catrobat.catroid.content.actions
 
-import com.badlogic.gdx.scenes.scene2d.actions.TemporalAction
 import org.catrobat.catroid.common.NewCatroidHttpManager
-import org.catrobat.catroid.content.Scope
 import org.catrobat.catroid.formulaeditor.Formula
+import org.catrobat.catroid.io.HttpFileTransfer
 
-class HttpSaveFileAction : TemporalAction() {
-    var scope: Scope? = null
+class HttpSaveFileAction : SceneFileAction() {
     var requestId: Formula? = null
     var destinationFileName: Formula? = null
 
-    override fun update(percent: Float) {
+    internal override fun prepare(task: SceneFileTask): FileOperation? {
+        val project = scope?.project ?: return null
         val idStr = requestId?.interpretString(scope) ?: ""
         val destStr = destinationFileName?.interpretString(scope) ?: ""
 
-        if (idStr.isEmpty() || destStr.isEmpty()) return
+        if (idStr.isEmpty() || destStr.isEmpty()) return null
+        val bytes = NewCatroidHttpManager.responseBytes(idStr) ?: return null
+        return {
+            HttpFileTransfer.write(project.getFile(destStr), bytes.inputStream(), job, bytes.size.toLong())
+        }
+    }
 
-        val destFile = scope?.project?.getFile(destStr) ?: return
-        NewCatroidHttpManager.saveResponseToFile(idStr, destFile)
+    override fun reset() {
+        super.reset()
+        requestId = null
+        destinationFileName = null
     }
 }

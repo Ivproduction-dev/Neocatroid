@@ -23,48 +23,29 @@
 
 package org.catrobat.catroid.content.actions
 
-import android.widget.Toast
-import android.content.Context
-import com.badlogic.gdx.scenes.scene2d.actions.TemporalAction
-import android.app.Activity
 import android.content.pm.PackageManager
-import android.os.Build
-import org.catrobat.catroid.stage.StageActivity
-import org.catrobat.catroid.stage.StageActivity.IntentListener
-import android.util.Log
-import org.catrobat.catroid.CatroidApplication
-import org.catrobat.catroid.R
-
-import org.catrobat.catroid.content.Scope
-import org.catrobat.catroid.formulaeditor.Formula
-import java.util.ArrayList
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.Response
-import java.io.File
-import java.io.FileOutputStream
-import java.io.IOException
-import android.os.Environment
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import okhttp3.Callback
-import okhttp3.RequestBody
-import org.catrobat.catroid.utils.ErrorLog
+import org.catrobat.catroid.CatroidApplication
+import org.catrobat.catroid.formulaeditor.Formula
+import org.catrobat.catroid.io.HttpFileTransfer
+import org.catrobat.catroid.io.HttpStatusException
+import org.catrobat.catroid.stage.StageActivity
 import org.catrobat.paintroid.common.PERMISSION_EXTERNAL_STORAGE_SAVE
-import java.io.InputStream
-import java.net.HttpURLConnection
-import java.net.URL
-import java.util.concurrent.CountDownLatch
-import java.util.jar.Manifest
-import kotlin.concurrent.thread
+import java.io.IOException
 
-class FileUrlAction() : TemporalAction() {
-    var scope: Scope? = null
+class FileUrlAction : UrlDownloadAction(projectFile = false)
+
+abstract class UrlDownloadAction(private val projectFile: Boolean) : SceneFileAction() {
     var url: Formula? = null
     var name: Formula? = null
 
-    override fun update(percent: Float) {
-        if (scope == null) return
+    internal override fun prepare(task: SceneFileTask): FileOperation? {
+        val sc = scope ?: return null
+        val project = sc.project
+        if (projectFile && project == null) return null
+        val address = url?.interpretString(sc)?.takeIf { it.isNotBlank() } ?: return null
+        val fileName = getName(name) ?: "fileFromUrl.jpg"
         val activity = StageActivity.activeStageActivity.get()
         activity?.runOnUiThread {
             if (ContextCompat.checkSelfPermission(
@@ -80,9 +61,19 @@ class FileUrlAction() : TemporalAction() {
                 )
             }
         }
-        val us = url?.interpretString(scope) ?: "http://e95814zx.beget.tech/map.jpg"
-        val fileName = getName(name) ?: "fileFromUrl.jpg"
-        downloadFileFromUrl(us, fileName)
+        return {
+            try {
+                val target = if (projectFile) requireNotNull(project).getFile(fileName)
+                    else publicDownloadFile(fileName, absolute = false)
+                HttpFileTransfer.download(address, target, HttpFileTransfer.Destination.LEGACY, job)
+            } catch (error: HttpStatusException) {
+                onComplete = { showToast("Ошибка: ${error.status}") }
+                throw error
+            } catch (error: IOException) {
+                if (!projectFile) onComplete = { showToast("Ошибка при загрузке файла: ${error.message}") }
+                throw error
+            }
+        }
     }
 
     fun getName(inputName: Formula?): String? {
@@ -102,47 +93,9 @@ class FileUrlAction() : TemporalAction() {
         StageActivity.messageHandler.obtainMessage(StageActivity.SHOW_TOAST, params).sendToTarget()
     }
 
-    fun downloadFileFromUrl(fileUrl: String, newFileName: String) {
-        Thread {
-            var inputStream: InputStream? = null
-            var fileOutputStream: FileOutputStream? = null
-            try {
-                Log.d("DownloadFile", "Connecting to URL: $fileUrl")
-                val url = URL(fileUrl)
-                val urlConnection = url.openConnection()
-                if (urlConnection !is HttpURLConnection) {
-                    Log.e("DownloadFile", "Connection is not HttpURLConnection")
-                    return@Thread
-                }
-                val connection = urlConnection
-                connection.requestMethod = "GET"
-                connection.setRequestProperty("User-Agent", "Mozilla/5.0")
-                Log.d("DownloadFile", "Connecting...")
-                connection.connect()
-                Log.d("DownloadFile", "Connection Ended")
-
-                if (connection.responseCode != HttpURLConnection.HTTP_OK) {
-                    Log.e("DownloadFile", "Ошибка: ${connection.responseCode}")
-                    showToast("Ошибка: ${connection.responseCode}")
-                    return@Thread
-                }
-
-                inputStream = connection.inputStream
-
-                val downloadsFolder = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                val destFile = File(downloadsFolder, newFileName)
-
-                fileOutputStream = FileOutputStream(destFile)
-                inputStream.copyTo(fileOutputStream)
-
-                Log.d("DownloadFile", "Файл скачан: ${destFile.absolutePath}")
-            } catch (e: Exception) {
-                showToast("Ошибка при загрузке файла: ${e.message}")
-                Log.e("DownloadFile", "Ошибка при загрузке файла: ${e.message}", e)
-            } finally {
-                inputStream?.close()
-                fileOutputStream?.close()
-            }
-        }.start()
+    override fun reset() {
+        super.reset()
+        url = null
+        name = null
     }
 }

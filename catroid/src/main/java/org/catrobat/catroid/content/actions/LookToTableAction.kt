@@ -24,8 +24,6 @@ package org.catrobat.catroid.content.actions
 
 import android.app.Activity
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.os.Environment
@@ -68,8 +66,10 @@ open class LookToTableAction : TemporalAction() {
     var a_table: Formula? = null
 
     override fun update(percent: Float) {
-        scope?.let {
-            val bitmap: Bitmap = BitmapFactory.decodeFile(it.sprite.look.lookData.file.absolutePath)
+        val look = scope?.sprite?.look?.lookData ?: return
+        if (look.file == null) return
+        val bitmap = look.decodeBitmap() ?: return
+        try {
             val width = bitmap.width
             val height = bitmap.height
 
@@ -102,6 +102,8 @@ open class LookToTableAction : TemporalAction() {
                     TableManager.insertElement(a_name, a, x + 1, y + 1)
                 }
             }
+        } finally {
+            bitmap.recycle()
         }
     }
 

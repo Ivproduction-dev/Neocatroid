@@ -44,6 +44,7 @@ import org.catrobat.catroid.content.Setting;
 import org.catrobat.catroid.content.Sprite;
 import org.catrobat.catroid.content.WhenBounceOffScript;
 import org.catrobat.catroid.content.XmlHeader;
+import org.catrobat.catroid.content.actions.SceneFileAction;
 import org.catrobat.catroid.content.backwardcompatibility.BrickTreeBuilder;
 import org.catrobat.catroid.content.bricks.ArduinoSendPWMValueBrick;
 import org.catrobat.catroid.content.bricks.Brick;
@@ -244,7 +245,7 @@ public final class ProjectManager {
 			SettingsFragment.setAIObjectDetectionPreferenceEnabled(context, true);
 		}
 
-		currentlyPlayingScene = project.getDefaultScene();
+		setCurrentlyPlayingScene(project.getDefaultScene());
 		currentSprite = null;
         } catch (Exception migrationException) {
             if (migrationException instanceof ProjectException) {
@@ -686,6 +687,7 @@ public final class ProjectManager {
 	}
 
 	public void setCurrentlyPlayingScene(Scene scene) {
+		SceneFileAction.cancelScene();
 		currentlyPlayingScene = scene;
 	}
 
@@ -723,6 +725,9 @@ public final class ProjectManager {
 
 	public void setCurrentProject(Project project) {
 		currentSprite = null;
+		if (this.project != project) {
+			SceneFileAction.cancelScene();
+		}
 
 		this.project = project;
 

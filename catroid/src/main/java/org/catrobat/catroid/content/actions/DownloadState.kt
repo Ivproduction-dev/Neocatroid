@@ -23,9 +23,37 @@
 
 package org.catrobat.catroid.content.actions
 
+import kotlinx.coroutines.Job
+
 object DownloadState {
     @Volatile
     var lastStatusCode: Int = 0
     @Volatile
     var progress: Int = -1
+
+    private val downloads = linkedSetOf<Job>()
+
+    @Synchronized
+    internal fun track(job: Job) {
+        downloads.add(job)
+        progress = 0
+        job.invokeOnCompletion {
+            synchronized(this) {
+                downloads.remove(job)
+                if (downloads.isEmpty()) progress = -1
+            }
+        }
+    }
+
+    @Synchronized
+    internal fun report(job: Job, status: Int, percent: Int) {
+        if (!job.isActive || downloads.lastOrNull() !== job) return
+        lastStatusCode = status
+        progress = percent
+    }
+
+    internal fun cancel() {
+        val active = synchronized(this) { downloads.toList() }
+        active.forEach { it.cancel() }
+    }
 }

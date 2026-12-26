@@ -150,7 +150,8 @@ object LookAtlas {
         val itemsByFormat = LinkedHashMap<Pixmap.Format, MutableList<AtlasItem>>()
         var budget = MAX_PACKED_PIXELS
         for (look in registered) {
-            if (look.isAtlasExcluded()) {
+            if (budget == 0L) break
+            if (look.isAtlasExcluded() || !look.fitsAtlas(minOf(budget, MAX_LOOK_PIXELS))) {
                 continue
             }
             val pixmap = pixmapOf(look) ?: continue

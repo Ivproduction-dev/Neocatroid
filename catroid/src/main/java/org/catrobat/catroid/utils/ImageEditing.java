@@ -51,6 +51,7 @@ public final class ImageEditing {
 	private static final String TAG = ImageEditing.class.getSimpleName();
 
 	private static final int JPG_COMPRESSION_SETTING = 95;
+	private static final long MAX_PIXELS = Math.min(Integer.MAX_VALUE, Runtime.getRuntime().maxMemory()) / Integer.BYTES;
 
 	public enum ResizeType {
 		STRETCH_TO_RECTANGLE, STAY_IN_RECTANGLE_WITH_SAME_ASPECT_RATIO, FILL_RECTANGLE_WITH_SAME_ASPECT_RATIO
@@ -99,43 +100,68 @@ public final class ImageEditing {
 
 	public static Bitmap getScaledBitmapFromPath(String imagePath, int outputRectangleWidth, int outputRectangleHeight,
 			ResizeType resizeType, boolean justScaleDown) {
-		if (imagePath == null) {
+		if (imagePath == null || outputRectangleWidth <= 0 || outputRectangleHeight <= 0) {
 			return null;
 		}
-		int[] imageDimensions = getImageDimensions(imagePath);
+		return getScaledBitmapFromPath(imagePath, getImageDimensions(imagePath), outputRectangleWidth,
+				outputRectangleHeight, resizeType, justScaleDown);
+	}
+
+	public static Bitmap getScaledBitmapFromPath(String imagePath, int[] imageDimensions,
+			int outputRectangleWidth, int outputRectangleHeight, ResizeType resizeType, boolean justScaleDown) {
 		int originalWidth = imageDimensions[0];
 		int originalHeight = imageDimensions[1];
+		if (originalWidth <= 0 || originalHeight <= 0 || outputRectangleWidth <= 0 || outputRectangleHeight <= 0) {
+			return null;
+		}
 
 		int[] scaledImageDimensions = getScaledImageDimensions(originalWidth, originalHeight, outputRectangleWidth,
 				outputRectangleHeight, resizeType, justScaleDown);
 		int newWidth = scaledImageDimensions[0];
 		int newHeight = scaledImageDimensions[1];
+		if (newWidth > 0 && newHeight > 0 && !canDecode(newWidth, newHeight)) return null;
 
 		int loadingSampleSize = calculateInSampleSize(originalWidth, originalHeight, outputRectangleWidth,
 				outputRectangleHeight);
 
-		BitmapFactory.Options bitmapOptions = new BitmapFactory.Options();
-		bitmapOptions.inSampleSize = loadingSampleSize;
-		bitmapOptions.inJustDecodeBounds = false;
-		Bitmap tempBitmap = BitmapFactory.decodeFile(imagePath, bitmapOptions);
-		Bitmap result = scaleBitmap(tempBitmap, newWidth, newHeight);
-		if (result != tempBitmap && tempBitmap != null) {
-			tempBitmap.recycle();
+		Bitmap tempBitmap = decodeSampled(imagePath, originalWidth, originalHeight, loadingSampleSize);
+		if (tempBitmap == null) return null;
+		Bitmap result = null;
+		try {
+			result = scaleBitmap(tempBitmap, newWidth, newHeight);
+			return result;
+		} finally {
+			if (result != tempBitmap) tempBitmap.recycle();
 		}
-		return result;
 	}
 
-	public static int[] getImageDimensions(String imagePath) {
-		int[] imageDimensions = new int[2];
+	public static boolean canDecode(int width, int height) {
+		return width > 0 && height > 0 && (long) width * height <= MAX_PIXELS;
+	}
 
+	public static Bitmap decodeBitmap(String path) {
+		int[] dimensions = getImageDimensions(path);
+		return decodeSampled(path, dimensions[0], dimensions[1], 1);
+	}
+
+	public static Bitmap decodeSampled(String path, int width, int height, int sample) {
+		if (width <= 0 || height <= 0 || sample <= 0
+				|| !canDecode(1 + (width - 1) / sample, 1 + (height - 1) / sample)) return null;
+		BitmapFactory.Options options = new BitmapFactory.Options();
+		options.inSampleSize = sample;
+		return BitmapFactory.decodeFile(path, options);
+	}
+
+	public static BitmapFactory.Options readBounds(String imagePath) {
 		BitmapFactory.Options options = new BitmapFactory.Options();
 		options.inJustDecodeBounds = true;
 		BitmapFactory.decodeFile(imagePath, options);
+		return options;
+	}
 
-		imageDimensions[0] = options.outWidth;
-		imageDimensions[1] = options.outHeight;
-
-		return imageDimensions;
+	public static int[] getImageDimensions(String imagePath) {
+		BitmapFactory.Options bounds = readBounds(imagePath);
+		return new int[] {bounds.outWidth, bounds.outHeight};
 	}
 
 	private static int[] getScaledImageDimensions(int originalWidth, int originalHeight, int outputRectangleWidth, int
@@ -185,6 +211,7 @@ public final class ImageEditing {
 		String path = file.getAbsolutePath();
 		Bitmap scaledBitmap = ImageEditing.getScaledBitmapFromPath(path, width, height,
 				ImageEditing.ResizeType.FILL_RECTANGLE_WITH_SAME_ASPECT_RATIO, false);
+		if (scaledBitmap == null) return;
 		saveBitmapToImageFile(file, scaledBitmap);
 	}
 

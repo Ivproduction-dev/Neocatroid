@@ -1,12 +1,13 @@
 package org.catrobat.catroid.common
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
-import java.io.FileOutputStream
-import java.io.IOException
+import org.catrobat.catroid.io.readResponse
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.security.SecureRandom
@@ -16,12 +17,13 @@ import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLContext
 import javax.net.ssl.X509TrustManager
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import kotlin.coroutines.EmptyCoroutineContext
 
 object NewCatroidHttpManager {
 
-    private val baseClient = OkHttpClient()
+    private val baseClient by lazy { OkHttpClient() }
 
-    private val cookieStore = HashMap<String, List<Cookie>>()
+    private val cookieStore = ConcurrentHashMap<String, List<Cookie>>()
     private val cookieJar = object : CookieJar {
         override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
             cookieStore[url.host] = cookies
@@ -31,26 +33,24 @@ object NewCatroidHttpManager {
         }
     }
 
-    class RequestState(val id: String, val method: String, var url: String) {
-        val headers = mutableMapOf<String, String>()
-        val queryParams = mutableMapOf<String, String>()
-        var bodyText: String? = null
-        var bodyContentType: String = "application/json"
-
-        var uploadFile: File? = null
-        var uploadFilePartName: String = "file"
-        var uploadFileMimeType: String = "application/octet-stream"
-
-        var connectTimeoutMs: Long = 10_000
-        var readTimeoutMs: Long = 10_000
-        var writeTimeoutMs: Long = 10_000
-        var followRedirects: Boolean = true
-        var trustAllCerts: Boolean = false
-        var useCookies: Boolean = true
-
-        var proxyHost: String? = null
+    data class RequestState(
+        val id: String, val method: String, var url: String,
+        val headers: MutableMap<String, String> = mutableMapOf(),
+        val queryParams: MutableMap<String, String> = mutableMapOf(),
+        var bodyText: String? = null,
+        var bodyContentType: String = "application/json",
+        var uploadFile: File? = null,
+        var uploadFilePartName: String = "file",
+        var uploadFileMimeType: String = "application/octet-stream",
+        var connectTimeoutMs: Long = 10_000,
+        var readTimeoutMs: Long = 10_000,
+        var writeTimeoutMs: Long = 10_000,
+        var followRedirects: Boolean = true,
+        var trustAllCerts: Boolean = false,
+        var useCookies: Boolean = true,
+        var proxyHost: String? = null,
         var proxyPort: Int? = null
-    }
+    )
 
     class ResponseState(
         val code: Int,
@@ -64,10 +64,21 @@ object NewCatroidHttpManager {
 
     private val activeRequests = ConcurrentHashMap<String, RequestState>()
     private val completedResponses = ConcurrentHashMap<String, ResponseState>()
-    private val activeCalls = ConcurrentHashMap<String, Call>()
+    private val activeCalls = ConcurrentHashMap<String, PendingRequest>()
+
+    internal class PendingRequest(val id: String, val state: RequestState?) {
+        @Volatile var call: Call? = null
+        @Volatile var cancelled = false
+
+        fun cancel() {
+            cancelled = true
+            val current = call ?: return
+            Dispatchers.IO.dispatch(EmptyCoroutineContext) { current.cancel() }
+        }
+    }
 
     fun createRequest(id: String, method: String, url: String) {
-        activeCalls[id]?.cancel()
+        activeCalls.remove(id)?.cancel()
         activeRequests[id] = RequestState(id, method.uppercase(), url)
         completedResponses.remove(id)
     }
@@ -79,7 +90,7 @@ object NewCatroidHttpManager {
     }
 
     fun cancelRequest(id: String): Boolean {
-        val call = activeCalls.remove(id) ?: return false
+        val call = activeCalls[id] ?: return false
         call.cancel()
         return true
     }
@@ -127,20 +138,51 @@ object NewCatroidHttpManager {
         state.uploadFileMimeType = if (mimeType.trim().isEmpty()) "application/octet-stream" else mimeType
     }
 
-    fun executeRequest(id: String, onComplete: () -> Unit) {
+    internal fun beginRequest(id: String): PendingRequest {
         val state = activeRequests[id]
-        if (state == null) {
-            completedResponses[id] = ResponseState(
-                code = -1,
-                headers = emptyMap(),
-                bodyBytes = "Request failed: Request ID '$id' was not created. Check for typos!".toByteArray()
-            )
-            org.catrobat.catroid.content.HttpRequestEventDispatcher.dispatch(id, true)
-            onComplete()
-            return
-        }
-
+        val snapshot = state?.copy(headers = state.headers.toMutableMap(), queryParams = state.queryParams.toMutableMap())
+        val request = PendingRequest(id, snapshot)
+        activeCalls.put(id, request)?.cancel()
         completedResponses.remove(id)
+        return request
+    }
+
+    private fun failure(message: String) = ResponseState(-1, emptyMap(), "Request failed: $message".toByteArray())
+
+    internal suspend fun executeRequest(pending: PendingRequest): ResponseState {
+        val state = pending.state ?: return failure("Request ID '${pending.id}' was not created. Check for typos!")
+        return try {
+            val call = buildCall(state) ?: return failure("Invalid URL '${sanitizeUrl(state.url)}'")
+            pending.call = call
+            if (pending.cancelled) return failure("Canceled")
+            call.readResponse { response ->
+                val headers = response.headers.names().associateWith { response.header(it).orEmpty() }
+                ResponseState(response.code, headers, response.body?.bytes())
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            failure(error.localizedMessage ?: error.javaClass.simpleName)
+        } finally {
+            pending.call = null
+        }
+    }
+
+    internal fun finishRequest(pending: PendingRequest, response: ResponseState): Boolean {
+        if (!activeCalls.remove(pending.id, pending)) return false
+        completedResponses[pending.id] = if (pending.cancelled) failure("Canceled") else response
+        return true
+    }
+
+    internal fun discardRequest(pending: PendingRequest) {
+        activeCalls.remove(pending.id, pending)
+    }
+
+    internal fun request(id: String): RequestState? = activeRequests[id]
+
+    internal fun responseBytes(id: String): ByteArray? = completedResponses[id]?.bodyBytes
+
+    private fun buildCall(state: RequestState): Call? {
 
         if (!state.headers.containsKey("User-Agent")) {
             state.headers["User-Agent"] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
@@ -181,18 +223,7 @@ object NewCatroidHttpManager {
         val client = clientBuilder.build()
 
         val sanitizedUrl = sanitizeUrl(state.url)
-        val urlBuilder = sanitizedUrl.toHttpUrlOrNull()?.newBuilder()
-
-        if (urlBuilder == null) {
-            completedResponses[id] = ResponseState(
-                code = -1,
-                headers = emptyMap(),
-                bodyBytes = "Request failed: Invalid URL '$sanitizedUrl'".toByteArray()
-            )
-            org.catrobat.catroid.content.HttpRequestEventDispatcher.dispatch(id, true)
-            onComplete()
-            return
-        }
+        val urlBuilder = sanitizedUrl.toHttpUrlOrNull()?.newBuilder() ?: return null
 
         state.queryParams.forEach { (k, v) -> urlBuilder.addQueryParameter(k, v) }
         val finalUrl = urlBuilder.build()
@@ -221,50 +252,7 @@ object NewCatroidHttpManager {
             }
             .build()
 
-        val call = client.newCall(request)
-        activeCalls[id] = call
-        try {
-            call.execute().use { response ->
-                val headersMap = mutableMapOf<String, String>()
-                for (name in response.headers.names()) {
-                    headersMap[name] = response.header(name) ?: ""
-                }
-
-                val bodyBytes = response.body?.bytes()
-
-                completedResponses[id] = ResponseState(
-                    code = response.code,
-                    headers = headersMap,
-                    bodyBytes = bodyBytes
-                )
-                org.catrobat.catroid.content.HttpRequestEventDispatcher.dispatch(id, false)
-            }
-        } catch (e: Throwable) {
-            e.printStackTrace()
-            completedResponses[id] = ResponseState(
-                code = -1,
-                headers = emptyMap(),
-                bodyBytes = "Request failed: ${e.localizedMessage}".toByteArray()
-            )
-            org.catrobat.catroid.content.HttpRequestEventDispatcher.dispatch(id, true)
-        } finally {
-            activeCalls.remove(id, call)
-            onComplete()
-        }
-    }
-
-    fun saveResponseToFile(id: String, destinationFile: File): Boolean {
-        val response = completedResponses[id] ?: return false
-        val bytes = response.bodyBytes ?: return false
-        return try {
-            FileOutputStream(destinationFile).use { fos ->
-                fos.write(bytes)
-            }
-            true
-        } catch (e: IOException) {
-            e.printStackTrace()
-            false
-        }
+        return client.newCall(request)
     }
 
     fun getResponseText(id: String): String {

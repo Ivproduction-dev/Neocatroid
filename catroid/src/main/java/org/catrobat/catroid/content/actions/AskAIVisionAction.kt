@@ -24,7 +24,6 @@
 package org.catrobat.catroid.content.actions
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.util.Base64
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.scenes.scene2d.actions.TemporalAction
@@ -37,6 +36,7 @@ import org.catrobat.catroid.content.Scope
 import org.catrobat.catroid.content.eventids.AiResponseEventId
 import org.catrobat.catroid.formulaeditor.Formula
 import org.catrobat.catroid.formulaeditor.UserVariable
+import org.catrobat.catroid.utils.ImageEditing
 import java.io.ByteArrayOutputStream
 import java.io.File
 
@@ -103,17 +103,19 @@ class AskAIVisionAction : TemporalAction() {
     }
 
     companion object {
-        fun encodePngBase64(file: File): String? = try {
-            val bitmap = BitmapFactory.decodeFile(file.absolutePath) ?: return null
-            val scaled = scaleDown(bitmap)
-            val output = ByteArrayOutputStream()
-            scaled.compress(Bitmap.CompressFormat.PNG, 90, output)
-            if (scaled !== bitmap) {
-                bitmap.recycle()
+        fun encodePngBase64(file: File): String? {
+            return try {
+                val bitmap = ImageEditing.decodeBitmap(file.absolutePath) ?: return null
+                val scaled = scaleDown(bitmap)
+                val output = ByteArrayOutputStream()
+                scaled.compress(Bitmap.CompressFormat.PNG, 90, output)
+                if (scaled !== bitmap) {
+                    bitmap.recycle()
+                }
+                Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+            } catch (e: Exception) {
+                null
             }
-            Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
-        } catch (e: Exception) {
-            null
         }
 
         private const val MAX_DIMENSION = 1024

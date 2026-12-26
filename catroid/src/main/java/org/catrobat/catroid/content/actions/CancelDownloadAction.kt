@@ -27,6 +27,6 @@ import com.badlogic.gdx.scenes.scene2d.actions.TemporalAction
 
 class CancelDownloadAction() : TemporalAction() {
     override fun update(percent: Float) {
-        DownloadState.progress = -2
+        DownloadState.cancel()
     }
 }

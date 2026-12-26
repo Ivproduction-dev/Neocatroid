@@ -39,6 +39,7 @@ import com.thoughtworks.xstream.annotations.XStreamAsAttribute;
 import org.catrobat.catroid.common.atlas.LookAtlas;
 import org.catrobat.catroid.content.bricks.Brick;
 import org.catrobat.catroid.io.StorageOperations;
+import org.catrobat.catroid.io.ThumbnailCache;
 import org.catrobat.catroid.sensing.CollisionInformation;
 import org.catrobat.catroid.utils.ImageEditing;
 
@@ -72,12 +73,13 @@ public class LookData implements Cloneable, Nameable, Serializable {
 
 	protected transient File file;
 
-	private transient Bitmap thumbnailBitmap;
+	private transient String thumbnailKey;
+	private transient String imageMimeType;
 
 	protected transient Integer width;
 	protected transient Integer height;
 
-	protected transient Pixmap pixmap = null;
+	protected transient volatile Pixmap pixmap = null;
 	transient TextureRegion textureRegion = null;
 	private transient TextureRegion atlasTextureRegion = null;
 	private transient boolean atlasExcluded = false;
@@ -166,11 +168,10 @@ public class LookData implements Cloneable, Nameable, Serializable {
 		return file;
 	}
 
-	public void setFile(File file) {
+	public synchronized void setFile(File file) {
+		invalidateThumbnailBitmap();
 		this.file = file;
 		fileName = file.getName();
-		width = null;
-		height = null;
 		invalidateAlphaMask();
 		atlasTextureRegion = null;
 		LookAtlas.invalidateLook(this);
@@ -188,7 +189,7 @@ public class LookData implements Cloneable, Nameable, Serializable {
 	public void draw(Batch batch, float alpha) {
 	}
 
-	public void dispose() {
+	public synchronized void dispose() {
 		invalidateAlphaMask();
 		if (shaderSourcePixmap != null) {
 			shaderSourcePixmap.dispose();
@@ -254,18 +255,42 @@ public class LookData implements Cloneable, Nameable, Serializable {
 	}
 
 	public Pixmap getPixmap() {
+		Pixmap loaded = pixmap;
+		return loaded != null ? loaded : loadPixmap();
+	}
+
+	public synchronized long preloadPixmap(long remainingBytes) {
+		if (file == null || !valid) return 0;
 		if (pixmap == null) {
-			try {
-				pixmap = new Pixmap(Gdx.files.absolute(file.getAbsolutePath()));
+			readImageBounds();
+			if (!ImageEditing.canDecode(width, height) || (long) width * height * 4 > remainingBytes) return 0;
+			if (loadPixmap() == null) return 0;
+		}
+		getAlphaMask();
+		return pixmap.getPixels().capacity();
+	}
+
+	public synchronized boolean fitsAtlas(long remainingPixels) {
+		if (pixmap != null || file == null) return true;
+		readImageBounds();
+		return width <= 0 || height <= 0 || (long) width * height <= remainingPixels;
+	}
+
+	// Stage initialization, the atlas and background preload can all request the same look.
+	private synchronized Pixmap loadPixmap() {
+		if (pixmap != null || file == null || Gdx.files == null) return pixmap;
+		readImageBounds();
+		try {
+			Pixmap loaded = ImageEditing.canDecode(width, height)
+					? new Pixmap(Gdx.files.absolute(file.getAbsolutePath()))
+					: new Pixmap(1, 1, Pixmap.Format.Alpha);
+			invalidateAlphaMask();
+			pixmap = loaded;
+		} catch (GdxRuntimeException error) {
+			Log.e(TAG, Log.getStackTraceString(error));
+			if (error.getMessage() != null && error.getMessage().startsWith("Couldn't load file:")) {
 				invalidateAlphaMask();
-			} catch (GdxRuntimeException gdxRuntimeException) {
-				Log.e(TAG, Log.getStackTraceString(gdxRuntimeException));
-				if (gdxRuntimeException.getMessage().startsWith("Couldn't load file:")) {
-					pixmap = new Pixmap(1, 1, Pixmap.Format.Alpha);
-					invalidateAlphaMask();
-				}
-			} catch (NullPointerException nullPointerException) {
-				Log.e(TAG, Log.getStackTraceString(nullPointerException));
+				pixmap = new Pixmap(1, 1, Pixmap.Format.Alpha);
 			}
 		}
 		return pixmap;
@@ -912,9 +937,9 @@ public class LookData implements Cloneable, Nameable, Serializable {
 	}
 
 	@VisibleForTesting
-	public void setPixmap(Pixmap pixmap) {
-		this.pixmap = pixmap;
+	public synchronized void setPixmap(Pixmap pixmap) {
 		invalidateAlphaMask();
+		this.pixmap = pixmap;
 	}
 
 	public void setEffectPixmap(Pixmap effectPixmap) {
@@ -962,32 +987,43 @@ public class LookData implements Cloneable, Nameable, Serializable {
 		shaderResultPixmap = pixmap;
 	}
 
-	public Bitmap getThumbnailBitmap() {
-		if (thumbnailBitmap == null && file != null) {
-			thumbnailBitmap = ImageEditing.getScaledBitmapFromPath(file.getAbsolutePath(),
-					THUMBNAIL_WIDTH,
-					THUMBNAIL_HEIGHT,
-					ImageEditing.ResizeType.STAY_IN_RECTANGLE_WITH_SAME_ASPECT_RATIO, false);
+	public synchronized Bitmap getThumbnailBitmap() {
+		if (file == null) return null;
+		String key = "look:" + file.getAbsolutePath() + ":" + file.lastModified() + ":" + file.length();
+		if (thumbnailKey != null && !key.equals(thumbnailKey)) {
+			invalidateThumbnailBitmap();
 		}
-		return thumbnailBitmap;
+		thumbnailKey = key;
+		return ThumbnailCache.SHARED.load(key, () -> ImageEditing.getScaledBitmapFromPath(file.getAbsolutePath(),
+				getMeasure(), THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT,
+				ImageEditing.ResizeType.STAY_IN_RECTANGLE_WITH_SAME_ASPECT_RATIO, false));
 	}
 
-	public void invalidateThumbnailBitmap() {
-		thumbnailBitmap = null;
+	public synchronized void invalidateThumbnailBitmap() {
+		if (thumbnailKey != null) ThumbnailCache.SHARED.remove(thumbnailKey);
+		thumbnailKey = null;
+		imageMimeType = null;
 		width = null;
 		height = null;
 	}
 
-	public int[] getMeasure() {
+	private void readImageBounds() {
 		if (width == null || height == null) {
-			BitmapFactory.Options options = new BitmapFactory.Options();
-			options.inJustDecodeBounds = true;
-			BitmapFactory.decodeFile(file.getAbsolutePath(), options);
+			BitmapFactory.Options options = ImageEditing.readBounds(file.getAbsolutePath());
 			width = options.outWidth;
 			height = options.outHeight;
+			imageMimeType = options.outMimeType;
 		}
+	}
 
+	public synchronized int[] getMeasure() {
+		readImageBounds();
 		return new int[] {width, height};
+	}
+
+	public Bitmap decodeBitmap() {
+		int[] dimensions = getMeasure();
+		return ImageEditing.decodeSampled(file.getAbsolutePath(), dimensions[0], dimensions[1], 1);
 	}
 
 	public void clearCollisionInformation() {
@@ -1001,12 +1037,9 @@ public class LookData implements Cloneable, Nameable, Serializable {
 		return collisionInformation;
 	}
 
-	public String getImageMimeType() {
-		String pathName = file.getAbsolutePath();
-		BitmapFactory.Options options = new BitmapFactory.Options();
-		options.inJustDecodeBounds = true;
-		BitmapFactory.decodeFile(pathName, options);
-		return options.outMimeType;
+	public synchronized String getImageMimeType() {
+		readImageBounds();
+		return imageMimeType;
 	}
 
 	public boolean isValid() {

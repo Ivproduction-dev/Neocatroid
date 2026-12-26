@@ -44,7 +44,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -75,9 +74,6 @@ public class ProjectAndSceneScreenshotLoader {
 	}
 
 	private static final int POOL_SIZE = 5;
-	private static final int CACHE_MAX_SIZE = 25;
-	private static final float LOAD_FACTOR = .75f;
-	private static final int INITIAL_VALUE = 13;
 
 	private static final Map<ImageView, String> imageViews = Collections.synchronizedMap(new WeakHashMap<>());
 	private static final ExecutorService executorService = Executors.newFixedThreadPool(POOL_SIZE);
@@ -87,17 +83,6 @@ public class ProjectAndSceneScreenshotLoader {
 
 	private static int[] placeholderImages = {R.drawable.catrobat, R.drawable.elephant, R.drawable.lynx,
 			R.drawable.panda, R.drawable.pingu, R.drawable.racoon};
-
-	private Map<String, Bitmap> imageCache = Collections.synchronizedMap(new LinkedHashMap<String, Bitmap>(
-			INITIAL_VALUE, LOAD_FACTOR, true) {
-
-		private static final long serialVersionUID = 1L;
-
-		@Override
-		protected boolean removeEldestEntry(Map.Entry<String, Bitmap> eldest) {
-			return size() > CACHE_MAX_SIZE;
-		}
-	});
 
 	public ProjectAndSceneScreenshotLoader(int thumbnailWidth, int thumbnailHeight) {
 		this.thumbnailWidth = thumbnailWidth;
@@ -112,7 +97,7 @@ public class ProjectAndSceneScreenshotLoader {
 		imageView.clearAnimation();
 		hideLoading(imageView);
 		imageViews.put(imageView, screenShotName);
-		Bitmap bitmap = imageCache.get(screenShotName);
+		Bitmap bitmap = ThumbnailCache.SHARED.get(screenShotName);
 		if (bitmap != null) {
 			imageView.setImageBitmap(bitmap);
 		} else {
@@ -138,10 +123,12 @@ public class ProjectAndSceneScreenshotLoader {
 	}
 
 	private String screenshotCacheKey(String projectName, String sceneName, boolean isBackpackScene) {
-		String screenShotName = isBackpackScene + "/" + projectName + "/" + sceneName;
+		String screenShotName = "screenshot:" + thumbnailWidth + "x" + thumbnailHeight + "/"
+				+ isBackpackScene + "/" + projectName + "/" + sceneName;
 		File screenshotFile = existingScreenshotFile(projectName, sceneName, isBackpackScene);
 		if (screenshotFile != null) {
 			screenShotName = screenShotName.concat("@")
+					.concat(screenshotFile.getAbsolutePath()).concat(":")
 					.concat(String.valueOf(screenshotFile.lastModified()))
 					.concat(":")
 					.concat(String.valueOf(screenshotFile.length()));
@@ -227,13 +214,10 @@ public class ProjectAndSceneScreenshotLoader {
 			}
 			Bitmap bitmap = null;
 			try {
-				File file = getScreenshotFile();
-				String path = file.getAbsolutePath();
-				if (file.exists() && ImageEditing.getImageDimensions(path)[0] >= 0) {
-					bitmap = ImageEditing.getScaledBitmapFromPath(path, thumbnailWidth, thumbnailHeight,
-							ImageEditing.ResizeType.FILL_RECTANGLE_WITH_SAME_ASPECT_RATIO, true);
-					if (bitmap != null) imageCache.put(projectAndSceneScreenshotData.cacheKey, bitmap);
-				}
+				bitmap = ThumbnailCache.SHARED.load(projectAndSceneScreenshotData.cacheKey, () ->
+						ImageEditing.getScaledBitmapFromPath(getScreenshotFile().getAbsolutePath(),
+								thumbnailWidth, thumbnailHeight,
+								ImageEditing.ResizeType.FILL_RECTANGLE_WITH_SAME_ASPECT_RATIO, true));
 			} catch (RuntimeException error) {
 				Log.w("ScreenshotLoader", "Cannot load project thumbnail", error);
 			} finally {

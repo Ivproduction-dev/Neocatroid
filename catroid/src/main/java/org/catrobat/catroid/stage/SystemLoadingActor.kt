@@ -17,22 +17,20 @@ import com.badlogic.gdx.graphics.g2d.Batch
 import com.badlogic.gdx.graphics.g2d.BitmapFont
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer
 import com.badlogic.gdx.scenes.scene2d.Actor
+import kotlinx.coroutines.Job
 import org.catrobat.catroid.content.Project
-import org.catrobat.catroid.content.Scene
-import org.catrobat.catroid.content.Sprite
+import org.catrobat.catroid.io.ProjectPreload
 
 class SystemLoadingActor(
     private val project: Project
 ) : Actor() {
     private var progress = 0f
-    private var currentStep = 0
     private val shapeRenderer = ShapeRenderer()
     private var font: BitmapFont = BitmapFont()
     private var loaded = false
 
-    private var looksToLoad: List<org.catrobat.catroid.common.LookData>? = null
-    private var lookLoadIndex = 0
-    private val LOOKS_PER_FRAME = 20
+    private var preload: ProjectPreload? = null
+    private var loading: Job? = null
 
     init {
         val header = project.xmlHeader
@@ -86,63 +84,23 @@ class SystemLoadingActor(
     }
 
     private fun stepLoad() {
-        when (currentStep) {
-            0 -> { preloadRuntime(); currentStep++; progress = 0.1f }
-            1 -> { preloadScenes(); currentStep++; progress = 0.2f }
-            2 -> {
-                if (looksToLoad == null) {
-                    val allLooks = mutableListOf<org.catrobat.catroid.common.LookData>()
-                    for (scene in project.sceneList) {
-                        for (sprite in scene.spriteList) {
-                            allLooks.addAll(sprite.lookList)
-                        }
-                    }
-                    looksToLoad = allLooks
-                    lookLoadIndex = 0
-                }
-                val looks = looksToLoad!!
-                val end = minOf(lookLoadIndex + LOOKS_PER_FRAME, looks.size)
-                for (i in lookLoadIndex until end) {
-                    try { looks[i].pixmap } catch (_: Exception) {}
-                }
-                lookLoadIndex = end
-                progress = 0.2f + 0.6f * (lookLoadIndex.toFloat() / maxOf(looks.size, 1))
-                if (lookLoadIndex >= looks.size) {
-                    currentStep++
-                    looksToLoad = null
-                }
-            }
-            3 -> { preloadSounds(); currentStep++; progress = 0.9f }
-            4 -> { currentStep++; progress = 1f; loaded = true }
-        }
-    }
-
-    private fun preloadRuntime() {
-        project.sceneList.forEach { it.resetPhysicsWorld() }
-    }
-
-    private fun preloadScenes() {
-        for (scene in project.sceneList) {
-            for (sprite in scene.spriteList) {
-                sprite.resetSprite()
-                sprite.look?.setRenderingContext(null, null, null)
-            }
-        }
-    }
-
-    private fun preloadSounds() {
-        for (scene in project.sceneList) {
-            for (sprite in scene.spriteList) {
-                for (sound in sprite.soundList) {
-                    sound.file?.let { it.exists() }
-                }
-            }
+        val assets = preload
+        if (assets == null) {
+            val snapshot = ProjectPreload(project)
+            preload = snapshot
+            loading = snapshot.start()
+            progress = 0.2f
+        } else {
+            loaded = loading?.isCompleted == true
+            progress = if (loaded) 1f else 0.2f + 0.7f * assets.progress
         }
     }
 
     fun isComplete(): Boolean = loaded
 
     fun dispose() {
+        loading?.cancel()
+        preload = null
         font.dispose()
         shapeRenderer.dispose()
     }

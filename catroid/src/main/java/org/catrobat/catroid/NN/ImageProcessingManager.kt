@@ -1,7 +1,6 @@
 package org.catrobat.catroid.NN
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Matrix
 import androidx.core.graphics.blue
@@ -9,6 +8,7 @@ import androidx.core.graphics.green
 import androidx.core.graphics.red
 import org.catrobat.catroid.content.TableManager
 import org.catrobat.catroid.utils.ErrorLog
+import org.catrobat.catroid.utils.ImageEditing
 import java.io.File
 import java.io.FileOutputStream
 
@@ -17,7 +17,7 @@ object ImageProcessingManager {
     fun loadBitmapFromFile(imageFile: File?): Bitmap? {
         if (imageFile == null) return null
         if (!imageFile.exists()) return null
-        return BitmapFactory.decodeFile(imageFile.absolutePath)
+        return ImageEditing.decodeBitmap(imageFile.absolutePath)
     }
 
 

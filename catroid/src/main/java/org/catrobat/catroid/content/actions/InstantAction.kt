@@ -10,10 +10,11 @@ class InstantAction : Action() {
         val innerAction = action ?: return true
 
         while (true) {
+            val before = fileWaitCount
             if (innerAction.act(delta)) {
                 return true
             }
-            if (UpdateScreenSignal.checkAndResetYield()) {
+            if (fileWaitCount != before || UpdateScreenSignal.checkAndResetYield()) {
                 return false
             }
         }
@@ -27,5 +28,10 @@ class InstantAction : Action() {
     override fun restart() {
         action?.restart()
         super.restart()
+    }
+
+    companion object {
+        // Every enclosing instant block must yield, including nested ones.
+        internal var fileWaitCount = 0L
     }
 }
