@@ -34,16 +34,31 @@ public class ParticleCurve implements Serializable {
         }
     }
 
-    private List<Keyframe> keyframes = new ArrayList<>();
+    private List<Keyframe> keyframes;
 
     public ParticleCurve() {
-        keyframes.add(new Keyframe(0.0f, 1.0f, 0.0f, EasingFunctions.EasingType.LINEAR));
-        keyframes.add(new Keyframe(1.0f, 1.0f, 0.0f, EasingFunctions.EasingType.LINEAR));
+        this(1f, 1f, 0f, EasingFunctions.EasingType.LINEAR);
     }
 
     public ParticleCurve(float startValue, float endValue, float variance, EasingFunctions.EasingType easing) {
+        keyframes = new ArrayList<>(2);
         keyframes.add(new Keyframe(0.0f, startValue, variance, easing));
         keyframes.add(new Keyframe(1.0f, endValue, variance, easing));
+    }
+
+    ParticleCurve(ParticleCurve source) {
+        int count = source.keyframes == null ? 0 : source.keyframes.size();
+        keyframes = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            Keyframe key = source.keyframes.get(i);
+            if (key == null) continue;
+            Keyframe copy = new Keyframe();
+            copy.time = key.time;
+            copy.value = key.value;
+            copy.variance = key.variance;
+            if (key.easingType != null) copy.easingType = key.easingType;
+            keyframes.add(copy);
+        }
     }
 
     public List<Keyframe> getKeyframes() {

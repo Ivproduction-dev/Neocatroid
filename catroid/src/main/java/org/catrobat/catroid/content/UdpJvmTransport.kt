@@ -21,6 +21,7 @@ class UdpJvmTransport(
 ) : UdpTransport {
 
     @Volatile private var running = false
+    private var destroyed = false
     @Volatile private var boundPort: Int? = null
     @Volatile private var peerIp: String? = null
     @Volatile private var peerPort: Int? = null
@@ -36,6 +37,7 @@ class UdpJvmTransport(
 
     @Synchronized
     override fun start(port: Int): Boolean {
+        if (destroyed) return false
         stop()
         return try {
             val s = DatagramSocket(null)
@@ -81,6 +83,7 @@ class UdpJvmTransport(
 
     @Synchronized
     override fun destroy() {
+        destroyed = true
         stop()
         synchronized(queue) {
             queue.clear()
@@ -104,6 +107,7 @@ class UdpJvmTransport(
 
     @Synchronized
     override fun sendTo(ip: String, port: Int, text: String): Boolean {
+        if (destroyed) return false
         val data = text.toByteArray(Charsets.UTF_8)
         if (data.size > MAX_DATAGRAM) {
             return false

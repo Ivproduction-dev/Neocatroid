@@ -96,6 +96,10 @@ import org.catrobat.catroid.content.SoundBackup;
 import org.catrobat.catroid.content.Sprite;
 import org.catrobat.catroid.content.TouchingSpriteTrigger;
 import org.catrobat.catroid.content.VmMonitorActor;
+import org.catrobat.catroid.content.NetworkEventDelivery;
+import org.catrobat.catroid.content.actions.SceneFileAction;
+import org.catrobat.catroid.particles.ParticleManager;
+import org.catrobat.catroid.io.ProjectPreload;
 import org.catrobat.catroid.content.XmlHeader;
 import org.catrobat.catroid.content.actions.ScriptSequenceAction;
 import org.catrobat.catroid.content.eventids.EventId;
@@ -150,7 +154,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 
 import androidx.annotation.NonNull;
@@ -178,11 +181,16 @@ public class StageListener implements ApplicationListener {
 
 	private Stage stage = null;
 	private Stage uiStage = null;
-	private boolean paused = true;
+	private volatile boolean paused = true;
+	private volatile boolean menuPaused;
+	private android.os.Handler redrawHandler;
+	private com.badlogic.gdx.Graphics limitedGraphics;
+	private final Runnable redrawPausedFrame = this::requestPausedFrame;
 	private boolean globalScriptsStarted = false;
 	private boolean finished = false;
 	private boolean reloadProject = false;
 	private boolean preloading = false;
+	private boolean preloaded;
 	public boolean firstFrameDrawn = false;
 	private SystemLoadingActor systemLoadingActor = null;
 	private List<Sprite> globalSceneSprites = new java.util.ArrayList<>();
@@ -192,7 +200,7 @@ public class StageListener implements ApplicationListener {
 	private boolean progressiveInitActive = false;
 	private List<Sprite> progressiveInitSprites = null;
 	private List<Sprite> progressiveGlobalSprites = null;
-	private java.util.concurrent.ExecutorService pixmapPreloader = null;
+	private ProjectPreload pixmapPreloader;
 
 	private boolean makeScreenshot = false;
 	private int screenshotWidth;
@@ -204,6 +212,7 @@ public class StageListener implements ApplicationListener {
 	private Scene scene;
 
 	private IPhysicsWorld physicsWorld;
+	private final java.util.Set<IPhysicsWorld> retiredWorlds = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
 
 	private OrthographicCamera camera;
 	private OrthographicCamera uiCamera;
@@ -217,7 +226,8 @@ public class StageListener implements ApplicationListener {
 	public EmbroideryPatternManager embroideryPatternManager;
 	public WebConnectionHolder webConnectionHolder;
 
-	private CopyOnWriteArrayList<Sprite> sprites;
+	private StageSprites sprites;
+	final DrawingParticipants drawing = new DrawingParticipants();
 	private int spritesVersion;
 	public CameraPositioner cameraPositioner;
 
@@ -619,6 +629,7 @@ public class StageListener implements ApplicationListener {
 	private final long[] profileSections = new long[PerformanceTracker.SECTION_COUNT];
 
     private final com.badlogic.gdx.utils.StringBuilder debugTextBuilder = new com.badlogic.gdx.utils.StringBuilder();
+	private final GlyphLayout axisLayout = new GlyphLayout();
 
 	public StageListener() {
 		webConnectionHolder = new WebConnectionHolder();
@@ -630,6 +641,7 @@ public class StageListener implements ApplicationListener {
 	@Override
 	public void create() {
 		deltaActionTimeDivisor = 10f;
+		resetPreload();
 
         stage = null;
         uiStage = null;
@@ -664,14 +676,14 @@ public class StageListener implements ApplicationListener {
 
 		font = getLabelFont(project);
 
-		physicsWorld = scene.resetPhysicsWorld();
+		resetStagePhysics();
 		if (lightManager2D != null) {
 			lightManager2D.clear();
 		}
 		if (lightmapRenderer != null) {
 			lightmapRenderer.dropProxies();
 		}
-		sprites = new CopyOnWriteArrayList<>(scene.getSpriteList());
+		sprites = new StageSprites(scene.getSpriteList());
 		spritesVersion++;
 		invalidateClonesCache();
 		loadGlobalSprites();
@@ -687,6 +699,7 @@ public class StageListener implements ApplicationListener {
 
 		embroideryPatternManager = new DSTPatternManager();
 		initActors(sprites);
+		NetworkEventDelivery.enterScene(this, project, scene);
 		cacheBeforeUpdateScripts();
 		cacheAfterUpdateScripts();
 
@@ -1065,7 +1078,42 @@ public class StageListener implements ApplicationListener {
 
 	public void setPaused(boolean paused) {
 		this.paused = paused;
+		if (!paused) {
+			menuPaused = false;
+			restoreFrameRate();
+		}
+	}
 
+	private synchronized void requestPausedFrame() {
+		if (limitedGraphics != null) limitedGraphics.requestRendering();
+	}
+
+	private synchronized void restoreFrameRate() {
+		if (limitedGraphics == null) return;
+		redrawHandler.removeCallbacks(redrawPausedFrame);
+		limitedGraphics.setContinuousRendering(true);
+		limitedGraphics.requestRendering();
+		limitedGraphics = null;
+	}
+
+	private synchronized void limitPausedFrameRate() {
+		CameraManager cameraManager = StageActivity.getActiveCameraManager();
+		if (!menuPaused || !paused || !firstFrameDrawn || preloading || reloadProject || scene == null || scene.firstStart
+				|| isVmDisplayVisible || isBackgroundModeEnabled || screenShake.isActive() || cameraFollowSpriteName != null
+				|| (cameraManager != null && cameraManager.isCameraActive())
+				|| (transitionManager != null && transitionManager.getState() != org.catrobat.catroid.content.TransitionState.IDLE)) {
+			restoreFrameRate();
+			return;
+		}
+		if (limitedGraphics == null) {
+			if (!Gdx.graphics.isContinuousRendering()) return;
+			if (redrawHandler == null) redrawHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+			limitedGraphics = Gdx.graphics;
+			limitedGraphics.setContinuousRendering(false);
+		}
+		// Input and screenshots can request a frame immediately. Keep a low-rate refresh for HUD changes.
+		redrawHandler.removeCallbacks(redrawPausedFrame);
+		redrawHandler.postDelayed(redrawPausedFrame, 100L);
 	}
 
 	private BitmapFont labelFont;
@@ -1128,6 +1176,7 @@ public class StageListener implements ApplicationListener {
         }
 
 		stage = new Stage(viewPort, batch);
+		stage.setRoot(new org.catrobat.catroid.content.ActiveLookGroup());
 
 		uiCamera = new OrthographicCamera();
 		uiViewPort = new ScreenViewport(uiCamera);
@@ -1395,6 +1444,7 @@ public class StageListener implements ApplicationListener {
 	}
 
 	private void initActors(List<Sprite> sprites) {
+		drawing.clear();
 		vmMonitorActor = new VmMonitorActor(vncSwizzleShader);
 
 		vmMonitorActor.setSize(virtualWidth, virtualHeight);
@@ -1415,6 +1465,7 @@ public class StageListener implements ApplicationListener {
 			if (sprite.look != null) {
 				sprite.look.setRenderingContext(this.camera, this.viewPort, this.uiStage);
 				stage.addActor(sprite.look);
+				drawing.add(sprite);
 			}
 		}
 
@@ -1477,44 +1528,15 @@ public class StageListener implements ApplicationListener {
 	}
 
 	public void cloneSpriteAndAddToStage(Sprite cloneMe) {
-		Sprite copy = spriteController.copyForCloneBrick(cloneMe);
-		if (cloneMe.isClone) {
-			copy.myOriginal = cloneMe.myOriginal;
-		} else {
-			copy.myOriginal = cloneMe;
-		}
-
-		copy.look.setRenderingContext(this.camera, this.viewPort, this.uiStage);
-		addCloneActorToStage(stage, stage.getRoot(), cloneMe.look, copy.look);
-		int next = cloneCounter.getAndIncrement();
-		if (next < 0) {
-			cloneCounter.set(1);
-			next = 1;
-		}
-		copy.cloneIndex = next;
-		sprites.add(copy);
-		spritesVersion++;
-		clonesByIndex.put(next, copy);
-		addCloneToCache(copy);
-		ensurePhysicsBodyClean(copy);
-		copy.initializeEventThreads(EventId.START_AS_CLONE);
-		copy.initConditionScriptTriggers();
-		copy.initTouchingSpriteTriggers();
-		copy.initIntervalScriptTriggers();
-		copy.initFirebaseChangedTriggers();
-		copy.initFirebaseChildChangedTriggers();
-		copy.initFirestoreChangedTriggers();
-		queueBeforeUpdateAdded(copy);
-		queueAfterUpdateAdded(copy);
+		addClone(cloneMe, spriteController.copyForCloneBrick(cloneMe));
 	}
 
 	public void cloneSpriteAndAddToStage(Sprite cloneMe, String newName) {
-		Sprite copy = spriteController.copyForCloneBrick(cloneMe, newName);
-		if (cloneMe.isClone) {
-			copy.myOriginal = cloneMe.myOriginal;
-		} else {
-			copy.myOriginal = cloneMe;
-		}
+		addClone(cloneMe, spriteController.copyForCloneBrick(cloneMe, newName));
+	}
+
+	private void addClone(Sprite cloneMe, Sprite copy) {
+		copy.myOriginal = cloneMe.isClone ? cloneMe.myOriginal : cloneMe;
 
 		copy.look.setRenderingContext(this.camera, this.viewPort, this.uiStage);
 		addCloneActorToStage(stage, stage.getRoot(), cloneMe.look, copy.look);
@@ -1525,17 +1547,13 @@ public class StageListener implements ApplicationListener {
 		}
 		copy.cloneIndex = next;
 		sprites.add(copy);
+		drawing.add(copy);
 		spritesVersion++;
 		clonesByIndex.put(next, copy);
 		addCloneToCache(copy);
 		ensurePhysicsBodyClean(copy);
 		copy.initializeEventThreads(EventId.START_AS_CLONE);
-		copy.initConditionScriptTriggers();
-		copy.initTouchingSpriteTriggers();
-		copy.initIntervalScriptTriggers();
-		copy.initFirebaseChangedTriggers();
-		copy.initFirebaseChildChangedTriggers();
-		copy.initFirestoreChangedTriggers();
+		copy.initializeCloneTriggers();
 		queueBeforeUpdateAdded(copy);
 		queueAfterUpdateAdded(copy);
 	}
@@ -1567,37 +1585,33 @@ public class StageListener implements ApplicationListener {
 			spritesVersion++;
 			clonesByIndex.remove(sprite.cloneIndex);
 			removeCloneFromCache(sprite);
-			pinnedSpriteWorldPositions.remove(sprite);
-			removeBubbleActorForSprite(sprite);
-			sprite.look.destroy();
-			sprite.invalidate();
 			queueBeforeUpdateRemoved(sprite);
 			queueAfterUpdateRemoved(sprite);
+			releaseClone(sprite);
 		}
 		return removedSprite;
 	}
 
+	private void releaseClone(Sprite sprite) {
+		drawing.remove(sprite);
+		pinnedSpriteWorldPositions.remove(sprite);
+		removeBubbleActorForSprite(sprite);
+		sprite.look.destroy();
+		if (physicsWorld != null) physicsWorld.removePhysicsObject(sprite);
+		sprite.invalidate();
+	}
+
 	private void removeAllClonedSpritesFromStage() {
 		List<Sprite> spritesCopy = new ArrayList<>(sprites);
-		boolean removedAny = false;
+		sprites.removeClones();
+		boolean removedAny = sprites.size() != spritesCopy.size();
 		boolean hadBefore = hasBeforeUpdateScripts;
 		boolean hadAfter = hasAfterUpdateScripts;
 		for (Sprite sprite : spritesCopy) {
 			if (sprite.isClone) {
-				if (sprites.remove(sprite)) {
-					removedAny = true;
-					clonesByIndex.remove(sprite.cloneIndex);
-					pinnedSpriteWorldPositions.remove(sprite);
-					removeBubbleActorForSprite(sprite);
-					sprite.look.destroy();
-					sprite.invalidate();
-					if (sprite.containsBeforeUpdateScript()) {
-						hadBefore = true;
-					}
-					if (sprite.containsAfterUpdateScript()) {
-						hadAfter = true;
-					}
-				}
+				releaseClone(sprite);
+				hadBefore |= sprite.containsBeforeUpdateScript();
+				hadAfter |= sprite.containsAfterUpdateScript();
 			}
 		}
 		if (removedAny) {
@@ -1795,7 +1809,7 @@ public class StageListener implements ApplicationListener {
 		if (reloadProject) {
 			return;
 		}
-		paused = false;
+		setPaused(false);
 		setSchedulerStateForAllLooks(ThreadScheduler.RUNNING);
 		SoundManager.getInstance().resume();
 		MidiSoundManager.getInstance().resume();
@@ -1807,6 +1821,7 @@ public class StageListener implements ApplicationListener {
 		}
 
 		paused = true;
+		menuPaused = true;
 		setSchedulerStateForAllLooks(ThreadScheduler.SUSPENDED);
 		SoundManager.getInstance().pause();
 		MidiSoundManager.getInstance().pause();
@@ -1931,6 +1946,8 @@ public class StageListener implements ApplicationListener {
 	private void applySceneSwitch(Scene newScene, boolean stopSounds, boolean save) {
 		if (save) {
 			stageBackupMap.put(scene.getName(), saveToBackup());
+		} else if (newScene.firstStart || stageBackupMap.containsKey(newScene.getName())) {
+			retireUnsavedScene();
 		}
 		resetLeavingSceneVariables();
 		if (stopSounds) {
@@ -1952,7 +1969,72 @@ public class StageListener implements ApplicationListener {
 	}
 
 	public void clearScene(String name) {
-		stageBackupMap.remove(name);
+		StageBackup backup = stageBackupMap.remove(name);
+		if (backup == null || backup.physicsWorld == physicsWorld) return;
+		for (Sprite sprite : backup.sprites) sprite.stopDatabaseTriggers();
+		if (backup.penActor != null) backup.penActor.dispose();
+		if (backup.plotActor != null) backup.plotActor.dispose();
+		retireWorld(backup.scene.detachPhysicsWorld());
+		retireWorld(backup.physicsWorld);
+	}
+
+	private void retireUnsavedScene() {
+		StageBackup kept = stageBackupMap.get(scene.getName());
+		if (kept != null && kept.physicsWorld == physicsWorld) return;
+		for (Sprite sprite : sprites) {
+			if (!globalSceneSprites.contains(sprite)) sprite.stopDatabaseTriggers();
+		}
+		retireWorld(scene.detachPhysicsWorld());
+		retireWorld(physicsWorld);
+	}
+
+	private void resetStagePhysics() {
+		retireWorld(scene.detachPhysicsWorld());
+		physicsWorld = scene.resetPhysicsWorld();
+	}
+
+	private void retireWorld(IPhysicsWorld world) {
+		if (world != null) retiredWorlds.add(world);
+	}
+
+	private void releaseRetiredWorlds() {
+		// A scene switch can run inside an action; finish that snapshot before freeing native bodies.
+		if (retiredWorlds.isEmpty()) return;
+		java.util.Iterator<IPhysicsWorld> it = retiredWorlds.iterator();
+		while (it.hasNext()) {
+			IPhysicsWorld world = it.next();
+			if (world == physicsWorld) continue;
+			boolean retained = false;
+			for (StageBackup backup : stageBackupMap.values()) {
+				if (backup.physicsWorld == world) { retained = true; break; }
+			}
+			if (!retained) {
+				for (Sprite sprite : globalSceneSprites) {
+					if (sprite.look instanceof PhysicsLook && ((PhysicsLook) sprite.look).usesWorld(world)) {
+						retained = true;
+						break;
+					}
+				}
+			}
+			if (retained) continue;
+			TilemapRuntimeManager.releaseWorld(world);
+			world.dispose();
+			it.remove();
+		}
+	}
+
+	private void clearBackups() {
+		for (String name : new ArrayList<>(stageBackupMap.keySet())) clearScene(name);
+	}
+
+	private void stopProjectListeners() {
+		if (sprites != null) {
+			for (Sprite sprite : sprites) sprite.stopDatabaseTriggers();
+		}
+		if (project == null) return;
+		for (Scene item : project.getSceneList()) {
+			for (Sprite sprite : item.getSpriteList()) sprite.stopDatabaseTriggers();
+		}
 	}
 
 	public void startScene(String sceneName, Boolean stopSound) {
@@ -1970,6 +2052,8 @@ public class StageListener implements ApplicationListener {
 	private void applyStartScene(Scene newScene, boolean stopSound, boolean save) {
 		if (save) {
 			stageBackupMap.put(scene.getName(), saveToBackup());
+		} else {
+			retireUnsavedScene();
 		}
 		resetLeavingSceneVariables();
 		if (stopSound) {
@@ -1994,7 +2078,7 @@ public class StageListener implements ApplicationListener {
 		}
 		get(SpeechRecognitionHolderFactory.class).getInstance().destroy();
 
-		stageBackupMap.remove(newScene.getName());
+		clearScene(newScene.getName());
 
 		Gdx.input.setInputProcessor(inputMultiplexer != null ? inputMultiplexer : stage);
 
@@ -2408,6 +2492,8 @@ public class StageListener implements ApplicationListener {
 	}
 
 	public void reloadProject(StageDialog stageDialog) {
+		menuPaused = false;
+		restoreFrameRate();
 		executeExitScriptsSynchronously();
 
 		if (reloadProject) {
@@ -2442,7 +2528,7 @@ public class StageListener implements ApplicationListener {
 		if (!ProjectManager.getInstance().getStartScene().getName().equals(scene.getName())) {
 			transitionToScene(ProjectManager.getInstance().getStartScene().getName());
 		}
-		stageBackupMap.clear();
+		stopProjectListeners();
 		embroideryPatternManager.clear();
 
 		CameraManager cameraManager = StageActivity.getActiveCameraManager();
@@ -2595,6 +2681,7 @@ public class StageListener implements ApplicationListener {
 
 	@Override
 	public void render() {
+        if (menuPaused || limitedGraphics != null) limitPausedFrameRate();
         long frameStart = System.nanoTime();
         long swapWaitTime = lastRenderEndNs != 0L ? frameStart - lastRenderEndNs : 0L;
         if (swapWaitTime < 0L || swapWaitTime > 1_000_000_000L) {
@@ -2633,21 +2720,25 @@ public class StageListener implements ApplicationListener {
 			Gdx.gl20.glClearColor(color, color, color, 0f);
 			Gdx.gl20.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
 
+			if (reloadProject) resetPreload();
 			if (preloading && systemLoadingActor != null) {
 				systemLoadingActor.draw(batch, 1f);
 				if (systemLoadingActor.isComplete()) {
 					preloading = false;
+					preloaded = true;
 					systemLoadingActor.dispose();
-					stage.getActors().removeValue(systemLoadingActor, true);
+					systemLoadingActor.remove();
 					systemLoadingActor = null;
 				}
 				return;
 			}
-			if (!preloading && GlobalManager.Companion.getPreloadProject() && scene != null && scene.firstStart
+			if (!reloadProject && !preloading && !preloaded && GlobalManager.Companion.getPreloadProject() && scene != null && scene.firstStart
 					&& systemLoadingActor == null) {
 				preloading = true;
 				systemLoadingActor = new SystemLoadingActor(project);
 				stage.addActor(systemLoadingActor);
+				systemLoadingActor.draw(batch, 1f);
+				return;
 			}
 
 			StageActivity stageActivity = StageActivity.activeStageActivity.get();
@@ -2671,6 +2762,12 @@ public class StageListener implements ApplicationListener {
             }
 
 			if (reloadProject) {
+				SceneFileAction.cancelScene();
+				NetworkEventDelivery.shutdown(this);
+				ParticleManager.getInstance().resetForNewScene();
+				clearBackups();
+				Look.resetDirtyQueues();
+				TouchingSpriteTrigger.invalidateGrid();
 				if (threeDManager != null && threeDManager.isInitialized()) {
 					threeDManager.dispose();
 				}
@@ -2701,7 +2798,7 @@ public class StageListener implements ApplicationListener {
 
 				TilemapRuntimeManager.disposeAll(physicsWorld);
 
-				physicsWorld = scene.resetPhysicsWorld();
+				resetStagePhysics();
 				if (lightManager2D != null) {
 					lightManager2D.clear();
 				}
@@ -2710,6 +2807,7 @@ public class StageListener implements ApplicationListener {
 				}
 
 				initActors(sprites);
+				NetworkEventDelivery.enterScene(this, project, scene);
 
 				initStageInputListener();
 
@@ -2741,7 +2839,10 @@ public class StageListener implements ApplicationListener {
 					progressiveInitIndex = 0;
 					progressiveInitSprites = new java.util.ArrayList<>(sprites);
 					progressiveGlobalSprites = new java.util.ArrayList<>(globalSceneSprites);
-					startPixmapPreload(progressiveInitSprites);
+					if (!preloaded) {
+						pixmapPreloader = ProjectPreload.forSprites(progressiveInitSprites);
+						pixmapPreloader.start();
+					}
 				}
 
 				int endIndex = Math.min(progressiveInitIndex + INIT_BATCH_SIZE, progressiveInitSprites.size());
@@ -2779,10 +2880,6 @@ public class StageListener implements ApplicationListener {
 						globalScriptsStarted = true;
 					}
 					fireSceneStartedEvent(scene.getName());
-					if (pixmapPreloader != null) {
-						pixmapPreloader.shutdown();
-						pixmapPreloader = null;
-					}
 				}
 			}
 
@@ -3031,6 +3128,7 @@ public class StageListener implements ApplicationListener {
 			}
 
 			cameraPositioner.updateCameraPositionForFocusedSprite();
+			releaseRetiredWorlds();
 		} catch (Exception e) {
 						Log.e("RENDER_CRASH", "Fatal error during render loop", e);
             if (endLogic == 0) {
@@ -3129,8 +3227,8 @@ public class StageListener implements ApplicationListener {
     }
 
 	private void drawAxes() {
-		GlyphLayout layout = new GlyphLayout();
-		layout.setText(font, String.valueOf((int) virtualWidthHalf));
+		GlyphLayout layout = axisLayout;
+		layout.setText(font, axisLabel(virtualWidthHalf, false));
 
 		batch.setProjectionMatrix(camera.combined);
 		batch.begin();
@@ -3139,15 +3237,21 @@ public class StageListener implements ApplicationListener {
 
 		final float fontOffset = layout.height / 2;
 
-		font.draw(batch, "-" + (int) virtualWidthHalf, -virtualWidthHalf + fontOffset, -fontOffset);
-		font.draw(batch, String.valueOf((int) virtualWidthHalf), virtualWidthHalf - layout.width - fontOffset,
+		font.draw(batch, axisLabel(virtualWidthHalf, true), -virtualWidthHalf + fontOffset, -fontOffset);
+		font.draw(batch, axisLabel(virtualWidthHalf, false), virtualWidthHalf - layout.width - fontOffset,
 				-fontOffset);
 
-		font.draw(batch, "-" + (int) virtualHeightHalf, fontOffset, -virtualHeightHalf + layout.height + fontOffset);
-		font.draw(batch, String.valueOf((int) virtualHeightHalf), fontOffset, virtualHeightHalf - fontOffset);
+		font.draw(batch, axisLabel(virtualHeightHalf, true), fontOffset, -virtualHeightHalf + layout.height + fontOffset);
+		font.draw(batch, axisLabel(virtualHeightHalf, false), fontOffset, virtualHeightHalf - fontOffset);
 
 		font.draw(batch, "0", fontOffset, -fontOffset);
 		batch.end();
+	}
+
+	private CharSequence axisLabel(float value, boolean negative) {
+		debugTextBuilder.setLength(0);
+		if (negative) debugTextBuilder.append('-');
+		return debugTextBuilder.append((int) value);
 	}
 
 	public PenActor getPenActor() {
@@ -3263,7 +3367,7 @@ public class StageListener implements ApplicationListener {
 			return;
 		}
 
-		for (Sprite sprite : sprites) {
+		for (Sprite sprite : sprites.receiversFor(eventId)) {
 			Multimap<EventId, ScriptSequenceAction> eventMap = sprite.getIdToEventThreadMap();
 			if (eventMap != null && eventMap.containsKey(eventId)) {
 				for (ScriptSequenceAction sequence : eventMap.get(eventId)) {
@@ -3287,92 +3391,70 @@ public class StageListener implements ApplicationListener {
 		}
 	}
 
-	private void startPixmapPreload(List<Sprite> spritesToPreload) {
+	private void resetPreload() {
+		if (systemLoadingActor != null) {
+			systemLoadingActor.remove();
+			systemLoadingActor.dispose();
+			systemLoadingActor = null;
+		}
 		if (pixmapPreloader != null) {
-			pixmapPreloader.shutdownNow();
+			pixmapPreloader.cancel();
+			pixmapPreloader = null;
 		}
-		int threads = Math.min(4, Runtime.getRuntime().availableProcessors());
-		pixmapPreloader = java.util.concurrent.Executors.newFixedThreadPool(threads);
-
-		if (org.catrobat.catroid.content.GlobalManager.Companion.getPreloadProject()) {
-			for (Scene s : project.getSceneList()) {
-				for (Sprite sprite : s.getSpriteList()) {
-					submitPixmapPreload(sprite);
-				}
-			}
-		} else {
-			for (Sprite sprite : spritesToPreload) {
-				submitPixmapPreload(sprite);
-			}
-		}
+		preloaded = false;
+		preloading = false;
+		progressiveInitActive = false;
+		progressiveInitSprites = null;
+		progressiveGlobalSprites = null;
 	}
-
-	private void submitPixmapPreload(Sprite sprite) {
-		for (org.catrobat.catroid.common.LookData lookData : sprite.getLookList()) {
-			pixmapPreloader.submit(() -> {
-				try {
-					lookData.getPixmap();
-					lookData.getAlphaMask();
-				} catch (Exception e) {
-				}
-			});
-		}
-	}
-
-	private transient boolean tilemapPhysicsDirtyHint = true;
-	private transient int tilemapPhysicsCheckCounter = 0;
 
 	private void rebuildDirtyTilemapPhysics() {
-		if (physicsWorld == null || sprites == null) {
-			return;
-		}
-		if (!tilemapPhysicsDirtyHint && tilemapPhysicsCheckCounter++ < 60) {
-			return;
-		}
-		tilemapPhysicsCheckCounter = 0;
-		boolean foundTilemap = false;
-		for (Sprite sprite : sprites) {
-			if (sprite == null || sprite.look == null) {
-				continue;
-			}
+		if (physicsWorld == null || drawing.tilemaps.isEmpty()) return;
+		for (Sprite sprite : drawing.tilemaps) {
 			LookData lookData = sprite.look.getLookData();
 			if (lookData instanceof TilemapLookData) {
-				foundTilemap = true;
 				TilemapRuntimeManager.getOrCreate((TilemapLookData) lookData)
 						.rebuildIfDirty(physicsWorld, sprite);
 			}
 		}
-		tilemapPhysicsDirtyHint = foundTilemap;
 	}
 
 	@Override
 	public void dispose() {
+		menuPaused = false;
+		restoreFrameRate();
 		try {
-		if (pixmapPreloader != null) {
-			pixmapPreloader.shutdownNow();
-			pixmapPreloader = null;
-		}
+		resetPreload();
 		executeExitScriptsSynchronously();
 
+		SceneFileAction.cancelScene();
+		NetworkEventDelivery.shutdown(this);
+		stopProjectListeners();
+		clearBackups();
 		TilemapRuntimeManager.disposeAll(physicsWorld);
+		drawing.clear();
 
-		if (physicsWorld != null) {
-			physicsWorld.dispose();
-			physicsWorld = null;
+		retireWorld(physicsWorld);
+		if (project != null) {
+			for (Scene item : project.getSceneList()) retireWorld(item.detachPhysicsWorld());
+			if (project.hasGlobalScene()) retireWorld(project.getGlobalScene().detachPhysicsWorld());
 		}
+		physicsWorld = null;
+		globalSceneSprites.clear();
+		releaseRetiredWorlds();
 
 		if (stage != null) {
-			for (Actor actor : stage.getActors()) {
+			for (Actor actor : new Array<>(stage.getActors())) {
 				if (actor instanceof Look) {
 					((Look) actor).destroy();
-				}
+				} else if (actor instanceof ShowTextActor) actor.remove();
 			}
 		}
 		if (uiStage != null) {
-			for (Actor actor : uiStage.getActors()) {
+			for (Actor actor : new Array<>(uiStage.getActors())) {
 				if (actor instanceof Look) {
 					((Look) actor).destroy();
-				}
+				} else if (actor instanceof ShowTextActor) actor.remove();
 			}
 		}
         if (stage != null) {
@@ -3387,6 +3469,7 @@ public class StageListener implements ApplicationListener {
 			vmScreenMesh.dispose();
 		}
 		Look.disposeSharedEffectShader();
+		ParticleManager.getInstance().dispose();
 		if (vncSwizzleShader != null) {
 			vncSwizzleShader.dispose();
 		}
@@ -3434,12 +3517,6 @@ public class StageListener implements ApplicationListener {
 		ColorAtXYDetection.Companion.disposeShared();
 		org.catrobat.catroid.sensing.ColorDetection.Companion.disposeShared();
 
-		org.catrobat.catroid.content.actions.ListenUdpAction.Companion.stopAll();
-		org.catrobat.catroid.content.actions.ListenTcpServerAction.Companion.stopAll();
-		org.catrobat.catroid.content.actions.ListenServerAction.Companion.stopAll();
-		org.catrobat.catroid.content.UdpManager.shutdown();
-		org.catrobat.catroid.content.LocalServer.stopAll();
-
 		GlobalShaderManager.INSTANCE.dispose();
 		GlobalShaderManager.INSTANCE.clear();
         org.catrobat.catroid.content.RenderTextureManager.INSTANCE.clearAll();
@@ -3484,6 +3561,9 @@ public class StageListener implements ApplicationListener {
 		}
 		} catch (Throwable t) {
 			Log.e("StageListener", "Error during stage teardown; ignored to prevent app crash on exit", t);
+		} finally {
+			Look.resetDirtyQueues();
+			TouchingSpriteTrigger.invalidateGrid();
 		}
 	}
 
@@ -3496,6 +3576,7 @@ public class StageListener implements ApplicationListener {
 		this.screenshotName = screenshotName;
 		this.screenshotSaverCallback = screenshotCallback;
 		makeScreenshot = true;
+		requestPausedFrame();
 	}
 
 	private void notifyScreenshotCallbackAndCleanup(Boolean success) {
@@ -3514,6 +3595,7 @@ public class StageListener implements ApplicationListener {
 		testHeight = height;
 		testPixelsLatch = new CountDownLatch(1);
 		makeTestPixels = true;
+		requestPausedFrame();
 		try {
 			testPixelsLatch.await();
 		} catch (InterruptedException e) {
@@ -3689,6 +3771,10 @@ public class StageListener implements ApplicationListener {
 		return sprites;
 	}
 
+	public int getCloneCount(String name) {
+		return sprites == null ? 0 : sprites.cloneCount(name);
+	}
+
 	public int getSpritesVersion() {
 		return spritesVersion;
 	}
@@ -3699,6 +3785,7 @@ public class StageListener implements ApplicationListener {
 
 	@VisibleForTesting
 	public static class StageBackup {
+		Scene scene;
 
 		List<Sprite> sprites;
 		Array<Actor> actors;
@@ -3729,6 +3816,7 @@ public class StageListener implements ApplicationListener {
 
 	private StageBackup saveToBackup() {
 		StageBackup backup = new StageBackup();
+		backup.scene = scene;
 		CameraManager cameraManager = StageActivity.getActiveCameraManager();
 		VibrationManager vibrationManager = StageActivity.getActiveVibrationManager();
 
@@ -3773,12 +3861,15 @@ public class StageListener implements ApplicationListener {
 	}
 
 	private void restoreFromBackup(StageBackup backup) {
+		resetPreload();
 		TouchingSpriteTrigger.invalidateGrid();
-		sprites.clear();
-		sprites.addAll(backup.sprites);
+		sprites = new StageSprites(backup.sprites);
 		spritesVersion++;
 		rebuildCloneIndex();
 		loadGlobalSprites();
+		drawing.clear();
+		for (Sprite sprite : sprites) drawing.add(sprite);
+		NetworkEventDelivery.enterScene(this, project, scene);
 		CameraManager cameraManager = StageActivity.getActiveCameraManager();
 		VibrationManager vibrationManager = StageActivity.getActiveVibrationManager();
 

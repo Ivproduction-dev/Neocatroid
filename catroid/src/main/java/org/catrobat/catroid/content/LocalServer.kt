@@ -1,6 +1,7 @@
 package org.catrobat.catroid.content
 
-import android.util.Log
+import org.catrobat.catroid.content.bricks.WhenTcpDisconnectedBrick
+import org.catrobat.catroid.content.bricks.WhenTcpMessageBrick
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.security.SecureRandom
@@ -125,6 +126,14 @@ class LocalServer private constructor() {
         }
 
         @JvmStatic
+        fun shutdown() {
+            val stopped = synchronized(nodes) {
+                nodes.values.toList().also { nodes.clear() }
+            }
+            for (node in stopped) node.shutdown()
+        }
+
+        @JvmStatic
         fun disconnectFromServer() {
             node(null).disconnectFromServer()
         }
@@ -211,31 +220,21 @@ class LocalServer private constructor() {
 
         @JvmStatic
         fun fireTcpMessageEvent(message: String, serverName: String?) {
-            val listener = org.catrobat.catroid.stage.StageActivity.getActiveStageListener() ?: return
-            val activity = org.catrobat.catroid.stage.StageActivity.activeStageActivity.get() ?: return
-            val project = org.catrobat.catroid.ProjectManager.getInstance().currentProject ?: return
-            val have = normServerKey(serverName)
-            if (!NetworkEventDelivery.allowEvent("tcp:$have")) {
-                return
-            }
-            activity.runOnUiThread {
-                try {
-                    for ((sprite, script) in NetworkEventDelivery.listeners(
-                        "tcp", listener.spritesFromStage, listener.spritesVersion,
-                        WhenTcpMessageScript::class.java)) {
-                            if (true) {
-                                val brick = script.scriptBrick as? org.catrobat.catroid.content.bricks.WhenTcpMessageBrick
-                                if (brick != null && normServerKey(brick.resolveServerName(sprite)) != have) {
-                                    continue
-                                }
-                                val vars = brick?.getVariables()?.filterNotNull().orEmpty()
-                                val sequence = sprite.createSequenceAction(script)
-                                NetworkEventDelivery.enqueue(
-                                    sprite, sequence, vars, message, "tcp:$have")
-                            }
-                    }
-                } catch (e: Exception) {
-                    Log.e("LocalServer", e.message.orEmpty())
+            postTcpMessage(message, serverName, NetworkEventDelivery.current?.id)
+        }
+
+        internal fun postTcpMessage(text: String, serverName: String?, sceneId: Any?) {
+            val nodeName = normServerKey(serverName)
+            val key = "tcp:$nodeName"
+            NetworkEventDelivery.post(key, sceneId = sceneId) { stage ->
+                val listeners = NetworkEventDelivery.listeners(
+                    "tcp", stage.spritesFromStage, stage.spritesVersion, WhenTcpMessageScript::class.java
+                )
+                for ((sprite, script) in listeners) {
+                    val brick = script.scriptBrick as? WhenTcpMessageBrick
+                    if (brick != null && brick.resolveServerName(sprite) != nodeName) continue
+                    val variables = brick?.variables?.filterNotNull().orEmpty()
+                    NetworkEventDelivery.enqueue(sprite, sprite.createSequenceAction(script), variables, text, key)
                 }
             }
         }
@@ -247,29 +246,16 @@ class LocalServer private constructor() {
 
         @JvmStatic
         fun fireTcpDisconnectedEvent(reason: String, serverName: String?) {
-            val listener = org.catrobat.catroid.stage.StageActivity.getActiveStageListener() ?: return
-            val activity = org.catrobat.catroid.stage.StageActivity.activeStageActivity.get() ?: return
-            val have = normServerKey(serverName)
-            if (!NetworkEventDelivery.allowEvent(
-                    "tcp:$have:disconnect",
-                    NetworkEventDelivery.MAX_DISCONNECT_EVENTS_PER_SECOND)) {
-                return
-            }
-            activity.runOnUiThread {
-                try {
-                    for ((sprite, script) in NetworkEventDelivery.listeners(
-                        "tcp-disconnect", listener.spritesFromStage, listener.spritesVersion,
-                        WhenTcpDisconnectedScript::class.java)) {
-                            if (true) {
-                                val brick = script.scriptBrick as? org.catrobat.catroid.content.bricks.WhenTcpDisconnectedBrick
-                                if (brick != null && normServerKey(brick.resolveServerName(sprite)) != have) {
-                                    continue
-                                }
-                                sprite.look.addAction(sprite.createSequenceAction(script))
-                            }
-                    }
-                } catch (e: Exception) {
-                    Log.e("LocalServer", e.message.orEmpty())
+            val nodeName = normServerKey(serverName)
+            val key = "tcp:$nodeName:disconnect"
+            NetworkEventDelivery.post(key, NetworkEventDelivery.MAX_DISCONNECT_EVENTS_PER_SECOND) { stage ->
+                val listeners = NetworkEventDelivery.listeners(
+                    "tcp-disconnect", stage.spritesFromStage, stage.spritesVersion, WhenTcpDisconnectedScript::class.java
+                )
+                for ((sprite, script) in listeners) {
+                    val brick = script.scriptBrick as? WhenTcpDisconnectedBrick
+                    if (brick != null && brick.resolveServerName(sprite) != nodeName) continue
+                    sprite.look.addAction(sprite.createSequenceAction(script))
                 }
             }
         }

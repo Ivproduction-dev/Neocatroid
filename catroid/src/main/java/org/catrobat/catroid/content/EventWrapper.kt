@@ -4,6 +4,9 @@ import com.badlogic.gdx.scenes.scene2d.Event
 import org.catrobat.catroid.content.eventids.EventId
 
 class EventWrapper(internal val eventId: EventId, private val wait: Boolean) : Event() {
+    fun receivers(sprites: List<Sprite>): List<Sprite> =
+        if (sprites is org.catrobat.catroid.stage.StageSprites) sprites.receiversFor(eventId) else sprites
+
     private var spriteWaitList: MutableMap<Sprite, Int?>? = null
 
     fun notify(sprite: Sprite) {

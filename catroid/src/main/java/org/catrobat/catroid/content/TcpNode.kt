@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -60,8 +61,6 @@ class TcpNode(val name: String) {
     private val droppedSendCount = AtomicLong(0)
     private var messageCount = 0L
 
-    private data class StoredMessage(val seq: Long, val text: String)
-
     private class PendingPing(val socket: Socket, val deadlineNanos: Long) {
         val latch = CountDownLatch(1)
         @Volatile var ok = false
@@ -69,7 +68,7 @@ class TcpNode(val name: String) {
 
     private val pendingPings = mutableMapOf<String, PendingPing>()
 
-    private val recentMessages = ArrayDeque<StoredMessage>()
+    private val recentMessages = ArrayDeque<NetworkMessage>()
     private var generation = nextGeneration()
     private var lastMessageAt = 0L
     @Volatile private var lastActivityAt = 0L
@@ -79,11 +78,13 @@ class TcpNode(val name: String) {
 
     private var serverJob: Job? = null
     private val coroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-    private var sessionCounter = 0
+    @Volatile private var sessionCounter = 0
     @Volatile private var clientGeneration = 0
+    @Volatile private var destroyed = false
 
     @Synchronized
     fun startOrJoin(ip: String?, port: String) {
+        if (destroyed) return
         val cleanIp = ip?.trim()?.takeIf { it.isNotEmpty() }
         val portInt = LocalServer.parseRoundedInt(port)
         if (cleanIp == null) {
@@ -155,7 +156,7 @@ class TcpNode(val name: String) {
                     }
                     if (session == sessionCounter && generation == clientGeneration) {
                         resetClientConnectionState()
-                        LocalServer.fireTcpDisconnectedEvent("refused", name)
+                        fireDisconnected("refused")
                     }
                     Log.e(TAG, e.message.orEmpty())
                 } finally {
@@ -178,7 +179,7 @@ class TcpNode(val name: String) {
                     if (v.startsWith(ALL_ECHO_PREFIX)) {
                         val clean = v.removePrefix(ALL_ECHO_PREFIX)
                         messageCount++
-                        recentMessages.addLast(StoredMessage(messageCount, clean))
+                        recentMessages.addLast(NetworkMessage(messageCount, clean))
                         while (recentMessages.size > MAX_MESSAGES) recentMessages.removeFirst()
                         lastMessageAt = System.currentTimeMillis()
                     }
@@ -330,7 +331,7 @@ class TcpNode(val name: String) {
         sessionCounter++
         clientGeneration++
         requestedServerPort = null
-        if (!isRunning) {
+        if (!isRunning && !destroyed) {
             return
         }
         isRunning = false
@@ -349,10 +350,10 @@ class TcpNode(val name: String) {
                 connection.close(true)
             }
             serverSocket?.close()
-            failPendingPings()
         } catch (e: IOException) {
             Log.w(TAG, e.message.orEmpty())
         } finally {
+            failPendingPings()
             serverSocket = null
             serverPort = null
             serverJob?.cancel()
@@ -363,6 +364,19 @@ class TcpNode(val name: String) {
             pendingTarget = null
             lastSenderSocket = null
         }
+    }
+
+    @Synchronized
+    internal fun shutdown() {
+        destroyed = true
+        stop()
+        coroutineScope.cancel()
+        clearRecentMessages()
+    }
+
+    @Synchronized
+    private fun fireDisconnected(reason: String) {
+        if (!destroyed) LocalServer.fireTcpDisconnectedEvent(reason, name)
     }
 
     @Synchronized
@@ -421,7 +435,8 @@ class TcpNode(val name: String) {
             return NetworkMessageBatch(
                 generation,
                 next?.seq ?: messageCount,
-                next?.text
+                next?.text,
+                next?.sceneId
             )
         }
     }
@@ -643,24 +658,21 @@ class TcpNode(val name: String) {
     }
 
     private suspend fun startServer(port: Int, session: Int) = withContext(Dispatchers.IO) {
-        if (session != sessionCounter) {
-            return@withContext
+        val server = synchronized(this@TcpNode) {
+            if (session != sessionCounter || !isRunning) return@withContext
+            val socket = ServerSocket(port)
+            serverSocket = socket
+            serverPort = socket.localPort.toString()
+            lastError = ""
+            lastActivityAt = System.currentTimeMillis()
+            connectedPort = serverPort
+            socket
         }
-        val server = ServerSocket(port)
-        if (session != sessionCounter || !isRunning) {
-            try {
-                server.close()
-            } catch (e: IOException) {
-                Log.w(TAG, e.message.orEmpty())
-            }
-            return@withContext
+        val localIp = getLocalIPAddress()
+        synchronized(this@TcpNode) {
+            if (session != sessionCounter || !isRunning) return@withContext
+            connectedIP = localIp
         }
-        serverSocket = server
-        serverPort = server.localPort.toString()
-        lastError = ""
-        lastActivityAt = System.currentTimeMillis()
-        connectedPort = serverPort
-        connectedIP = getLocalIPAddress()
         while (isRunning && session == sessionCounter) {
             val idleSeconds = serverIdleTimeoutSeconds
             if (idleSeconds > 0) {
@@ -676,7 +688,13 @@ class TcpNode(val name: String) {
             try {
                 val socket = server.accept()
                 lastActivityAt = System.currentTimeMillis()
-                val connection = acceptClient(socket, true)
+                val connection = synchronized(this@TcpNode) {
+                    if (session != sessionCounter || !isRunning) {
+                        socket.close()
+                        return@withContext
+                    }
+                    acceptClient(socket, true)
+                }
                 if (connection == null) {
                     launch { probeRejectedClient(socket) }
                     continue
@@ -905,49 +923,46 @@ class TcpNode(val name: String) {
                     isBroadcast -> message.removePrefix(ALL_PREFIX)
                     else -> message
                 }
-                lastSenderSocket = socket
                 synchronized(recentMessages) {
+                    if (destroyed) return@withContext
+                    lastSenderSocket = socket
                     messageCount++
-                    recentMessages.addLast(StoredMessage(messageCount, cleanMessage))
+                    val received = NetworkMessage(messageCount, cleanMessage)
+                    recentMessages.addLast(received)
                     while (recentMessages.size > MAX_MESSAGES) {
                         recentMessages.removeFirst()
                     }
                     lastMessageAt = System.currentTimeMillis()
+                    LocalServer.postTcpMessage(received.text, name, received.sceneId)
                 }
-                run {
-                    LocalServer.fireTcpMessageEvent(cleanMessage, name)
-                    if (isBroadcast && serverSocket != null) {
-                        val data = (cleanMessage + "\n").toByteArray(Charsets.UTF_8)
-                        val targets: List<Map.Entry<Socket, ClientConnection>>
-                        synchronized(clients) {
-                            targets = clients.entries.toList()
+                if (isBroadcast && serverSocket != null) {
+                    val data = (cleanMessage + "\n").toByteArray(Charsets.UTF_8)
+                    val targets = synchronized(clients) { clients.entries.toList() }
+                    for (entry in targets) {
+                        if (entry.value.pingOnly) {
+                            continue
                         }
-                        for (entry in targets) {
-                            if (entry.value.pingOnly) {
-                                continue
-                            }
-                            if (!isBroadcastEcho && entry.key === socket) {
-                                continue
-                            }
-                            entry.value.enqueue(data)
+                        if (!isBroadcastEcho && entry.key === socket) {
+                            continue
                         }
+                        entry.value.enqueue(data)
                     }
                 }
             }
             if (sawEof && isRunning && !socket.isClosed && !connection.pingOnly &&
                 !connection.disconnectEventFired) {
                 connection.disconnectEventFired = true
-                LocalServer.fireTcpDisconnectedEvent("eof", name)
+                fireDisconnected("eof")
             }
         } catch (e: Exception) {
             if (isRunning && !connection.pingOnly && !connection.disconnectEventFired &&
                 (!socket.isClosed || !connection.suppressDisconnectEvent)) {
                 connection.disconnectEventFired = true
                 if (e is java.net.SocketTimeoutException) {
-                    LocalServer.fireTcpDisconnectedEvent("timeout", name)
+                    fireDisconnected("timeout")
                 } else {
                     Log.e(TAG, e.message.orEmpty())
-                    LocalServer.fireTcpDisconnectedEvent("eof", name)
+                    fireDisconnected("eof")
                 }
             } else {
                 Log.e(TAG, e.message.orEmpty())

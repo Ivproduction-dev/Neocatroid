@@ -1,6 +1,6 @@
 package org.catrobat.catroid.content
 
-import android.util.Log
+import org.catrobat.catroid.content.bricks.WhenUdpMessageBrick
 
 class UdpManager private constructor() {
     companion object {
@@ -35,14 +35,10 @@ class UdpManager private constructor() {
 
         @JvmStatic
         fun shutdown() {
-            var endpoints: List<UdpEndpoint> = emptyList()
-            synchronized(nodes) {
-                endpoints = nodes.values.toList()
-                nodes.clear()
+            val stopped = synchronized(nodes) {
+                nodes.values.toList().also { nodes.clear() }
             }
-            for (n in endpoints) {
-                n.shutdown()
-            }
+            for (endpoint in stopped) endpoint.shutdown()
         }
 
         @JvmStatic
@@ -58,31 +54,21 @@ class UdpManager private constructor() {
 
         @JvmStatic
         fun fireUdpMessageEvent(text: String, fromIp: String, fromPort: Int, endpointName: String?) {
-            val listener = org.catrobat.catroid.stage.StageActivity.getActiveStageListener() ?: return
-            val activity = org.catrobat.catroid.stage.StageActivity.activeStageActivity.get() ?: return
-            val project = org.catrobat.catroid.ProjectManager.getInstance().currentProject ?: return
-            val have = LocalServer.normServerKey(endpointName)
-            if (!NetworkEventDelivery.allowEvent("udp:$have")) {
-                return
-            }
-            activity.runOnUiThread {
-                try {
-                    for ((sprite, script) in NetworkEventDelivery.listeners(
-                        "udp", listener.spritesFromStage, listener.spritesVersion,
-                        WhenUdpMessageScript::class.java)) {
-                            if (true) {
-                                val brick = script.scriptBrick as? org.catrobat.catroid.content.bricks.WhenUdpMessageBrick
-                                if (brick != null && LocalServer.normServerKey(brick.resolveServerName(sprite)) != have) {
-                                    continue
-                                }
-                                val vars = brick?.getVariables()?.filterNotNull().orEmpty()
-                                val sequence = sprite.createSequenceAction(script)
-                                NetworkEventDelivery.enqueue(
-                                    sprite, sequence, vars, text, "udp:$have")
-                            }
-                    }
-                } catch (e: Exception) {
-                    Log.e("UdpManager", e.message.orEmpty())
+            postUdpMessage(text, endpointName, NetworkEventDelivery.current?.id)
+        }
+
+        internal fun postUdpMessage(text: String, endpointName: String?, sceneId: Any?) {
+            val nodeName = LocalServer.normServerKey(endpointName)
+            val key = "udp:$nodeName"
+            NetworkEventDelivery.post(key, sceneId = sceneId) { stage ->
+                val listeners = NetworkEventDelivery.listeners(
+                    "udp", stage.spritesFromStage, stage.spritesVersion, WhenUdpMessageScript::class.java
+                )
+                for ((sprite, script) in listeners) {
+                    val brick = script.scriptBrick as? WhenUdpMessageBrick
+                    if (brick != null && brick.resolveServerName(sprite) != nodeName) continue
+                    val variables = brick?.variables?.filterNotNull().orEmpty()
+                    NetworkEventDelivery.enqueue(sprite, sprite.createSequenceAction(script), variables, text, key)
                 }
             }
         }

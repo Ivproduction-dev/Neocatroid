@@ -466,7 +466,7 @@ public class Project implements Serializable {
 	}
 
 	public void fireToAllSprites(EventWrapper event) {
-		for (Sprite sprite : getSpriteListWithClones()) {
+		for (Sprite sprite : event.receivers(getSpriteListWithClones())) {
 			sprite.look.fire(event);
 		}
 	}

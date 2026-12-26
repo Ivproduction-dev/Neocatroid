@@ -40,6 +40,8 @@ import org.catrobat.catroid.content.Scene;
 import org.catrobat.catroid.content.Sprite;
 import org.catrobat.catroid.formulaeditor.UserVariable;
 import org.catrobat.catroid.text.RasterizedText;
+import org.catrobat.catroid.text.AndroidTextService;
+import org.catrobat.catroid.text.TextService;
 import org.catrobat.catroid.text.TextServiceHolder;
 import org.catrobat.catroid.utils.ShowTextUtils;
 import org.catrobat.catroid.utils.ShowTextUtils.AndroidStringProvider;
@@ -86,6 +88,8 @@ public class ShowTextActor extends Actor {
 	private Boolean isText;
 
 	private Texture cachedTexture;
+	private Pixmap uploadBuffer;
+	private int lastDrawFrame = -1;
 	private String lastRenderedText;
 	private String lastRenderedColor;
 	private float lastRenderedTextSize;
@@ -208,6 +212,11 @@ public class ShowTextActor extends Actor {
 	@Override
 	public void draw(Batch batch, float parentAlpha) {
 		Look.clearEffectShader(batch);
+		if (isText) {
+			String text = rawText != null ? rawText : String.valueOf(variableToShow.getValue());
+			drawText(batch, text, xPosition, yPosition, color);
+			return;
+		}
 		ProjectManager projectManager = ProjectManager.getInstance();
 		Project currentProject = projectManager.getCurrentProject();
 		drawVariables(currentProject.getUserVariables(), batch);
@@ -224,11 +233,7 @@ public class ShowTextActor extends Actor {
 			return;
 		}
 
-		if (this.isText) {
-			drawText(batch,
-					rawText != null ? rawText : String.valueOf(this.variableToShow.getValue()),
-					xPosition, yPosition, color);
-		} else if (variableToShow.isDummy()) {
+		if (variableToShow.isDummy()) {
 			drawText(batch,
 					CatroidApplication.getAppContext().getString(R.string.no_variable_selected),
 					xPosition, yPosition, color);
@@ -271,52 +276,33 @@ public class ShowTextActor extends Actor {
 				|| !currentColor.equals(lastRenderedColor)
 				|| textSizeInPx != lastRenderedTextSize;
 
-		if (textChanged && cachedTexture != null) {
-			cachedTexture.dispose();
-			cachedTexture = null;
+		boolean upload = textChanged || cachedTexture == null;
+		if (upload) {
+			TextService service = TextServiceHolder.textService;
+			RasterizedText rt = service instanceof AndroidTextService
+					? ((AndroidTextService) service).rasterizeHud(text, textSizeInPx, color, typefaceName, isTextWrapped, alignment)
+					: service.rasterizeText(text, textSizeInPx, color, typefaceName, isTextWrapped, alignment);
+			if (lastDrawFrame == Look.getGlobalFrameTicker()) batch.flush();
+			uploadTexture(rt);
 		}
-
-		if (!textChanged && cachedTexture != null) {
-			int totalWidth = cachedTexture.getWidth();
-			int totalHeight = cachedTexture.getHeight();
-			float effW = totalWidth * scaleX;
-			float effH = totalHeight * scaleY;
-			float drawX = posX;
-			float drawY = posY - effH / 2f;
-			switch (alignment) {
-				case ALIGNMENT_STYLE_CENTERED:
-					drawX -= effW / 2f;
-					break;
-				case ShowTextUtils.ALIGNMENT_STYLE_RIGHT:
-					drawX -= effW;
-					break;
-			}
-			batch.setColor(1f, 1f, 1f, alpha);
-			batch.draw(cachedTexture, drawX, drawY, totalWidth / 2f, totalHeight / 2f,
-					totalWidth, totalHeight, scaleX, scaleY, rotation,
-					0, 0, totalWidth, totalHeight, false, false);
-			return;
-		}
-
-		RasterizedText rt = TextServiceHolder.textService.rasterizeText(
-				text, textSizeInPx, color, this.typefaceName, isTextWrapped, alignment);
-
-		int totalWidth = rt.getWidth();
-		int totalHeight = rt.getHeight();
+		lastDrawFrame = Look.getGlobalFrameTicker();
+		int totalWidth = cachedTexture.getWidth();
+		int totalHeight = cachedTexture.getHeight();
+		float effW = upload && !isText ? totalWidth : totalWidth * scaleX;
+		float effH = upload && !isText ? totalHeight : totalHeight * scaleY;
 
 		float drawX = posX;
-		float drawY = posY - totalHeight / 2f;
+		float drawY = posY - effH / 2f;
 
 		switch (alignment) {
 			case ALIGNMENT_STYLE_CENTERED:
-				drawX -= totalWidth / 2f;
+				drawX -= effW / 2f;
 				break;
 			case ShowTextUtils.ALIGNMENT_STYLE_RIGHT:
-				drawX -= totalWidth;
+				drawX -= effW;
 				break;
 		}
 
-		cachedTexture = buildTexture(rt);
 		batch.setColor(1, 1, 1, alpha);
 		batch.draw(cachedTexture, drawX, drawY, totalWidth / 2f, totalHeight / 2f,
 				totalWidth, totalHeight, scaleX, scaleY, rotation,
@@ -329,12 +315,25 @@ public class ShowTextActor extends Actor {
 		lastRenderedDrawY = drawY;
 	}
 
-	private Texture buildTexture(RasterizedText rt) {
-		Pixmap pixmap = new Pixmap(rt.getWidth(), rt.getHeight(), Pixmap.Format.RGBA8888);
-		pixmap.getPixels().put(rt.getRgba()).position(0);
-		Texture texture = new Texture(pixmap);
-		pixmap.dispose();
-		return texture;
+	private void uploadTexture(RasterizedText rt) {
+		int w = rt.getWidth(), h = rt.getHeight();
+		if (uploadBuffer == null || uploadBuffer.getWidth() != w || uploadBuffer.getHeight() != h) {
+			if (uploadBuffer != null) uploadBuffer.dispose();
+			uploadBuffer = new Pixmap(w, h, Pixmap.Format.RGBA8888);
+		}
+		uploadBuffer.getPixels().put(rt.getRgba(), 0, w * h * 4).position(0);
+		if (cachedTexture != null && cachedTexture.getWidth() == w && cachedTexture.getHeight() == h) {
+			cachedTexture.draw(uploadBuffer, 0, 0);
+		} else {
+			if (cachedTexture != null) cachedTexture.dispose();
+			cachedTexture = new Texture(uploadBuffer);
+		}
+		if (w * h > 65536) releaseUploadBuffer();
+	}
+
+	private void releaseUploadBuffer() {
+		if (uploadBuffer != null) uploadBuffer.dispose();
+		uploadBuffer = null;
 	}
 
 	public String getVariableNameToCompare() {
@@ -347,6 +346,7 @@ public class ShowTextActor extends Actor {
 
 	@Override
 	public boolean remove() {
+		releaseUploadBuffer();
 		if (cachedTexture != null) {
 			cachedTexture.dispose();
 			cachedTexture = null;

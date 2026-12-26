@@ -52,41 +52,16 @@ public class WaitTillIdleAction extends Action {
 			return false;
 		}
 		
-		com.badlogic.gdx.scenes.scene2d.Stage stage = stageListener.getStage();
-		int totalActors = stage.getActors().size;
-		if (totalActors == 0) {
-			return true;
-		}
-
-		int idleActors = 0;
-		int actorsWithOnlyThisScript = 0;
-
-		for (Actor actor : stage.getActors()) {
-			Array<Action> actions = actor.getActions();
-			
-			if (actions.size == 0) {
-				idleActors++;
-				continue;
-			}
-			
-			boolean hasOnlyThisScript = false;
-			for (Action action : actions) {
-				if (action instanceof ScriptSequenceAction) {
-					ScriptSequenceAction sequenceAction = (ScriptSequenceAction) action;
-					if (sequenceAction.getActions().contains(this, true)) {
-						if (actions.size == 1) {
-							hasOnlyThisScript = true;
-						}
-					}
-				}
-			}
-			
-			if (hasOnlyThisScript) {
-				actorsWithOnlyThisScript++;
+		Array<Actor> actors = stageListener.getStage().getActors();
+		for (int i = 0; i < actors.size; i++) {
+			Array<Action> actions = actors.get(i).getActions();
+			if (actions.size == 0) continue;
+			if (actions.size != 1 || !(actions.first() instanceof ScriptSequenceAction)
+					|| !((ScriptSequenceAction) actions.first()).getActions().contains(this, true)) {
+				return false;
 			}
 		}
-		
-		return (idleActors + actorsWithOnlyThisScript) >= totalActors;
+		return true;
 	}
 	
 	@Override

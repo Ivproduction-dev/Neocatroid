@@ -23,13 +23,10 @@
 package org.catrobat.catroid.stage
 
 import android.content.res.Resources
-import org.catrobat.catroid.stage.StageListenerHolder
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.graphics.GL20
-import com.badlogic.gdx.graphics.OrthographicCamera
 import com.badlogic.gdx.graphics.Pixmap
 import com.badlogic.gdx.graphics.g2d.Batch
-import com.badlogic.gdx.graphics.g2d.SpriteBatch
 import com.badlogic.gdx.graphics.g2d.TextureRegion
 import com.badlogic.gdx.graphics.glutils.FrameBuffer
 import com.badlogic.gdx.scenes.scene2d.Actor
@@ -39,37 +36,30 @@ import kotlin.math.pow
 import kotlin.math.sqrt
 
 class PlotActor : Actor() {
-    private var buffer: FrameBuffer?
-    private var bufferBatch: Batch?
-    private val camera: OrthographicCamera
-    private val screenRatio: Float
+    private var buffer: FrameBuffer? = null
+    private val screenRatio = calculateScreenRatio()
     private var region: TextureRegion? = null
     private var hasContent = false
 
-    init {
+    private fun createBuffer(): FrameBuffer {
         val header = ProjectManager.getInstance().currentProject.xmlHeader
-        buffer = FrameBuffer(
+        val result = FrameBuffer(
             Pixmap.Format.RGBA8888,
             header.virtualScreenWidth,
             header.virtualScreenHeight,
             false
         )
-        bufferBatch = SpriteBatch()
-        camera = OrthographicCamera(
-            header.getVirtualScreenWidth().toFloat(),
-            header.getVirtualScreenHeight().toFloat()
-        )
-        (bufferBatch as SpriteBatch).setProjectionMatrix(camera.combined)
-        screenRatio = calculateScreenRatio()
+        buffer = result
         reset()
+        return result
     }
 
     override fun draw(batch: Batch, parentAlpha: Float) {
-        val buf = buffer ?: return
         val listener = StageActivity.activeStageActivity.get()?.stageListener ?: return
+        val plots = listener.drawing.plots
 
         var hasData = false
-        for (sprite in listener.spritesFromStage) {
+        for (sprite in plots) {
             val plot = sprite.plot
             plot.setViewportSize(stage.viewport.camera)
             if (plot.hasDataToDraw()) {
@@ -80,9 +70,10 @@ class PlotActor : Actor() {
             return
         }
 
+        val buf = buffer ?: createBuffer()
         if (hasData) {
             buf.begin()
-            for (sprite in listener.spritesFromStage) {
+            for (sprite in plots) {
                 val plot = sprite.plot
                 plot.drawLinesForSprite(screenRatio, stage.viewport.camera)
             }
@@ -102,6 +93,7 @@ class PlotActor : Actor() {
         val buf = buffer ?: return
         hasContent = false
         buf.begin()
+        Gdx.gl20.glClearColor(0f, 0f, 0f, 0f)
         Gdx.gl20.glClear(GL20.GL_COLOR_BUFFER_BIT)
         buf.end()
     }
@@ -109,8 +101,7 @@ class PlotActor : Actor() {
     fun dispose() {
         buffer?.dispose()
         buffer = null
-        bufferBatch?.dispose()
-        bufferBatch = null
+        region = null
     }
 
     private fun calculateScreenRatio(): Float {

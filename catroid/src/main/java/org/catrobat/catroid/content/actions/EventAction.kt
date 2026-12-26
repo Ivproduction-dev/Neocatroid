@@ -27,6 +27,7 @@ import org.catrobat.catroid.content.EventWrapper
 import org.catrobat.catroid.content.Sprite
 import org.catrobat.catroid.content.eventids.EventId
 import org.catrobat.catroid.content.eventids.SetLookEventId
+import org.catrobat.catroid.stage.StageSprites
 
 abstract class EventAction : AsynchronousAction() {
     protected abstract val receivingSprites: List<Sprite>
@@ -41,7 +42,9 @@ abstract class EventAction : AsynchronousAction() {
             if (eventId is SetLookEventId && !Sprite.hasLookListener()) {
                 return
             }
-            receivingSprites.forEach { sprite ->
+            val sprites = receivingSprites
+            val targets = if (sprites is StageSprites) sprites.receiversFor(eventId) else sprites
+            targets.forEach { sprite ->
                 if (sprite.idToEventThreadMap?.containsKey(eventId) == true) {
                     sprite.look.fire(currentEvent)
                 }

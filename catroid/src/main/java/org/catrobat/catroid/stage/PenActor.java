@@ -118,6 +118,11 @@ public class PenActor extends Actor {
     private final Array<PenCommand> commandQueue = new Array<>(false, 1000);
 
     public PenActor() {
+        screenRatio = calculateScreenRatio();
+    }
+
+    private void ensureBuffer() {
+        if (buffer != null) return;
         XmlHeader header = ProjectManager.getInstance().getCurrentProject().getXmlHeader();
         int width = header.getVirtualScreenWidth();
         int height = header.getVirtualScreenHeight();
@@ -131,8 +136,7 @@ public class PenActor extends Actor {
         bufferRegion = new TextureRegion(buffer.getColorBufferTexture());
         bufferRegion.flip(false, true);
 
-        screenRatio = calculateScreenRatio();
-        reset();
+        clearBuffer();
     }
 
     public boolean isAutoRedraw() { return autoRedraw; }
@@ -200,12 +204,12 @@ public class PenActor extends Actor {
     @Override
     public void draw(Batch batch, float parentAlpha) {
         StageListener listener = StageActivity.getActiveStageListener();
-        if (listener == null || buffer == null) return;
+        if (listener == null) return;
 
         boolean processNow = autoRedraw || needsFlush;
 
         boolean hasLines = false;
-        for (Sprite sprite : listener.getSpritesFromStage()) {
+        for (Sprite sprite : listener.drawing.pens) {
             if (sprite != null && sprite.penConfiguration != null && sprite.penConfiguration.hasLinesToDraw()) {
                 hasLines = true; break;
             }
@@ -213,6 +217,7 @@ public class PenActor extends Actor {
 
         if (processNow && (commandQueue.size > 0 || hasLines)) {
             batch.end();
+            ensureBuffer();
             buffer.begin();
 
             if (shapeRenderer == null) {
@@ -301,7 +306,7 @@ public class PenActor extends Actor {
             if (hasLines) {
                 boundsFull = true;
                 applyBlendMode(currentBlendMode);
-                for (Sprite sprite : listener.getSpritesFromStage()) {
+                for (Sprite sprite : listener.drawing.pens) {
                     if (sprite != null && sprite.penConfiguration != null) {
                         sprite.penConfiguration.drawLinesForSprite(screenRatio, camera, penAlpha, currentBlendMode);
                     }
@@ -342,11 +347,14 @@ public class PenActor extends Actor {
     }
 
     public void reset() {
-        if (buffer == null) return;
         commandQueue.clear();
         hasContent = false;
         boundsValid = false;
         boundsFull = false;
+        if (buffer != null) clearBuffer();
+    }
+
+    private void clearBuffer() {
         buffer.begin();
         Gdx.gl20.glClearColor(0f, 0f, 0f, 0f);
         Gdx.gl20.glClear(GL20.GL_COLOR_BUFFER_BIT);
@@ -354,14 +362,14 @@ public class PenActor extends Actor {
     }
 
     public void stampToFrameBuffer() {
-        if (buffer == null) return;
         StageListener listener = StageActivity.getActiveStageListener();
-        if (listener == null) return;
+        if (listener == null || listener.drawing.pens.isEmpty()) return;
 
+        ensureBuffer();
         buffer.begin();
         bufferBatch.begin();
         boolean stamped = false;
-        for (Sprite sprite : listener.getSpritesFromStage()) {
+        for (Sprite sprite : listener.drawing.pens) {
             if (sprite != null && sprite.penConfiguration != null && sprite.penConfiguration.hasStamp()) {
                 sprite.look.draw(bufferBatch, 1.0f);
                 sprite.penConfiguration.setStamp(false);
@@ -377,10 +385,12 @@ public class PenActor extends Actor {
     }
 
     public FrameBuffer getBuffer() {
+        ensureBuffer();
         return buffer;
     }
 
     public OrthographicCamera getCanvasCamera() {
+        ensureBuffer();
         return camera;
     }
 

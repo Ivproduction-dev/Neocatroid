@@ -31,13 +31,29 @@ object FireBaseManager {
         }
     }
 
+    // Keep the actual listener so an unfinished read can also be detached on stage exit.
+    private fun Query.readOnce(callback: ValueEventListener) {
+        val subscription = FirebaseSubscription()
+        val listener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                if (subscription.stop()) callback.onDataChange(snapshot)
+            }
+
+            override fun onCancelled(error: DatabaseError) {
+                if (subscription.stop()) callback.onCancelled(error)
+            }
+        }
+        addValueEventListener(listener)
+        subscription.attach { removeEventListener(listener) }
+    }
+
     fun readFromDatabase(databaseUrl: String, key: String, callback: (String?) -> Unit) {
         val ref = getDbRef(databaseUrl, key)
         if (ref == null) {
             callback(null)
             return
         }
-        ref.addListenerForSingleValueEvent(object : ValueEventListener {
+        ref.readOnce(object : ValueEventListener {
             override fun onDataChange(snapshot: DataSnapshot) {
                 callback(snapshot.value?.toString() ?: "No data")
             }
@@ -149,7 +165,7 @@ object FireBaseManager {
         if (equalTo.isNotBlank()) {
             query = query.equalTo(equalTo)
         }
-        query.addListenerForSingleValueEvent(object : ValueEventListener {
+        query.readOnce(object : ValueEventListener {
             override fun onDataChange(snapshot: DataSnapshot) {
                 val value = snapshot.value
                 callback(if (value == null) "No data" else JSONObject(value as? Map<*, *> ?: mapOf("value" to value)).toString())

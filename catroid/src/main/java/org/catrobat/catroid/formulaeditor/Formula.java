@@ -267,7 +267,7 @@ public class Formula implements Serializable {
 		}
 	}
 
-	private double assertNotNaN(Double doubleReturnValue) throws InterpretationException {
+	private Double assertNotNaN(Double doubleReturnValue) throws InterpretationException {
 		if (doubleReturnValue.isNaN() || doubleReturnValue.isInfinite()) {
 			throw new InterpretationException("NaN/Infinity in interpretDouble()");
 		}

@@ -210,13 +210,33 @@ class PathfindingManager {
         return navGrid?.walkable?.get(cell.first)?.get(cell.second) ?: false
     }
 
-    private fun findSpriteByName(name: String): Sprite? {
-        val stageListener = StageActivity.getActiveStageListener() ?: return null
-        for (sprite in stageListener.spritesFromStage) {
-            if (sprite.name == name) return sprite
+    private var indexedSprites: List<Sprite>? = null
+    private var indexedVersion = -1
+    private var indexedNames = -1
+    private val firstByName = HashMap<String, Sprite>()
+    private val lastByName = HashMap<String, Sprite>()
+
+    private fun indexNames(): Boolean {
+        val listener = StageActivity.getActiveStageListener() ?: return false
+        val sprites = listener.spritesFromStage ?: return false
+        val revision = Sprite.getNameRevision()
+        val version = listener.spritesVersion
+        if (indexedSprites !== sprites || indexedVersion != version || indexedNames != revision) {
+            firstByName.clear()
+            lastByName.clear()
+            for (sprite in sprites) {
+                firstByName.putIfAbsent(sprite.name, sprite)
+                lastByName[sprite.name] = sprite
+            }
+            indexedSprites = sprites
+            indexedVersion = version
+            indexedNames = revision
         }
-        return null
+        return true
     }
+
+    @Synchronized
+    private fun findSpriteByName(name: String): Sprite? = if (indexNames()) firstByName[name] else null
 
     @Synchronized
     fun addObstacle(name: String) {
@@ -675,12 +695,7 @@ class PathfindingManager {
         }
         if (!followerActive && obstacles.isEmpty()) return
 
-        val stageListener = StageActivity.getActiveStageListener() ?: return
-        val stageSprites = stageListener.spritesFromStage.toList()
-        val spritesByName = HashMap<String, Sprite>(stageSprites.size * 2)
-        for (s in stageSprites) {
-            spritesByName[s.name] = s
-        }
+        if (!indexNames()) return
 
         obstacleUpdateAccumulator += delta
         if (obstacleUpdateAccumulator >= obstacleUpdateInterval) {
@@ -691,7 +706,7 @@ class PathfindingManager {
         for ((name, follower) in followers) {
             if (follower.state != FollowState.FOLLOWING) continue
 
-            val look = spritesByName[name]?.look
+            val look = lastByName[name]?.look
 
             if (follower.currentIndex >= follower.waypoints.size) {
                 if (look != null && follower.enableDynamicReplanning && follower.targetName != null && !follower.replanInFlight) {
@@ -929,6 +944,9 @@ class PathfindingManager {
 
     @Synchronized
     fun clearScene() {
+        indexedSprites = null
+        firstByName.clear()
+        lastByName.clear()
         navGrid = null
         obstacles.clear()
         followers.clear()

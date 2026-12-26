@@ -9,6 +9,16 @@ import java.io.File
 
 class AndroidTextService : TextService {
 
+    private val buffers = ThreadLocal.withInitial { Buffers() }
+
+    private class Buffers {
+        val paint = Paint()
+        val canvas = Canvas()
+        var bitmap: Bitmap? = null
+        var pixels = IntArray(0)
+        var rgba = ByteArray(0)
+    }
+
     private val typefaceCache = object : LinkedHashMap<String, Typeface>(CACHE_SIZE, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Typeface>): Boolean =
             size > CACHE_SIZE
@@ -38,8 +48,17 @@ class AndroidTextService : TextService {
         typefaceName: String?,
         isWrapped: Boolean,
         alignment: Int
-    ): RasterizedText {
-        val paint = Paint()
+    ): RasterizedText = rasterize(text, textSizePx, color, typefaceName, isWrapped, alignment, false)
+
+    // The HUD uploads the bytes synchronously. Other callers keep an independent result.
+    fun rasterizeHud(text: String, size: Float, color: String?, font: String?, wrapped: Boolean, alignment: Int) =
+        rasterize(text, size, color, font, wrapped, alignment, true)
+
+    private fun rasterize(text: String, textSizePx: Float, color: String?, typefaceName: String?,
+                          isWrapped: Boolean, alignment: Int, hud: Boolean): RasterizedText {
+        val scratch = checkNotNull(buffers.get())
+        val paint = scratch.paint
+        paint.reset()
         paint.textSize = textSizePx
         if (typefaceName != null) {
             paint.typeface = resolveTypeface(typefaceName)
@@ -68,8 +87,20 @@ class AndroidTextService : TextService {
         val bitmapWidth = kotlin.math.max(totalWidth.toInt(), 1)
         val bitmapHeight = kotlin.math.max(totalHeight, 1)
 
-        val bitmap = Bitmap.createBitmap(bitmapWidth, bitmapHeight, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
+        val cache = bitmapWidth.toLong() * bitmapHeight <= MAX_CACHED_PIXELS
+        val bitmap = if (cache) {
+            val existing = scratch.bitmap
+            if (existing != null && existing.allocationByteCount >= bitmapWidth * bitmapHeight * 4) {
+                existing.reconfigure(bitmapWidth, bitmapHeight, Bitmap.Config.ARGB_8888)
+                existing.eraseColor(0)
+                existing
+            } else {
+                existing?.recycle()
+                Bitmap.createBitmap(bitmapWidth, bitmapHeight, Bitmap.Config.ARGB_8888).also { scratch.bitmap = it }
+            }
+        } else Bitmap.createBitmap(bitmapWidth, bitmapHeight, Bitmap.Config.ARGB_8888)
+        val canvas = scratch.canvas
+        canvas.setBitmap(bitmap)
         var drawPosY = if (isWrapped) textHeight.toFloat() else baseline
         for (line in lines) {
             if (line.isEmpty()) continue
@@ -85,12 +116,20 @@ class AndroidTextService : TextService {
             if (isWrapped) drawPosY += textHeight.toFloat()
         }
 
-        val pixels = IntArray(bitmapWidth * bitmapHeight)
+        canvas.setBitmap(null)
+        val count = bitmapWidth * bitmapHeight
+        val pixels = if (!cache) IntArray(count) else {
+            if (scratch.pixels.size < count) scratch.pixels = IntArray(count)
+            scratch.pixels
+        }
         bitmap.getPixels(pixels, 0, bitmapWidth, 0, 0, bitmapWidth, bitmapHeight)
-        bitmap.recycle()
+        if (!cache) bitmap.recycle()
 
-        val rgba = ByteArray(bitmapWidth * bitmapHeight * 4)
-        for (i in pixels.indices) {
+        val rgba = if (cache && hud) {
+            if (scratch.rgba.size < count * 4) scratch.rgba = ByteArray(count * 4)
+            scratch.rgba
+        } else ByteArray(count * 4)
+        for (i in 0 until count) {
             val p = pixels[i]
             rgba[i * 4] = (p shr 16 and 0xFF).toByte()
             rgba[i * 4 + 1] = (p shr 8 and 0xFF).toByte()
@@ -102,4 +141,5 @@ class AndroidTextService : TextService {
 }
 
 private const val CACHE_SIZE = 12
+private const val MAX_CACHED_PIXELS = 262_144
 

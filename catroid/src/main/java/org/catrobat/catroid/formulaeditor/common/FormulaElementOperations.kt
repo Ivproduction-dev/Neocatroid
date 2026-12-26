@@ -72,11 +72,29 @@ object FormulaElementOperations {
         }
         val leftString = left.toString()
         val rightString = right.toString()
-        return try {
-            equalsDoubleIEEE754(leftString.toDouble(), rightString.toDouble())
-        } catch (_: NumberFormatException) {
-            leftString == rightString
+        if (leftString == rightString) return true
+        val a = leftString.toDoubleOrNull() ?: return false
+        val b = rightString.toDoubleOrNull() ?: return false
+        return equalsDoubleIEEE754(a, b)
+    }
+
+    @JvmStatic
+    fun listContains(items: List<*>, needle: Any): Boolean {
+        val text = needle.toString()
+        val number = if (needle is Double) needle else text.toDoubleOrNull()
+        for (item in items) {
+            if (number == null) {
+                if (item.toString() == text) return true
+                continue
+            }
+            val candidate = when (item) {
+                is Int -> item.toDouble()
+                is Double -> item
+                else -> item.toString().toDoubleOrNull() ?: continue
+            }
+            if (equalsDoubleIEEE754(candidate, number)) return true
         }
+        return false
     }
 
     @JvmStatic

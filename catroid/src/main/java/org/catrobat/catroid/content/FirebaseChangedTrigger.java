@@ -42,11 +42,7 @@ public class FirebaseChangedTrigger {
 	private final Formula path;
 	private final Sprite sprite;
 
-	private DatabaseReference ref;
-	private ValueEventListener listener;
-
-	private volatile boolean firstValueReceived = false;
-	private volatile boolean pendingFire = false;
+	private FirebaseSubscription subscription;
 
 	FirebaseChangedTrigger(Formula bucket, Formula path, Sprite sprite) {
 		this.bucket = bucket;
@@ -55,6 +51,7 @@ public class FirebaseChangedTrigger {
 	}
 
 	void startListening() {
+		stopListening();
 		if (sprite == null) {
 			return;
 		}
@@ -63,14 +60,11 @@ public class FirebaseChangedTrigger {
 			String url = bucket.interpretString(scope);
 			String key = path.interpretString(scope);
 
+			FirebaseSubscription active = new FirebaseSubscription();
 			ValueEventListener valueListener = new ValueEventListener() {
 				@Override
 				public void onDataChange(DataSnapshot snapshot) {
-					if (!firstValueReceived) {
-						firstValueReceived = true;
-						return;
-					}
-					pendingFire = true;
+					active.changed();
 				}
 
 				@Override
@@ -78,16 +72,18 @@ public class FirebaseChangedTrigger {
 					Log.e(TAG, "Firebase value listener cancelled: " + error.getMessage());
 				}
 			};
-			listener = valueListener;
-			ref = FireBaseManager.INSTANCE.observeValue(url, key, valueListener);
+			DatabaseReference ref = FireBaseManager.INSTANCE.observeValue(url, key, valueListener);
+			if (ref != null) {
+				active.attach(() -> ref.removeEventListener(valueListener));
+				subscription = active;
+			}
 		} catch (InterpretationException e) {
 			Log.e(TAG, Log.getStackTraceString(e));
 		}
 	}
 
 	void evaluateAndTriggerActions() {
-		if (pendingFire && sprite.look != null) {
-			pendingFire = false;
+		if (subscription != null && sprite.look != null && subscription.consumeChange()) {
 			EventWrapper eventWrapper = new EventWrapper(
 					new WhenFirebaseChangedEventId(bucket, path), false);
 			sprite.look.fire(eventWrapper);
@@ -95,13 +91,10 @@ public class FirebaseChangedTrigger {
 	}
 
 	void stopListening() {
-		if (ref != null && listener != null) {
-			ref.removeEventListener(listener);
+		if (subscription != null) {
+			subscription.stop();
+			subscription = null;
 		}
-		ref = null;
-		listener = null;
-		firstValueReceived = false;
-		pendingFire = false;
 	}
 
 	@Override

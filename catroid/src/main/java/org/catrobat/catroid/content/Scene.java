@@ -118,7 +118,7 @@ public class Scene implements Nameable, Serializable {
 	@XStreamAlias("exitTransitionDuration")
 	private float exitTransitionDuration = 1.0f;
 
-	private transient IPhysicsWorld physicsWorld;
+	private transient volatile IPhysicsWorld physicsWorld;
 	private transient Project project;
 	private boolean isGlobalScene = false;
 
@@ -336,10 +336,11 @@ public class Scene implements Nameable, Serializable {
 	}
 
 	public IPhysicsWorld getPhysicsWorld() {
-		if (physicsWorld == null) {
-			resetPhysicsWorld();
+		IPhysicsWorld existing = physicsWorld;
+		if (existing != null) return existing;
+		synchronized (this) {
+			return physicsWorld != null ? physicsWorld : resetPhysicsWorld();
 		}
-		return physicsWorld;
 	}
 
 	public Sprite getSpriteByRuntimeName(String runtimeName) {
@@ -363,6 +364,12 @@ public class Scene implements Nameable, Serializable {
 
 	public synchronized void setPhysicsWorld(IPhysicsWorld world) {
 		physicsWorld = world;
+	}
+
+	public synchronized IPhysicsWorld detachPhysicsWorld() {
+		IPhysicsWorld previous = physicsWorld;
+		physicsWorld = null;
+		return previous;
 	}
 
 	public File getDirectory() {

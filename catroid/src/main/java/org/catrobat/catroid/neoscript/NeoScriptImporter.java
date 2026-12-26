@@ -90,7 +90,7 @@ public final class NeoScriptImporter {
 			} catch (CloneNotSupportedException e) {
 				throw new NeoScriptException("Failed to clone script: " + e.getMessage(), e);
 			}
-			targetSprite.getScriptList().clear();
+			targetSprite.removeAllScripts();
 			for (Script s : imported) {
 				targetSprite.addScript(s);
 				result.added.add(s);

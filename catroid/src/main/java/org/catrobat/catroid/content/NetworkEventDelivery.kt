@@ -1,16 +1,24 @@
 package org.catrobat.catroid.content
 
+import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.scenes.scene2d.Action
+import org.catrobat.catroid.content.actions.ListenServerAction
+import org.catrobat.catroid.content.actions.ListenTcpServerAction
+import org.catrobat.catroid.content.actions.ListenUdpAction
 import org.catrobat.catroid.content.actions.ScriptSequenceAction
 import org.catrobat.catroid.formulaeditor.UserVariable
+import org.catrobat.catroid.stage.StageListener
 import java.util.IdentityHashMap
 
 data class NetworkCursor(val generation: Long, val cursor: Long)
 
-data class NetworkMessageBatch(
+internal class NetworkMessage(val seq: Long, val text: String, val sceneId: Any? = NetworkEventDelivery.current?.id)
+
+data class NetworkMessageBatch @JvmOverloads constructor(
     val generation: Long,
     val nextCursor: Long,
-    val text: String?
+    val text: String?,
+    internal val sceneId: Any? = NetworkEventDelivery.current?.id
 )
 
 object NetworkEventDelivery {
@@ -23,13 +31,75 @@ object NetworkEventDelivery {
     private val droppedCounts = mutableMapOf<String, Long>()
     private val queues = IdentityHashMap<UserVariable, QueueState>()
     private val listenerCaches = mutableMapOf<String, ListenerCache>()
+    @Volatile internal var current: NetworkScene? = null
+        private set
+
+    @JvmStatic
+    @Synchronized
+    fun enterScene(stage: StageListener, project: Project, scene: Scene) {
+        val previous = current
+        if (previous != null && (previous.project !== project || previous.stage !== stage)) {
+            shutdown(previous.stage)
+        }
+        synchronized(lock) {
+            clearLocked(current == null)
+            current = NetworkScene(stage, project, scene, Gdx.app)
+        }
+    }
+
+    @JvmStatic
+    @Synchronized
+    fun shutdown(stage: StageListener) {
+        synchronized(lock) {
+            val previous = current
+            if (previous != null && previous.stage !== stage) return
+            clearLocked(true)
+            current = null
+        }
+        ListenUdpAction.stopAll()
+        ListenTcpServerAction.stopAll()
+        ListenServerAction.stopAll()
+        FirebaseSubscription.stopAll()
+        LocalServer.shutdown()
+        UdpManager.shutdown()
+    }
+
+    private fun clearLocked(newProject: Boolean) {
+        current?.close()
+        listenerCaches.clear()
+        for (state in queues.values) {
+            state.pending.clear()
+            state.active = null
+            state.activeSprite = null
+        }
+        queues.clear()
+        if (newProject) {
+            eventTimes.clear()
+            droppedCounts.clear()
+        }
+    }
+
+    internal fun post(
+        key: String,
+        limit: Int = MAX_EVENTS_PER_SECOND,
+        sceneId: Any? = current?.id,
+        deliver: (StageListener) -> Unit
+    ) {
+        synchronized(lock) {
+            val target = current ?: return
+            if (target.id !== sceneId || !allowEvent(key, limit)) return
+            if (!target.offer(deliver)) {
+                droppedCounts[key] = (droppedCounts[key] ?: 0L) + 1L
+            }
+        }
+    }
 
     private class ListenerCache(
         val sprites: List<Sprite>,
         val version: Int,
         val spriteCount: Int,
-        val scriptCount: Int,
-        val fingerprint: Int,
+        val scriptRevision: Int,
+        val type: Class<out Script>,
         val listeners: List<Pair<Sprite, Script>>
     )
 
@@ -39,36 +109,30 @@ object NetworkEventDelivery {
         version: Int,
         type: Class<T>
     ): List<Pair<Sprite, T>> {
-        var scriptCount = 0
-        var fingerprint = 0
-        for (sprite in sprites) {
-            scriptCount += sprite.scriptList.size
-            fingerprint = fingerprint * 31 + System.identityHashCode(sprite)
-            fingerprint = fingerprint * 31 +
-                System.identityHashCode(sprite.scriptList.firstOrNull())
-        }
+        val scriptRevision = Sprite.getScriptRevision()
+        val spriteCount = sprites.size
         synchronized(lock) {
             val cached = listenerCaches[key]
-            if (cached != null && cached.sprites === sprites && cached.version == version &&
-                cached.spriteCount == sprites.size && cached.scriptCount == scriptCount &&
-                cached.fingerprint == fingerprint) {
+            if (cached != null && cached.type === type && cached.sprites === sprites &&
+                cached.version == version && cached.spriteCount == spriteCount &&
+                cached.scriptRevision == scriptRevision) {
                 @Suppress("UNCHECKED_CAST")
                 return cached.listeners as List<Pair<Sprite, T>>
             }
         }
-        val found = mutableListOf<Pair<Sprite, Script>>()
+        val found = mutableListOf<Pair<Sprite, T>>()
         for (sprite in sprites) {
             for (script in sprite.scriptList) {
                 if (type.isInstance(script)) {
-                    found.add(sprite to script)
+                    val listener = type.cast(script) ?: continue
+                    found.add(sprite to listener)
                 }
             }
         }
         synchronized(lock) {
-            listenerCaches[key] = ListenerCache(sprites, version, sprites.size, scriptCount, fingerprint, found)
+            listenerCaches[key] = ListenerCache(sprites, version, spriteCount, scriptRevision, type, found)
         }
-        @Suppress("UNCHECKED_CAST")
-        return found as List<Pair<Sprite, T>>
+        return found
     }
 
     fun allowEvent(key: String, limit: Int = MAX_EVENTS_PER_SECOND): Boolean {
@@ -155,10 +219,9 @@ object NetworkEventDelivery {
 
     private fun finish(key: UserVariable, state: QueueState, sequence: ScriptSequenceAction) {
         synchronized(lock) {
-            if (state.active === sequence) {
-                state.active = null
-                state.activeSprite = null
-            }
+            if (queues[key] !== state || state.active !== sequence) return
+            state.active = null
+            state.activeSprite = null
             pumpLocked(key, state)
         }
     }
@@ -186,14 +249,12 @@ object NetworkEventDelivery {
     }
 
     private fun pruneDeadLocked() {
-        val dead = mutableListOf<UserVariable>()
-        for ((key, state) in queues) {
+        val entries = queues.values.iterator()
+        while (entries.hasNext()) {
+            val state = entries.next()
             if (state.active != null && state.pending.isEmpty() && !isActiveLocked(state)) {
-                dead.add(key)
+                entries.remove()
             }
-        }
-        for (key in dead) {
-            queues.remove(key)
         }
     }
 

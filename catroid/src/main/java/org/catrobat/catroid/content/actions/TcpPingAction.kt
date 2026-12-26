@@ -6,7 +6,6 @@ import org.catrobat.catroid.content.Scope
 import org.catrobat.catroid.content.TcpNode
 import org.catrobat.catroid.formulaeditor.Formula
 import org.catrobat.catroid.formulaeditor.UserVariable
-import kotlin.concurrent.thread
 
 class TcpPingAction() : Action() {
     var scope: Scope? = null
@@ -17,64 +16,37 @@ class TcpPingAction() : Action() {
     var measure: Boolean = false
     var timeout: Formula? = null
 
-    @Volatile private var started = false
-    @Volatile private var finished = false
-    @Volatile private var generation = 0
+    private var pending: NetworkPing? = null
 
     override fun act(delta: Float): Boolean {
-        if (!started) {
-            started = true
-            start()
-        }
-        return finished
+        val active = pending ?: start(scope ?: return true).also { pending = it }
+        return active.finished()
     }
 
     override fun reset() {
-        generation++
-        started = false
-        finished = false
+        pending?.cancel()
+        pending = null
         super.reset()
     }
 
     override fun restart() {
-        generation++
-        started = false
-        finished = false
+        pending?.cancel()
+        pending = null
         super.restart()
     }
 
-    private fun start() {
-        val scope = scope
-        if (scope == null) {
-            finished = true
-            return
-        }
-        val gen = generation
-        val named = serverName != null
-        val name = LocalServer.normServerKey(serverName?.interpretString(scope))
+    private fun start(scope: Scope): NetworkPing {
+        val node = serverName?.let { LocalServer.node(it.interpretString(scope)) }
         val ipStr = ip?.interpretString(scope)?.trim()
         val portInt = LocalServer.parseRoundedInt(port?.interpretString(scope))
             ?.takeIf { it in 1..65535 }
         val timeoutMs = LocalServer.parseRoundedInt(timeout?.interpretString(scope))
             ?.coerceIn(MIN_TIMEOUT_MS, MAX_TIMEOUT_MS) ?: TcpNode.PING_TIMEOUT_MS
-        val target = variable
-        val measure = measure
-        thread {
-            val value = try {
-                val result = if (named) {
-                    LocalServer.pingNamed(name, timeoutMs)
-                } else if (!ipStr.isNullOrEmpty() && portInt != null) {
-                    LocalServer.pingHost(ipStr, portInt, timeoutMs)
-                } else {
-                    null
-                }
-                if (measure) result?.ms?.toString() ?: "-1" else (result?.ok == true).toString()
-            } catch (e: Exception) {
-                if (measure) "-1" else "false"
-            }
-            if (gen == generation) {
-                target?.value = value
-                finished = true
+        return NetworkPing(variable, measure) {
+            when {
+                node != null -> node.pingPeer(timeoutMs)
+                !ipStr.isNullOrEmpty() && portInt != null -> LocalServer.pingHost(ipStr, portInt, timeoutMs)
+                else -> null
             }
         }
     }

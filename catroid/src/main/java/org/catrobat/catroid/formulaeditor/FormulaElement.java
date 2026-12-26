@@ -94,7 +94,6 @@ import static org.catrobat.catroid.formulaeditor.common.Conversions.FALSE;
 import static org.catrobat.catroid.formulaeditor.common.Conversions.TRUE;
 import static org.catrobat.catroid.formulaeditor.common.Conversions.booleanToDouble;
 import static org.catrobat.catroid.formulaeditor.common.Conversions.convertArgumentToDouble;
-import static org.catrobat.catroid.formulaeditor.common.FormulaElementOperations.equalsDoubleIEEE754;
 import static org.catrobat.catroid.formulaeditor.common.FormulaElementOperations.interpretOperatorEqual;
 import static org.catrobat.catroid.formulaeditor.common.FormulaElementOperations.interpretSensor;
 import static org.catrobat.catroid.formulaeditor.common.FormulaElementOperations.interpretUserDefinedBrickInput;
@@ -493,6 +492,8 @@ public class FormulaElement implements Serializable {
 
     public Object interpretRecursive(Scope scope) {
         Object rawReturnValue = rawInterpretRecursive(scope);
+        if (rawReturnValue instanceof Double && !((Double) rawReturnValue).isInfinite()) return rawReturnValue;
+        if (rawReturnValue instanceof String) return rawReturnValue;
         return normalizeDegeneratedDoubleValues(rawReturnValue);
     }
 
@@ -525,10 +526,10 @@ public class FormulaElement implements Serializable {
                     return value;
                 }
             case STRING:
-                if (value != null && value.contains("..")) {
-                    return value.replace("..", "");
+                if (!isResolvedCacheHit()) {
+                    storeResolved(value != null && value.contains("..") ? value.replace("..", "") : value);
                 }
-                return value;
+                return cachedResolvedObject;
             case OPERATOR:
                 return tryInterpretOperator(scope, value);
             case FUNCTION:
@@ -1902,15 +1903,7 @@ public class FormulaElement implements Serializable {
             case SPRITE_CLONE_COUNT: {
                 StageListener listener = StageActivity.getActiveStageListener();
                 if (listener == null) return 0.0;
-                String name = String.valueOf(arg0);
-                int count = 0;
-                for (Sprite sp : listener.getSpritesFromStage()) {
-                    if (sp.isClone) {
-                        String spriteName = sp.getName();
-                        if (name.equals(cloneBaseName(spriteName)) || name.equals(spriteName)) count++;
-                    }
-                }
-                return (double) count;
+                return (double) listener.getCloneCount(String.valueOf(arg0));
             }
             case SPRITE_LOOK_COUNT: {
                 Sprite s = findSprite(String.valueOf(arg0));
@@ -2536,29 +2529,8 @@ public class FormulaElement implements Serializable {
         if (userList == null) {
             return FALSE;
         }
-        Double rightDouble = null;
-        boolean rightIsNumber = false;
-        if (right != null) {
-            try {
-                rightDouble = Double.valueOf(right.toString());
-                rightIsNumber = true;
-            } catch (NumberFormatException ignored) {
-            }
-        }
-        for (Object userListElement : userList.getValue()) {
-            boolean equal;
-            if (rightIsNumber && userListElement instanceof Double) {
-                equal = equalsDoubleIEEE754((Double) userListElement, rightDouble);
-            } else if (rightIsNumber && userListElement instanceof Integer) {
-                equal = equalsDoubleIEEE754(((Integer) userListElement).doubleValue(), rightDouble);
-            } else {
-                equal = interpretOperatorEqual(userListElement, right);
-            }
-            if (equal) {
-                return TRUE;
-            }
-        }
-        return FALSE;
+        return booleanToDouble(right != null && org.catrobat.catroid.formulaeditor.common.FormulaElementOperations
+                .listContains(userList.getValue(), right));
     }
 
     private Object interpretFunctionIndexOfItem(Object left, Scope scope) {
@@ -3028,7 +3000,7 @@ public class FormulaElement implements Serializable {
         return previous[lenStr2];
     }
 
-    private static String cloneBaseName(String name) {
+    public static String cloneBaseName(String name) {
         int end = name.length();
         if (end >= 2 && name.charAt(end - 2) == '\r' && name.charAt(end - 1) == '\n') {
             end -= 2;
@@ -3442,8 +3414,8 @@ public class FormulaElement implements Serializable {
             return booleanToDouble(!(interpretOperatorEqual(leftObject, rightObject)));
         }
 
-        double leftValue = tryInterpretDoubleValue(leftObject);
-        double rightValue = tryInterpretDoubleValue(rightObject);
+        double leftValue = leftObject instanceof Double ? (Double) leftObject : tryInterpretDoubleValue(leftObject);
+        double rightValue = rightObject instanceof Double ? (Double) rightObject : tryInterpretDoubleValue(rightObject);
 
         double left = !Double.isNaN(leftValue) ? leftValue : 0.0;
         double right = !Double.isNaN(rightValue) ? rightValue : 0.0;
@@ -3461,10 +3433,6 @@ public class FormulaElement implements Serializable {
                 return (right == 0.0) ? 0.0 : (left % right);
             case POW:
                 return Math.pow(left, right);
-            case EQUAL:
-                return booleanToDouble(interpretOperatorEqual(leftObject, rightObject));
-            case NOT_EQUAL:
-                return booleanToDouble(!(interpretOperatorEqual(leftObject, rightObject)));
             case GREATER_THAN:
                 return booleanToDouble(left > right);
             case GREATER_OR_EQUAL:
@@ -3602,16 +3570,16 @@ public class FormulaElement implements Serializable {
 
     private boolean isOtherBooleanFormulaElement() {
         return (type == ElementType.FUNCTION
-                && Functions.isBoolean(Functions.getFunctionByValue(value)))
+                && Functions.isBoolean(resolveFunction()))
                 || (type == ElementType.SENSOR
-                && Sensors.isBoolean(Sensors.getSensorByValue(value)))
+                && Sensors.isBoolean(resolveSensor()))
                 || (type == ElementType.OPERATOR
-                && isLogicalOperatorOrNull(value))
+                && isLogicalOperatorOrNull())
                 || type == ElementType.COLLISION_FORMULA;
     }
 
-    private boolean isLogicalOperatorOrNull(String operatorValue) {
-        Operators operator = Operators.getOperatorByValue(operatorValue);
+    private boolean isLogicalOperatorOrNull() {
+        Operators operator = resolveOperator();
         return operator != null && operator.isLogicalOperator;
     }
 

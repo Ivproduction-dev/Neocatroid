@@ -40,6 +40,19 @@ public class PenConfiguration {
 
     private Queue<Queue<PointF>> positions = new Queue<>();
     private boolean penDown = false;
+    private Runnable firstUse;
+
+    public void whenUsed(Runnable callback) {
+        firstUse = callback;
+        if (stamp || !positions.isEmpty()) markUsed();
+    }
+
+    private void markUsed() {
+        if (firstUse != null) {
+            firstUse.run();
+            firstUse = null;
+        }
+    }
     private double penSize = BrickValues.PEN_SIZE;
     private PenColor penColor = new PenColor(0, 0, 1, 1);
     private boolean stamp = false;
@@ -153,6 +166,7 @@ public class PenConfiguration {
     }
 
     public void addQueue() {
+        markUsed();
         positions.addLast(new Queue<>());
     }
 
@@ -198,6 +212,7 @@ public class PenConfiguration {
     }
 
     public void setStamp(boolean stamp) {
+        if (stamp) markUsed();
         this.stamp = stamp;
     }
 

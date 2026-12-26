@@ -32,6 +32,7 @@ import android.graphics.PorterDuff;
 import android.util.Log;
 
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.OrthographicCamera;
@@ -45,7 +46,6 @@ import com.badlogic.gdx.graphics.g2d.ParticleEmitter;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
-import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Polygon;
 import com.badlogic.gdx.math.Rectangle;
@@ -53,13 +53,13 @@ import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.scenes.scene2d.Action;
 import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.EventListener;
 import com.badlogic.gdx.scenes.scene2d.InputEvent;
 import com.badlogic.gdx.scenes.scene2d.InputListener;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.scenes.scene2d.Touchable;
 import com.badlogic.gdx.scenes.scene2d.ui.Image;
 import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
+import com.badlogic.gdx.scenes.scene2d.utils.ScissorStack;
 import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.viewport.Viewport;
@@ -80,6 +80,7 @@ import org.catrobat.catroid.content.actions.ScriptSequenceActionWithWaiter;
 import org.catrobat.catroid.content.eventids.EventId;
 import org.catrobat.catroid.content.tilemap.TilemapRuntime;
 import org.catrobat.catroid.content.tilemap.TilemapRuntimeManager;
+import org.catrobat.catroid.particles.ParticleManager;
 import org.catrobat.catroid.physics.ParticleConstants;
 import org.catrobat.catroid.sensing.CollisionInformation;
 import org.catrobat.catroid.utils.PerformanceTracker;
@@ -126,12 +127,12 @@ public class Look extends Image {
 	private static int lastDrawFrame = -1;
 	private static Batch lastDrawBatch;
 	private static Texture lastDrawTexture;
+	private static LookData.AlphaMask lastDrawMask;
 	private static float lastDrawU, lastDrawV, lastDrawU2, lastDrawV2;
 	private static float lastDrawX, lastDrawY, lastDrawWidth, lastDrawHeight;
 	private static float lastDrawImageX, lastDrawImageY, lastDrawImageWidth, lastDrawImageHeight;
 	private static float lastDrawOriginX, lastDrawOriginY, lastDrawScaleX, lastDrawScaleY, lastDrawRotation;
 	private static float lastDrawColorR, lastDrawColorG, lastDrawColorB, lastDrawColorA, lastDrawAlpha;
-	private static int lastDrawBlendSrc, lastDrawBlendDst;
 	private static ShaderProgram lastDrawShader;
 	private static final float[] lastDrawProjection = new float[16];
 	private static final float[] lastDrawTransform = new float[16];
@@ -145,7 +146,11 @@ public class Look extends Image {
 	private int lookListIndexBeforeLookRequest = -1;
 	protected LookData lookData;
 
-	private static BrightnessContrastHueShader sharedShader;
+	@VisibleForTesting
+	static BrightnessContrastHueShader sharedShader;
+	private static Batch stageBatch;
+	private static ShaderProgram stageDefaultShader;
+	private static int nextActorIndex;
 	private static float sharedBrightness;
 	private static float sharedHue;
 	private static boolean sharedUniformsValid = false;
@@ -168,7 +173,9 @@ public class Look extends Image {
 	private float rotation = 90f;
 	private float realRotation = rotation;
 	private ThreadScheduler scheduler;
+	int updateSlot = -1;
 	private ParticleEffect particleEffect;
+	private int lastParticleUpdateFrame = globalFrameTicker - 1;
 
 	public boolean hasParticleEffect = false;
 	public boolean isAdditive = true;
@@ -220,8 +227,9 @@ public class Look extends Image {
         }
     }
 
-    private final transient float[] hitboxVertices = new float[8];
-    private final transient float[] spanVertices = new float[20];
+	private final transient LookDrawState drawState = new LookDrawState();
+	private transient LookSpanGeometry spanGeometry;
+	private transient CloneQuad cloneQuad;
 	private transient LookData.AlphaMask cachedCropMask;
 	private transient boolean cachedCropFlipX;
 	private transient boolean cachedCropFlipY;
@@ -254,12 +262,6 @@ public class Look extends Image {
 		cachedCropImageWidth = imageWidth;
 		cachedCropImageHeight = imageHeight;
 	}
-    private transient boolean cameraCullRectValid;
-    private transient Batch cameraCullBatch;
-    private transient float cameraCullMinX;
-    private transient float cameraCullMinY;
-    private transient float cameraCullMaxX;
-    private transient float cameraCullMaxY;
     private static Batch cullCacheBatch;
     private static OrthographicCamera cullCacheCamera;
     private static Viewport cullCacheViewport;
@@ -270,28 +272,14 @@ public class Look extends Image {
     private static float cullCacheMinY;
     private static float cullCacheMaxX;
     private static float cullCacheMaxY;
-    private static float cullCacheKey0;
-    private static float cullCacheKey1;
-    private static float cullCacheKey2;
-    private static float cullCacheKey3;
-    private static float cullCacheKey4;
-    private static float cullCacheKey5;
-    private static float cullCacheKey6;
-    private static float cullCacheKey7;
-    private static float cullCacheKey8;
-    private static float cullCacheKey9;
-    private static float cullCacheKey10;
-    private static float cullCacheKey11;
-    private static float cullCacheKey12;
-    private static float cullCacheKey13;
-    private static float cullCacheKey14;
-    private static float cullCacheKey15;
-    private static float cullCacheKey16;
-    private static float cullCacheKey17;
-    private static float cullCacheKey18;
+	private static final float[] cullProjection = new float[16];
+	private static final float[] cullTransform = new float[16];
+	private static final float[] cullCameraProjection = new float[16];
+	private static float cullZoom, cullViewportWidth, cullViewportHeight;
+	private static float cullCameraX, cullCameraY, cullUpX, cullUpY;
     private static int cullCacheScreenWidth;
     private static int cullCacheScreenHeight;
-    private final transient Polygon hitboxPolygon = new Polygon(hitboxVertices);
+    private transient Polygon hitboxPolygon;
     private transient Rectangle cachedHitbox;
     private transient float cachedHitboxX;
     private transient float cachedHitboxY;
@@ -341,6 +329,18 @@ public class Look extends Image {
                 touchingDirtyQueue.add(this);
                 touchingDirtyQueued = true;
             }
+        }
+    }
+
+    public static void resetDirtyQueues() {
+        synchronized (collisionDirtyLock) {
+            clearCollisionDirtyQueue();
+            clearTouchingDirtyQueue();
+            spareCollisionDirtyQueue = null;
+            spareTouchingDirtyQueue = null;
+            collisionDirtyOverflow = true;
+            touchingDirtyOverflow = true;
+            collisionDirtyVersion++;
         }
     }
 
@@ -502,6 +502,7 @@ public class Look extends Image {
 			public void touchUp(InputEvent event, float x, float y, int pointer, int button) {
 				if (pointer == 0 && swipeController != null) {
 					swipeController.onTouchUp(event.getStageX(), event.getStageY());
+					wakeForUpdate();
 				}
 				if (sprite != null && isLookVisible()) {
 					sprite.look.fire(new EventWrapper(new EventId(EventId.SPRITE_RELEASED), false));
@@ -516,6 +517,9 @@ public class Look extends Image {
 			this.gameCamera = gameCamera;
 			this.gameViewport = gameViewport;
 			this.uiStage = uiStage;
+			if (uiStage != null) {
+				rememberStageShader(uiStage.getBatch());
+			}
 			markCollisionDirty();
 		}
 	}
@@ -566,13 +570,15 @@ public class Look extends Image {
         notifyAllWaiters();
         setLookVisible(false);
 
-        for (EventListener listener : getListeners()) {
-            removeListener(listener);
-        }
+        getListeners().clear();
         getActions().clear();
         scheduler = null;
         sprite = null;
         lookData = null;
+        spanGeometry = null;
+        cloneQuad = null;
+        cachedCropMask = null;
+        drawState.mask = null;
 
         effectShaderReady = false;
         clearParticleEffect();
@@ -648,13 +654,56 @@ public class Look extends Image {
 
     private static BrightnessContrastHueShader ensureSharedShader() {
         if (sharedShader == null) {
-            sharedShader = new BrightnessContrastHueShader();
+            sharedShader = new BrightnessContrastHueShader(false);
             sharedUniformsValid = false;
         }
         return sharedShader;
     }
 
+	private static void rememberStageShader(Batch batch) {
+		if (batch == stageBatch || !(batch instanceof SpriteBatch) || batch.isDrawing()) {
+			return;
+		}
+		// SpriteBatch.getShader() returns the built-in program even after setShader(null).
+		// Resolve it once outside begin/end, preserving any program installed by the caller.
+		ShaderProgram previous = batch.getShader();
+		batch.setShader(null);
+		stageDefaultShader = batch.getShader();
+		stageBatch = batch;
+		if (previous != stageDefaultShader) {
+			batch.setShader(previous);
+		}
+	}
+
+	private static boolean isDefaultShader(Batch batch, ShaderProgram shader) {
+		return shader == null || (batch == stageBatch && shader == stageDefaultShader);
+	}
+
+	private boolean nextActorIsLook(Batch batch) {
+		Stage stage = getStage();
+		if (batch != stageBatch || stage == null || stage.getBatch() != batch || getParent() == null
+				|| getParent() != stage.getRoot() || getParent().getCullingArea() != null) {
+			return false;
+		}
+		// Scene2D draws the root in order. A cursor avoids a linear getZIndex() for every clone.
+		Array<Actor> actors = getParent().getChildren();
+		int index = nextActorIndex;
+		while (index < actors.size && actors.get(index) != this) {
+			index++;
+		}
+		if (index >= actors.size) {
+			index = actors.indexOf(this, true);
+		}
+		nextActorIndex = index + 1;
+		if (index < 0 || nextActorIndex >= actors.size) {
+			return false;
+		}
+		Actor next = actors.get(nextActorIndex);
+		return next instanceof Look && next.isVisible();
+	}
+
     public static void clearEffectShader(Batch batch) {
+		lastDrawValid = false;
         if (batch != null && sharedShader != null && batch.getShader() == sharedShader) {
             batch.setShader(null);
         }
@@ -665,6 +714,21 @@ public class Look extends Image {
     }
 
     public static void disposeSharedEffectShader() {
+		if (stageBatch != null) {
+			clearEffectShader(stageBatch);
+		}
+		stageBatch = null;
+		stageDefaultShader = null;
+		nextActorIndex = 0;
+		lastDrawValid = false;
+		lastDrawMask = null;
+		lastDrawTexture = null;
+		lastDrawBatch = null;
+		lastDrawShader = null;
+		cullCacheValid = false;
+		cullCacheBatch = null;
+		cullCacheCamera = null;
+		cullCacheViewport = null;
         if (sharedShader != null) {
             sharedShader.dispose();
             sharedShader = null;
@@ -672,23 +736,23 @@ public class Look extends Image {
         sharedUniformsValid = false;
     }
 
-    private boolean applyEffectShader(Batch batch) {
-        ShaderProgram currentShader = batch.getShader();
-        boolean foreignShader = currentShader != null && currentShader != sharedShader;
-        if (currentShader != sharedShader) {
-            batch.setShader(sharedShader);
-        }
-        if (!sharedUniformsValid || sharedBrightness != brightness || sharedHue != hue) {
-            if (batch.isDrawing()) {
-                batch.flush();
-            }
-            sharedShader.uploadBrightnessAndHue(brightness, hue);
-            sharedBrightness = brightness;
-            sharedHue = hue;
-            sharedUniformsValid = true;
-        }
-        return foreignShader;
-    }
+	private void applyEffectShader(Batch batch, ShaderProgram current) {
+		boolean switching = current != sharedShader;
+		if (switching) {
+			batch.setShader(sharedShader);
+		}
+		if (switching || !sharedUniformsValid || sharedBrightness != brightness || sharedHue != hue) {
+			// setShader has already flushed the previous program. A uniform change alone hasn't.
+			if (!switching && batch.isDrawing()) {
+				batch.flush();
+			}
+			sharedUniformsValid = false;
+			sharedShader.uploadBrightnessAndHue(brightness, hue);
+			sharedBrightness = brightness;
+			sharedHue = hue;
+			sharedUniformsValid = true;
+		}
+	}
 
 	public ParticleEffect getParticleEffect() {
 		if (particleEffect == null) {
@@ -698,8 +762,7 @@ public class Look extends Image {
 	}
 
 	private void initialiseParticleEffect() {
-		particleEffect = new ParticleEffect();
-		particleEffect.load(Gdx.files.internal("particles"), Gdx.files.internal(""));
+		particleEffect = ParticleManager.getInstance().createLookEffect();
 		particleEffect.start();
 	}
 
@@ -720,6 +783,7 @@ public class Look extends Image {
 		if (particleEffect != null) {
 			particleEffect.dispose();
 			particleEffect = null;
+			lastParticleUpdateFrame = globalFrameTicker - 1;
 		}
 	}
 
@@ -758,207 +822,196 @@ public class Look extends Image {
 		particleEmitter.setAdditive(isAdditive);
 	}
 
-	private void fadeInParticles() {
+	private void updateParticleEffect() {
 		ParticleEmitter particleEmitter = getParticleEmitter();
 		setupParticleEffects(particleEmitter);
-		particleEmitter.setContinuous(true);
-		particleEmitter.getLife().setHighMax(LIFE_HIGH_MAX_ACTIVE);
-
+		particleEmitter.setContinuous(hasParticleEffect);
+		particleEmitter.getLife().setHighMax(hasParticleEffect ? LIFE_HIGH_MAX_ACTIVE : LIFE_HIGH_MAX_DEAD);
 		particleEffect.update(Gdx.graphics.getDeltaTime());
-	}
-
-	private void fadeOutParticles() {
-		ParticleEmitter particleEmitter = getParticleEmitter();
-		setupParticleEffects(particleEmitter);
-		particleEmitter.setContinuous(false);
-		particleEmitter.getLife().setHighMax(LIFE_HIGH_MAX_DEAD);
-
-		particleEffect.update(Gdx.graphics.getDeltaTime());
+		lastParticleUpdateFrame = globalFrameTicker;
 	}
 
 	@Override
 	public synchronized void draw(Batch batch, float parentAlpha) {
-		if (PerformanceTracker.enabled) {
-			PerformanceTracker.drawCalls++;
-		}
-		boolean shouldLog = false;
-
-		if (shouldLog) {
-			Log.d("ShaderDebug", "    [Draw] >>> Drawing Look for: " + sprite.getName());
-		}
-
-        if (drawOnlyInBuffer && !org.catrobat.catroid.content.RenderTextureManager.INSTANCE.isRenderingToBuffer()) {
-            lastDrawValid = false;
-            return;
-        }
-
-        if (org.catrobat.catroid.fast2d.mirror.MirrorScene.suppressClassicDraw(sprite)) {
-            lastDrawValid = false;
-            return;
-        }
-
-		boolean particlesDead = !hasParticleEffect && particleEffect != null
-				&& particleEffect.isComplete();
-		if (!isParticleEffectPaused && !particlesDead) {
-			if (hasParticleEffect) {
-				fadeInParticles();
-			} else if (particleEffect != null) {
-				fadeOutParticles();
+		ShaderProgram restore = null;
+		boolean keepEffect = false;
+		try {
+			if (PerformanceTracker.enabled) {
+				PerformanceTracker.drawCalls++;
+			}
+			boolean inBuffer = RenderTextureManager.INSTANCE.isRenderingToBuffer();
+			if ((drawOnlyInBuffer && !inBuffer)
+					|| org.catrobat.catroid.fast2d.mirror.MirrorScene.suppressClassicDraw(sprite)) {
+				lastDrawValid = false;
+				return;
+			}
+			if (hasParticleEffect || particleEffect != null) {
+				drawParticles(batch);
+			}
+			boolean tilemap = lookData instanceof TilemapLookData;
+			boolean image = !tilemap && !hasCornerOffsets;
+			Drawable drawable = getDrawable();
+			if (!isLookVisible() || (image && drawable == null) || (tilemap ? alpha == 0f : alpha <= 0f)) {
+				lastDrawValid = false;
+				return;
+			}
+			TextureRegion region = drawable instanceof TextureRegionDrawable
+					? ((TextureRegionDrawable) drawable).getRegion() : null;
+			drawState.capture(this, batch, image, region);
+			if (!inBuffer && isOutsideGameCamera(batch)) {
+				if (PerformanceTracker.enabled) {
+					PerformanceTracker.culledDraws++;
+				}
+				lastDrawValid = false;
+				return;
+			}
+			if (hasCornerOffsets && !tilemap) {
+				lastDrawValid = false;
+				if (alpha > 0f) {
+					drawCornerMesh(batch, region);
+				}
+				return;
+			}
+			boolean useShader = useCustomShader && effectShaderReady && ensureSharedShader().isCompiled();
+			ShaderProgram current = batch.getShader();
+			if (useShader) {
+				lastDrawValid = false;
+				if (current != sharedShader && !isDefaultShader(batch, current)) {
+					restore = current;
+				}
+				applyEffectShader(batch, current);
+			} else if (sharedShader != null && current == sharedShader) {
+				clearEffectShader(batch);
+				current = batch.getShader();
+			}
+			if (tilemap) {
+				lastDrawValid = false;
+				drawTilemap(batch, (TilemapLookData) lookData, inBuffer);
+				keepEffect = useShader && !inBuffer && restore == null && nextActorIsLook(batch);
+				return;
+			}
+			boolean standard = !useShader && !inBuffer && isDefaultShader(batch, current);
+			Texture texture = region == null ? null : region.getTexture();
+			boolean deduplicate = standard && texture != null && drawState.originalRegion
+					&& drawState.alpha >= 1f && drawState.color.a >= 1f
+					&& maskBufferName == null && maskMode == 0 && !gifPlaying && !spritesheetPlaying
+					&& lookData.hasMostlyBinaryAlpha()
+					&& ScissorStack.peekScissors() == null && isDedupStateSupported(batch, texture);
+			if (deduplicate && isDuplicateDraw(batch, texture, current)) {
+				lastDrawValid = nextActorIsLook(batch);
+				return;
+			}
+			lastDrawValid = false;
+			boolean ordinaryClone = standard && sprite != null && sprite.isClone && getClass() == Look.class
+					&& drawable.getClass() == TextureRegionDrawable.class && !useCustomShader
+					&& !hasParticleEffect && particleEffect == null && !drawOnlyInBuffer;
+			if (!drawCropped(batch, region, texture, ordinaryClone, useShader)) {
+				if (PerformanceTracker.enabled) {
+					PerformanceTracker.fullQuadDraws++;
+				}
+				if (drawable.getClass() == TextureRegionDrawable.class) {
+					drawState.drawFullRegion(batch, region);
+				} else {
+					super.draw(batch, drawState.alpha);
+				}
+			}
+			if (deduplicate && nextActorIsLook(batch)) {
+				rememberDraw(batch, texture, current);
+			}
+			keepEffect = useShader && !inBuffer && restore == null && nextActorIsLook(batch);
+		} finally {
+			if (restore != null) {
+				batch.setShader(restore);
+			} else if (!keepEffect && sharedShader != null && batch != null && batch.getShader() == sharedShader) {
+				batch.setShader(null);
 			}
 		}
+	}
 
-		if (particleEffect != null && !particlesDead) {
-			if (shouldLog) Log.d("ShaderDebug", "    [Draw] Drawing particle effect.");
-			lastDrawValid = false;
+	private void drawParticles(Batch batch) {
+		if (!hasParticleEffect && (particleEffect == null || particleEffect.isComplete())) {
+			return;
+		}
+		if (!isParticleEffectPaused && lastParticleUpdateFrame != globalFrameTicker) {
+			updateParticleEffect();
+		}
+		if (particleEffect != null) {
 			clearEffectShader(batch);
 			particleEffect.draw(batch);
 			batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
 		}
-
-		if (isOutsideGameCamera(batch)) {
-			if (PerformanceTracker.enabled) {
-				PerformanceTracker.culledDraws++;
-			}
-			lastDrawValid = false;
-			return;
-		}
-
-		boolean lookVisibleNow = isLookVisible();
-		if (lookData instanceof TilemapLookData) {
-			if (lookVisibleNow && alpha != 0.0f) {
-				lastDrawValid = false;
-				drawTilemap(batch, (TilemapLookData) lookData);
-			}
-			return;
-		}
-
-		if (hasCornerOffsets) {
-			lastDrawValid = false;
-			if (lookVisibleNow && alpha > 0.0f) {
-				drawCornerMesh(batch);
-			}
-			return;
-		}
-
-		Drawable currentDrawable = getDrawable();
-		if (!lookVisibleNow || currentDrawable == null) {
-			if (shouldLog) {
-				Log.w("ShaderDebug", "    [Draw] Look is NOT drawn. isLookVisible: " + lookVisibleNow + ", getDrawable() is null: " + (currentDrawable == null));
-			}
-			return;
-		}
-
-		if (shouldLog) {
-			Log.d("ShaderDebug", "    [Draw] Look is visible and has drawable. Alpha: " + this.alpha);
-			Log.d("ShaderDebug", "    [Draw] Batch blend func (SRC): " + batch.getBlendSrcFunc() + ", (DST): " + batch.getBlendDstFunc());
-			Log.d("ShaderDebug", "    [Draw] Position (X,Y): " + getX() + "," + getY() + " | Size (W,H): " + getWidth() + "," + getHeight());
-		}
-
-		if (this.alpha <= 0.0f) {
-			return;
-		}
-
-		boolean useShader = useCustomShader && effectShaderReady && ensureSharedShader().isCompiled();
-		if (!useShader) {
-			clearEffectShader(batch);
-		}
-		TextureRegion renderRegion = currentDrawable instanceof TextureRegionDrawable
-				? ((TextureRegionDrawable) currentDrawable).getRegion()
-				: null;
-		if (!useShader && renderRegion != null && lookData != null
-				&& alpha >= 1f && getColor().a >= 1f
-				&& lookData.hasMostlyBinaryAlpha()) {
-			if (checkAndRememberDuplicateDraw(batch, renderRegion)) {
-				return;
-			}
-		} else {
-			lastDrawValid = false;
-		}
-		boolean foreignShader = useShader && applyEffectShader(batch);
-		if (lookVisibleNow) {
-			if (!drawCropped(batch, renderRegion)) {
-				if (PerformanceTracker.enabled) {
-					PerformanceTracker.fullQuadDraws++;
-				}
-				super.draw(batch, this.alpha);
-			}
-		}
-		if (foreignShader) {
-			batch.setShader(null);
-		}
-
-
-		if (shouldLog) {
-			Log.d("ShaderDebug", "    [Draw] <<< super.draw() called.");
-		}
-
-		Drawable drawable = currentDrawable;
-		if (drawable != null) {
-			if (shouldLog) {
-				Log.d("ShaderDebug", "    [Draw] Drawable class: " + drawable.getClass().getSimpleName());
-			}
-			if (drawable instanceof TextureRegionDrawable) {
-				TextureRegion region = ((TextureRegionDrawable) drawable).getRegion();
-				if (shouldLog) {
-					Log.d("ShaderDebug", "    [Draw] TextureRegion: " + region);
-					Log.d("ShaderDebug", "    [Draw] Texture is null: " + (region.getTexture() == null));
-				}
-			}
-		}
-
 	}
 
-	private boolean drawCropped(Batch batch, TextureRegion region) {
-		if (region == null || lookData == null || lookData instanceof TilemapLookData
-				|| gifPlaying || spritesheetPlaying || hasCornerOffsets
-				|| (useCustomShader && batch.getShader() != sharedShader)
-				|| batch.getBlendSrcFunc() != GL20.GL_SRC_ALPHA
-				|| batch.getBlendDstFunc() != GL20.GL_ONE_MINUS_SRC_ALPHA
-				|| maskBufferName != null || maskMode != 0
-				|| region.getTexture() == null) {
+	private boolean drawCropped(Batch batch, TextureRegion region, Texture texture,
+			boolean ordinaryClone, boolean useShader) {
+		LookDrawState state = drawState;
+		if (texture == null || lookData == null || gifPlaying || spritesheetPlaying
+				|| (useCustomShader && !useShader) || state.blendSrc != GL20.GL_SRC_ALPHA
+				|| state.blendDst != GL20.GL_ONE_MINUS_SRC_ALPHA || maskBufferName != null || maskMode != 0) {
 			if (PerformanceTracker.enabled) {
 				PerformanceTracker.cropRejectEarly++;
 			}
 			return false;
 		}
-		if (region != lookData.peekTextureRegion()) {
+		if (!state.originalRegion) {
 			if (PerformanceTracker.enabled) {
 				PerformanceTracker.cropRejectIdentity++;
 			}
 			return false;
 		}
-		validate();
-		float imageWidth = getImageWidth();
-		float imageHeight = getImageHeight();
-		if (!(getWidth() > 0f) || !(getHeight() > 0f)
+		float imageWidth = state.imageWidth;
+		float imageHeight = state.imageHeight;
+		if (!(state.width > 0f) || !(state.height > 0f)
 				|| !(imageWidth > 0f) || !(imageHeight > 0f)
-				|| getScaleX() == 0f || getScaleY() == 0f
-				|| !Float.isFinite(getX()) || !Float.isFinite(getY())
+				|| state.scaleX == 0f || state.scaleY == 0f
+				|| !Float.isFinite(state.x) || !Float.isFinite(state.y)
 				|| !Float.isFinite(imageWidth) || !Float.isFinite(imageHeight)
-				|| !Float.isFinite(getScaleX()) || !Float.isFinite(getScaleY())
-				|| !Float.isFinite(getRotation())) {
+				|| !Float.isFinite(state.scaleX) || !Float.isFinite(state.scaleY)
+				|| !Float.isFinite(state.rotation)) {
 			if (PerformanceTracker.enabled) {
 				PerformanceTracker.cropRejectEarly++;
 			}
 			return false;
 		}
-		LookData.AlphaMask mask = lookData.getAlphaMask();
-		if (mask == null) {
-			if (PerformanceTracker.enabled) {
-				PerformanceTracker.cropRejectMask++;
-			}
-			return false;
+		if (state.mask == null) {
+			state.mask = lookData.getAlphaMask();
 		}
-		if (region.getRegionWidth() != mask.getImageWidth()
-				|| region.getRegionHeight() != mask.getImageHeight()) {
+		LookData.AlphaMask mask = state.mask;
+		boolean fastClone = ordinaryClone && batch instanceof SpriteBatch;
+		if (mask != null && (state.regionWidth != mask.getImageWidth() || state.regionHeight != mask.getImageHeight())) {
 			if (PerformanceTracker.enabled) {
 				PerformanceTracker.cropRejectSize++;
 			}
 			return false;
 		}
-		if (mask.isEmpty()) {
+		if (mask != null && mask.isEmpty()) {
 			if (PerformanceTracker.enabled) {
 				PerformanceTracker.cropDraws++;
+			}
+			return true;
+		}
+		if (fastClone && cloneQuad != null && cloneQuad.matches(state, texture)) {
+			cloneQuad.draw(batch, texture, state);
+			if (PerformanceTracker.enabled) {
+				if (mask == null) {
+					PerformanceTracker.cropRejectMask++;
+					PerformanceTracker.fullQuadDraws++;
+				} else {
+					PerformanceTracker.cropDraws++;
+				}
+			}
+			return true;
+		}
+		if (mask == null) {
+			if (PerformanceTracker.enabled) {
+				PerformanceTracker.cropRejectMask++;
+			}
+			if (!fastClone) {
+				return false;
+			}
+			prepareAndDrawClone(batch, texture, region, 0f, 0f, imageWidth, imageHeight);
+			if (PerformanceTracker.enabled) {
+				PerformanceTracker.fullQuadDraws++;
 			}
 			return true;
 		}
@@ -972,14 +1025,13 @@ public class Look extends Image {
 			}
 			return false;
 		}
-		boolean flipX = region.isFlipX();
-		boolean flipY = region.isFlipY();
+		boolean flipX = state.flipX;
+		boolean flipY = state.flipY;
 		if (mask.isDrawSpanDenseReject()) {
 			if (PerformanceTracker.enabled) {
 				PerformanceTracker.spanRejectDense++;
 			}
-		} else if (batch instanceof SpriteBatch && drawSpans(batch, region, mask,
-				imageWidth, imageHeight, srcWidth, srcHeight, flipX, flipY)) {
+		} else if (batch instanceof SpriteBatch && drawSpans(batch, texture, region, mask, srcWidth, srcHeight)) {
 			if (PerformanceTracker.enabled) {
 				PerformanceTracker.spanDraws++;
 			}
@@ -988,31 +1040,41 @@ public class Look extends Image {
 		updateCropCache(mask, flipX, flipY, imageWidth, imageHeight);
 		float offsetX = cachedCropOffsetX;
 		float offsetY = cachedCropOffsetY;
-		float width = cachedCropWidth;
-		float height = cachedCropHeight;
-		batch.setColor(getColor().r, getColor().g, getColor().b, getColor().a * alpha);
-		batch.draw(region.getTexture(),
-				getX() + getImageX() + offsetX,
-				getY() + getImageY() + offsetY,
-				getOriginX() - getImageX() - offsetX,
-				getOriginY() - getImageY() - offsetY,
-				width, height, getScaleX(), getScaleY(), getRotation(),
-				region.getRegionX() + srcMinX,
-				region.getRegionY() + srcMinY,
-				srcWidth, srcHeight, flipX, flipY);
+		if (fastClone) {
+			prepareAndDrawClone(batch, texture, region, offsetX, offsetY, cachedCropWidth, cachedCropHeight);
+		} else {
+			state.setBatchColor(batch);
+			batch.draw(texture,
+					state.x + state.imageX + offsetX,
+					state.y + state.imageY + offsetY,
+					state.originX - state.imageX - offsetX,
+					state.originY - state.imageY - offsetY,
+					cachedCropWidth, cachedCropHeight, state.scaleX, state.scaleY, state.rotation,
+					region.getRegionX() + srcMinX,
+					region.getRegionY() + srcMinY,
+					srcWidth, srcHeight, flipX, flipY);
+		}
 		if (PerformanceTracker.enabled) {
 			PerformanceTracker.cropDraws++;
 		}
 		return true;
 	}
 
-	private boolean drawSpans(Batch batch, TextureRegion region, LookData.AlphaMask mask,
-			float imageWidth, float imageHeight, int srcWidth, int srcHeight,
-			boolean flipX, boolean flipY) {
-		float displayedWidth = srcWidth * imageWidth / mask.getImageWidth()
-				* Math.abs(getScaleX());
-		float displayedHeight = srcHeight * imageHeight / mask.getImageHeight()
-				* Math.abs(getScaleY());
+	private void prepareAndDrawClone(Batch batch, Texture texture, TextureRegion region,
+			float offsetX, float offsetY, float width, float height) {
+		if (cloneQuad == null) {
+			cloneQuad = new CloneQuad();
+		}
+		cloneQuad.prepare(drawState, region, texture, offsetX, offsetY, width, height);
+		cloneQuad.draw(batch, texture, drawState);
+	}
+
+	private boolean drawSpans(Batch batch, Texture texture, TextureRegion region, LookData.AlphaMask mask,
+			int srcWidth, int srcHeight) {
+		float displayedWidth = srcWidth * drawState.imageWidth / mask.getImageWidth()
+				* Math.abs(drawState.scaleX);
+		float displayedHeight = srcHeight * drawState.imageHeight / mask.getImageHeight()
+				* Math.abs(drawState.scaleY);
 		double displayedArea = (double) displayedWidth * displayedHeight;
 		if (!(displayedArea >= 4096.0)) {
 			if (PerformanceTracker.enabled) {
@@ -1046,164 +1108,42 @@ public class Look extends Image {
 			}
 			return false;
 		}
-		Texture texture = region.getTexture();
-		float invTexWidth = 1f / texture.getWidth();
-		float invTexHeight = 1f / texture.getHeight();
-		float cos = MathUtils.cosDeg(getRotation());
-		float sin = MathUtils.sinDeg(getRotation());
-		boolean cullSpans = cameraCullRectValid && cameraCullBatch == batch;
-		float spanImageX = 0f;
-		float spanImageY = 0f;
-		float spanOriginX = 0f;
-		float spanOriginY = 0f;
-		float spanScaleX = 0f;
-		float spanScaleY = 0f;
-		float spanCenterBaseX = 0f;
-		float spanCenterBaseY = 0f;
-		float spanPixelScaleX = 0f;
-		float spanPixelScaleY = 0f;
-		float absCos = 0f;
-		float absSin = 0f;
-		if (cullSpans) {
-			spanImageX = getImageX();
-			spanImageY = getImageY();
-			spanOriginX = getOriginX();
-			spanOriginY = getOriginY();
-			spanScaleX = getScaleX();
-			spanScaleY = getScaleY();
-			spanCenterBaseX = getX() + spanOriginX;
-			spanCenterBaseY = getY() + spanOriginY;
-			spanPixelScaleX = imageWidth / mask.getImageWidth();
-			spanPixelScaleY = imageHeight / mask.getImageHeight();
-			absCos = Math.abs(cos);
-			absSin = Math.abs(sin);
+		if (spanGeometry == null) {
+			spanGeometry = new LookSpanGeometry();
 		}
-		boolean colorSet = false;
-		float packedColor = 0f;
-		for (int i = 0; i < spans.length; i += 4) {
-			int x0 = spans[i];
-			int y0 = spans[i + 1];
-			int x1 = spans[i + 2];
-			int y1 = spans[i + 3];
-			if (cullSpans) {
-				float left = spanImageX + (flipX ? mask.getImageWidth() - x1 : x0) * spanPixelScaleX;
-				float right = spanImageX + (flipX ? mask.getImageWidth() - x0 : x1) * spanPixelScaleX;
-				float bottom = spanImageY + (flipY ? y0 : mask.getImageHeight() - y1) * spanPixelScaleY;
-				float top = spanImageY + (flipY ? y1 : mask.getImageHeight() - y0) * spanPixelScaleY;
-				float localCenterX = ((left + right) * 0.5f - spanOriginX) * spanScaleX;
-				float localCenterY = ((bottom + top) * 0.5f - spanOriginY) * spanScaleY;
-				float halfWidth = (right - left) * 0.5f * spanScaleX;
-				float halfHeight = (top - bottom) * 0.5f * spanScaleY;
-				float worldCenterX = spanCenterBaseX + cos * localCenterX - sin * localCenterY;
-				float worldCenterY = spanCenterBaseY + sin * localCenterX + cos * localCenterY;
-				float extentX = absCos * Math.abs(halfWidth) + absSin * Math.abs(halfHeight);
-				float extentY = absSin * Math.abs(halfWidth) + absCos * Math.abs(halfHeight);
-				if (worldCenterX + extentX < cameraCullMinX
-						|| worldCenterX - extentX > cameraCullMaxX
-						|| worldCenterY + extentY < cameraCullMinY
-						|| worldCenterY - extentY > cameraCullMaxY) {
-					continue;
-				}
-			}
-			if (!colorSet) {
-				batch.setColor(getColor().r, getColor().g, getColor().b, getColor().a * alpha);
-				packedColor = batch.getPackedColor();
-				colorSet = true;
-			}
-			int leftX = flipX ? x1 : x0;
-			int rightX = flipX ? x0 : x1;
-			int bottomY = flipY ? y0 : y1;
-			int topY = flipY ? y1 : y0;
-			setSpanVertex(0, leftX, bottomY, region, mask, imageWidth, imageHeight,
-					flipX, flipY, cos, sin, packedColor, invTexWidth, invTexHeight);
-			setSpanVertex(5, leftX, topY, region, mask, imageWidth, imageHeight,
-					flipX, flipY, cos, sin, packedColor, invTexWidth, invTexHeight);
-			setSpanVertex(10, rightX, topY, region, mask, imageWidth, imageHeight,
-					flipX, flipY, cos, sin, packedColor, invTexWidth, invTexHeight);
-			setSpanVertex(15, rightX, bottomY, region, mask, imageWidth, imageHeight,
-					flipX, flipY, cos, sin, packedColor, invTexWidth, invTexHeight);
-			batch.draw(texture, spanVertices, 0, 20);
-		}
+		spanGeometry.prepare(drawState, mask, spans, region, texture);
+		spanGeometry.draw(batch, texture, drawState);
 		return true;
 	}
 
-	private void setSpanVertex(int index, int pixelX, int pixelY, TextureRegion region,
-			LookData.AlphaMask mask, float imageWidth, float imageHeight,
-			boolean flipX, boolean flipY, float cos, float sin, float packedColor,
-			float invTexWidth, float invTexHeight) {
-		float offsetX = (flipX ? mask.getImageWidth() - pixelX : pixelX)
-				* imageWidth / mask.getImageWidth();
-		float offsetY = (flipY ? pixelY : mask.getImageHeight() - pixelY)
-				* imageHeight / mask.getImageHeight();
-		float localX = (getImageX() + offsetX - getOriginX()) * getScaleX();
-		float localY = (getImageY() + offsetY - getOriginY()) * getScaleY();
-		spanVertices[index] = getX() + getOriginX() + cos * localX - sin * localY;
-		spanVertices[index + 1] = getY() + getOriginY() + sin * localX + cos * localY;
-		spanVertices[index + 2] = packedColor;
-		spanVertices[index + 3] = (region.getRegionX() + pixelX) * invTexWidth;
-		spanVertices[index + 4] = (region.getRegionY() + pixelY) * invTexHeight;
+	private boolean isDuplicateDraw(Batch batch, Texture texture, ShaderProgram shader) {
+		LookDrawState state = drawState;
+		return lastDrawValid && globalFrameTicker == lastDrawFrame && lastDrawBatch == batch
+				&& lastDrawX == state.x && lastDrawY == state.y
+				&& lastDrawTexture == texture && lastDrawMask == state.mask
+				&& lastDrawU == state.u && lastDrawV == state.v
+				&& lastDrawU2 == state.u2 && lastDrawV2 == state.v2
+				&& lastDrawWidth == state.width && lastDrawHeight == state.height
+				&& lastDrawImageX == state.imageX && lastDrawImageY == state.imageY
+				&& lastDrawImageWidth == state.imageWidth && lastDrawImageHeight == state.imageHeight
+				&& lastDrawOriginX == state.originX && lastDrawOriginY == state.originY
+				&& lastDrawScaleX == state.scaleX && lastDrawScaleY == state.scaleY
+				&& lastDrawRotation == state.rotation
+				&& lastDrawColorR == state.color.r && lastDrawColorG == state.color.g
+				&& lastDrawColorB == state.color.b && lastDrawColorA == state.color.a
+				&& lastDrawAlpha == state.alpha && lastDrawShader == shader
+				&& matchesMatrix(state.projection, lastDrawProjection)
+				&& matchesMatrix(state.transform, lastDrawTransform);
 	}
 
-	private boolean checkAndRememberDuplicateDraw(Batch batch, TextureRegion region) {
-		if (globalFrameTicker != lastDrawFrame) {
-			lastDrawFrame = globalFrameTicker;
-			lastDrawValid = false;
-		}
-		if (lastDrawBatch != batch) {
-			lastDrawBatch = batch;
-			lastDrawValid = false;
-		}
-		if (lastDrawValid && lastDrawTexture != null
-				&& lastDrawX == getX()
-				&& lastDrawY == getY()
-				&& lastDrawTexture == region.getTexture()
-				&& lastDrawU == region.getU()
-				&& lastDrawV == region.getV()
-				&& lastDrawU2 == region.getU2()
-				&& lastDrawV2 == region.getV2()
-				&& lastDrawWidth == getWidth()
-				&& lastDrawHeight == getHeight()
-				&& lastDrawImageX == getImageX()
-				&& lastDrawImageY == getImageY()
-				&& lastDrawImageWidth == getImageWidth()
-				&& lastDrawImageHeight == getImageHeight()
-				&& lastDrawOriginX == getOriginX()
-				&& lastDrawOriginY == getOriginY()
-				&& lastDrawScaleX == getScaleX()
-				&& lastDrawScaleY == getScaleY()
-				&& lastDrawRotation == getRotation()
-				&& lastDrawColorR == getColor().r
-				&& lastDrawColorG == getColor().g
-				&& lastDrawColorB == getColor().b
-				&& lastDrawColorA == getColor().a
-				&& lastDrawAlpha == alpha
-				&& lastDrawBlendSrc == batch.getBlendSrcFunc()
-				&& lastDrawBlendDst == batch.getBlendDstFunc()
-				&& lastDrawShader == batch.getShader()
-				&& isDedupStateSupported(batch, region)
-				&& matchesMatrix(batch.getProjectionMatrix(), lastDrawProjection)
-				&& matchesMatrix(batch.getTransformMatrix(), lastDrawTransform)) {
-			return true;
-		}
-		rememberDraw(batch, region);
-		return false;
-	}
-
-	private static boolean isDedupStateSupported(Batch batch, TextureRegion region) {
-		if (batch == null || region == null) {
-			return false;
-		}
-		Texture texture = region.getTexture();
-		if (texture == null) {
-			return false;
-		}
+	private boolean isDedupStateSupported(Batch batch, Texture texture) {
 		if (texture.getMinFilter() != Texture.TextureFilter.Nearest
 				|| texture.getMagFilter() != Texture.TextureFilter.Nearest) {
 			return false;
 		}
 		return batch.isBlendingEnabled()
-				&& batch.getBlendSrcFunc() == GL20.GL_SRC_ALPHA
-				&& batch.getBlendDstFunc() == GL20.GL_ONE_MINUS_SRC_ALPHA
+				&& drawState.blendSrc == GL20.GL_SRC_ALPHA
+				&& drawState.blendDst == GL20.GL_ONE_MINUS_SRC_ALPHA
 				&& batch.getBlendSrcFuncAlpha() == GL20.GL_SRC_ALPHA
 				&& batch.getBlendDstFuncAlpha() == GL20.GL_ONE_MINUS_SRC_ALPHA;
 	}
@@ -1214,49 +1154,56 @@ public class Look extends Image {
 	}
 
 	private static void rememberMatrix(Matrix4 matrix, float[] snapshot) {
-		if (matrix != null && matrix.val != null && matrix.val.length == 16
-				&& !Arrays.equals(matrix.val, snapshot)) {
+		if (matrix != null && matrix.val != null && matrix.val.length == 16) {
 			System.arraycopy(matrix.val, 0, snapshot, 0, 16);
 		}
 	}
 
-	private void rememberDraw(Batch batch, TextureRegion region) {
+	private void rememberDraw(Batch batch, Texture texture, ShaderProgram shader) {
+		LookDrawState state = drawState;
 		lastDrawFrame = globalFrameTicker;
 		lastDrawBatch = batch;
-		lastDrawTexture = region.getTexture();
-		lastDrawU = region.getU();
-		lastDrawV = region.getV();
-		lastDrawU2 = region.getU2();
-		lastDrawV2 = region.getV2();
-		lastDrawX = getX();
-		lastDrawY = getY();
-		lastDrawWidth = getWidth();
-		lastDrawHeight = getHeight();
-		lastDrawImageX = getImageX();
-		lastDrawImageY = getImageY();
-		lastDrawImageWidth = getImageWidth();
-		lastDrawImageHeight = getImageHeight();
-		lastDrawOriginX = getOriginX();
-		lastDrawOriginY = getOriginY();
-		lastDrawScaleX = getScaleX();
-		lastDrawScaleY = getScaleY();
-		lastDrawRotation = getRotation();
-		lastDrawColorR = getColor().r;
-		lastDrawColorG = getColor().g;
-		lastDrawColorB = getColor().b;
-		lastDrawColorA = getColor().a;
-		lastDrawAlpha = alpha;
-		lastDrawBlendSrc = batch.getBlendSrcFunc();
-		lastDrawBlendDst = batch.getBlendDstFunc();
-		lastDrawShader = batch.getShader();
-		rememberMatrix(batch.getProjectionMatrix(), lastDrawProjection);
-		rememberMatrix(batch.getTransformMatrix(), lastDrawTransform);
+		lastDrawTexture = texture;
+		lastDrawMask = state.mask;
+		lastDrawU = state.u;
+		lastDrawV = state.v;
+		lastDrawU2 = state.u2;
+		lastDrawV2 = state.v2;
+		lastDrawX = state.x;
+		lastDrawY = state.y;
+		lastDrawWidth = state.width;
+		lastDrawHeight = state.height;
+		lastDrawImageX = state.imageX;
+		lastDrawImageY = state.imageY;
+		lastDrawImageWidth = state.imageWidth;
+		lastDrawImageHeight = state.imageHeight;
+		lastDrawOriginX = state.originX;
+		lastDrawOriginY = state.originY;
+		lastDrawScaleX = state.scaleX;
+		lastDrawScaleY = state.scaleY;
+		lastDrawRotation = state.rotation;
+		lastDrawColorR = state.color.r;
+		lastDrawColorG = state.color.g;
+		lastDrawColorB = state.color.b;
+		lastDrawColorA = state.color.a;
+		lastDrawAlpha = state.alpha;
+		lastDrawShader = shader;
+		rememberMatrix(state.projection, lastDrawProjection);
+		rememberMatrix(state.transform, lastDrawTransform);
 		lastDrawValid = true;
 	}
 
 	private boolean ensureCameraCullCache(Batch batch) {
-		float[] projection = batch.getProjectionMatrix().val;
-		float[] transform = batch.getTransformMatrix().val;
+		float[] projection = drawState.projection.val;
+		float[] transform = drawState.transform.val;
+		float[] cameraProjection = gameCamera.combined.val;
+		float zoom = gameCamera.zoom;
+		float viewportWidth = gameCamera.viewportWidth;
+		float viewportHeight = gameCamera.viewportHeight;
+		float cameraX = gameCamera.position.x;
+		float cameraY = gameCamera.position.y;
+		float upX = gameCamera.up.x;
+		float upY = gameCamera.up.y;
 		int screenWidth = gameViewport != null ? gameViewport.getScreenWidth() : 0;
 		int screenHeight = gameViewport != null ? gameViewport.getScreenHeight() : 0;
 		if (screenWidth <= 0 && Gdx.graphics != null) {
@@ -1270,19 +1217,10 @@ public class Look extends Image {
 				&& cullCacheViewport == gameViewport
 				&& cullCacheScreenWidth == screenWidth
 				&& cullCacheScreenHeight == screenHeight
-				&& projection[0] == cullCacheKey0 && projection[1] == cullCacheKey1
-				&& projection[4] == cullCacheKey2 && projection[5] == cullCacheKey3
-				&& projection[12] == cullCacheKey4 && projection[13] == cullCacheKey5
-				&& transform[0] == cullCacheKey6 && transform[1] == cullCacheKey7
-				&& transform[4] == cullCacheKey8 && transform[5] == cullCacheKey9
-				&& transform[12] == cullCacheKey10 && transform[13] == cullCacheKey11
-				&& gameCamera.zoom == cullCacheKey12
-				&& gameCamera.viewportWidth == cullCacheKey13
-				&& gameCamera.viewportHeight == cullCacheKey14
-				&& gameCamera.position.x == cullCacheKey15
-				&& gameCamera.position.y == cullCacheKey16
-				&& gameCamera.up.x == cullCacheKey17
-				&& gameCamera.up.y == cullCacheKey18) {
+				&& zoom == cullZoom && viewportWidth == cullViewportWidth && viewportHeight == cullViewportHeight
+				&& cameraX == cullCameraX && cameraY == cullCameraY && upX == cullUpX && upY == cullUpY
+				&& Arrays.equals(projection, cullProjection) && Arrays.equals(transform, cullTransform)
+				&& Arrays.equals(cameraProjection, cullCameraProjection)) {
 			return cullCacheOk;
 		}
 		cullCacheBatch = batch;
@@ -1291,28 +1229,18 @@ public class Look extends Image {
 		cullCacheFrame = globalFrameTicker;
 		cullCacheScreenWidth = screenWidth;
 		cullCacheScreenHeight = screenHeight;
-		cullCacheKey0 = projection[0];
-		cullCacheKey1 = projection[1];
-		cullCacheKey2 = projection[4];
-		cullCacheKey3 = projection[5];
-		cullCacheKey4 = projection[12];
-		cullCacheKey5 = projection[13];
-		cullCacheKey6 = transform[0];
-		cullCacheKey7 = transform[1];
-		cullCacheKey8 = transform[4];
-		cullCacheKey9 = transform[5];
-		cullCacheKey10 = transform[12];
-		cullCacheKey11 = transform[13];
-		cullCacheKey12 = gameCamera.zoom;
-		cullCacheKey13 = gameCamera.viewportWidth;
-		cullCacheKey14 = gameCamera.viewportHeight;
-		cullCacheKey15 = gameCamera.position.x;
-		cullCacheKey16 = gameCamera.position.y;
-		cullCacheKey17 = gameCamera.up.x;
-		cullCacheKey18 = gameCamera.up.y;
+		System.arraycopy(projection, 0, cullProjection, 0, 16);
+		System.arraycopy(transform, 0, cullTransform, 0, 16);
+		System.arraycopy(cameraProjection, 0, cullCameraProjection, 0, 16);
+		cullZoom = zoom;
+		cullViewportWidth = viewportWidth;
+		cullViewportHeight = viewportHeight;
+		cullCameraX = cameraX;
+		cullCameraY = cameraY;
+		cullUpX = upX;
+		cullUpY = upY;
 		cullCacheValid = true;
 		cullCacheOk = false;
-		float[] cameraProjection = gameCamera.combined.val;
 		for (int i = 0; i < 16; i++) {
 			if (!Float.isFinite(projection[i]) || !Float.isFinite(cameraProjection[i])
 					|| Math.abs(projection[i] - cameraProjection[i]) > 0.0001f) {
@@ -1323,13 +1251,6 @@ public class Look extends Image {
 				return false;
 			}
 		}
-		float zoom = gameCamera.zoom;
-		float viewportWidth = gameCamera.viewportWidth;
-		float viewportHeight = gameCamera.viewportHeight;
-		float cameraX = gameCamera.position.x;
-		float cameraY = gameCamera.position.y;
-		float upX = gameCamera.up.x;
-		float upY = gameCamera.up.y;
 		if (!(zoom > 0f) || !Float.isFinite(zoom)
 				|| !(viewportWidth > 0f) || !Float.isFinite(viewportWidth)
 				|| !(viewportHeight > 0f) || !Float.isFinite(viewportHeight)
@@ -1361,13 +1282,10 @@ public class Look extends Image {
 	}
 
 	private boolean isOutsideGameCamera(Batch batch) {
-		cameraCullRectValid = false;
-		cameraCullBatch = null;
-		if (batch == null || sprite == null || gameCamera == null || !isVisible() || !isLookVisible()) {
+		if (batch == null || sprite == null || gameCamera == null || !isVisible()) {
 			return false;
 		}
-		if (isPinnedToCamera() || getStage() == null
-				|| org.catrobat.catroid.content.RenderTextureManager.INSTANCE.isRenderingToBuffer()) {
+		if (isPinnedToCamera() || getStage() == null) {
 			return false;
 		}
 		Actor parent = getParent();
@@ -1380,21 +1298,22 @@ public class Look extends Image {
 		if (!ensureCameraCullCache(batch)) {
 			return false;
 		}
-		float x = getX();
-		float y = getY();
-		float width = getWidth();
-		float height = getHeight();
-		float scaleX = getScaleX();
-		float scaleY = getScaleY();
-		float rotation = getRotation();
+		LookDrawState state = drawState;
+		float x = state.x;
+		float y = state.y;
+		float width = state.width;
+		float height = state.height;
+		float scaleX = state.scaleX;
+		float scaleY = state.scaleY;
+		float rotation = state.rotation;
 		if (!Float.isFinite(x) || !Float.isFinite(y)
 				|| !Float.isFinite(width) || !Float.isFinite(height)
 				|| !Float.isFinite(scaleX) || !Float.isFinite(scaleY)
 				|| !Float.isFinite(rotation)) {
 			return false;
 		}
-		float originX = getOriginX();
-		float originY = getOriginY();
+		float originX = state.originX;
+		float originY = state.originY;
 		float point0X;
 		float point0Y;
 		float point1X;
@@ -1439,15 +1358,10 @@ public class Look extends Image {
 			point3X = cornerBLX;
 			point3Y = cornerBLY;
 		} else {
-			Drawable drawable = getDrawable();
-			if (drawable == null) {
-				return false;
-			}
-			validate();
-			float imageX = getImageX();
-			float imageY = getImageY();
-			float imageWidth = getImageWidth();
-			float imageHeight = getImageHeight();
+			float imageX = state.imageX;
+			float imageY = state.imageY;
+			float imageWidth = state.imageWidth;
+			float imageHeight = state.imageHeight;
 			if (!Float.isFinite(imageX) || !Float.isFinite(imageY)
 					|| !(imageWidth > 0f) || !Float.isFinite(imageWidth)
 					|| !(imageHeight > 0f) || !Float.isFinite(imageHeight)) {
@@ -1462,13 +1376,10 @@ public class Look extends Image {
 			point3X = imageX;
 			point3Y = imageY + imageHeight;
 			if (!gifPlaying && !spritesheetPlaying && maskBufferName == null && maskMode == 0
-					&& lookData != null && drawable instanceof TextureRegionDrawable) {
-				LookData.AlphaMask mask = lookData.peekAlphaMask();
-				TextureRegion region = ((TextureRegionDrawable) drawable).getRegion();
-				if (mask != null && !mask.isEmpty() && region != null
-						&& region == lookData.peekTextureRegion()
-						&& region.getRegionWidth() == mask.getImageWidth()
-						&& region.getRegionHeight() == mask.getImageHeight()) {
+					&& state.mask != null) {
+				LookData.AlphaMask mask = state.mask;
+				if (!mask.isEmpty() && state.regionWidth == mask.getImageWidth()
+						&& state.regionHeight == mask.getImageHeight()) {
 					int srcMinX = mask.getCropMinX();
 					int srcMinY = mask.getCropMinY();
 					int srcMaxX = mask.getCropMaxX();
@@ -1477,7 +1388,7 @@ public class Look extends Image {
 							&& (srcMinX > 0 || srcMinY > 0
 									|| srcMaxX < mask.getImageWidth()
 									|| srcMaxY < mask.getImageHeight())) {
-						updateCropCache(mask, region.isFlipX(), region.isFlipY(),
+						updateCropCache(mask, state.flipX, state.flipY,
 								imageWidth, imageHeight);
 						float offsetX = cachedCropOffsetX;
 						float offsetY = cachedCropOffsetY;
@@ -1504,62 +1415,50 @@ public class Look extends Image {
 		float minY = Float.POSITIVE_INFINITY;
 		float maxX = Float.NEGATIVE_INFINITY;
 		float maxY = Float.NEGATIVE_INFINITY;
-		if (rotation == 0f) {
+		if (rotation == 0f && !hasCornerOffsets) {
 			float world0X = centerX + (point0X - originX) * scaleX;
 			float world0Y = centerY + (point0Y - originY) * scaleY;
-			float world1X = centerX + (point1X - originX) * scaleX;
-			float world1Y = centerY + (point1Y - originY) * scaleY;
 			float world2X = centerX + (point2X - originX) * scaleX;
 			float world2Y = centerY + (point2Y - originY) * scaleY;
-			float world3X = centerX + (point3X - originX) * scaleX;
-			float world3Y = centerY + (point3Y - originY) * scaleY;
 			if (!Float.isFinite(world0X) || !Float.isFinite(world0Y)
-					|| !Float.isFinite(world1X) || !Float.isFinite(world1Y)
-					|| !Float.isFinite(world2X) || !Float.isFinite(world2Y)
-					|| !Float.isFinite(world3X) || !Float.isFinite(world3Y)) {
+					|| !Float.isFinite(world2X) || !Float.isFinite(world2Y)) {
 				return false;
 			}
-			minX = Math.min(Math.min(world0X, world1X), Math.min(world2X, world3X));
-			minY = Math.min(Math.min(world0Y, world1Y), Math.min(world2Y, world3Y));
-			maxX = Math.max(Math.max(world0X, world1X), Math.max(world2X, world3X));
-			maxY = Math.max(Math.max(world0Y, world1Y), Math.max(world2Y, world3Y));
+			minX = Math.min(world0X, world2X);
+			minY = Math.min(world0Y, world2Y);
+			maxX = Math.max(world0X, world2X);
+			maxY = Math.max(world0Y, world2Y);
 		} else {
-		float cos = MathUtils.cosDeg(rotation);
-		float sin = MathUtils.sinDeg(rotation);
-		for (int corner = 0; corner < 4; corner++) {
-			float localX = corner == 0 ? point0X : corner == 1 ? point1X
-					: corner == 2 ? point2X : point3X;
-			float localY = corner == 0 ? point0Y : corner == 1 ? point1Y
-					: corner == 2 ? point2Y : point3Y;
-			float scaledX = (localX - originX) * scaleX;
-			float scaledY = (localY - originY) * scaleY;
-			float worldX = centerX + cos * scaledX - sin * scaledY;
-			float worldY = centerY + sin * scaledX + cos * scaledY;
-			if (!Float.isFinite(worldX) || !Float.isFinite(worldY)) {
-				return false;
+			for (int corner = 0; corner < 4; corner++) {
+				float localX = corner == 0 ? point0X : corner == 1 ? point1X
+						: corner == 2 ? point2X : point3X;
+				float localY = corner == 0 ? point0Y : corner == 1 ? point1Y
+						: corner == 2 ? point2Y : point3Y;
+				float scaledX = (localX - originX) * scaleX;
+				float scaledY = (localY - originY) * scaleY;
+				float worldX = centerX + state.cos * scaledX - state.sin * scaledY;
+				float worldY = centerY + state.sin * scaledX + state.cos * scaledY;
+				if (!Float.isFinite(worldX) || !Float.isFinite(worldY)) {
+					return false;
+				}
+				minX = Math.min(minX, worldX);
+				minY = Math.min(minY, worldY);
+				maxX = Math.max(maxX, worldX);
+				maxY = Math.max(maxY, worldY);
 			}
-			minX = Math.min(minX, worldX);
-			minY = Math.min(minY, worldY);
-			maxX = Math.max(maxX, worldX);
-			maxY = Math.max(maxY, worldY);
 		}
-		}
-		cameraCullMinX = cullCacheMinX;
-		cameraCullMinY = cullCacheMinY;
-		cameraCullMaxX = cullCacheMaxX;
-		cameraCullMaxY = cullCacheMaxY;
-		cameraCullBatch = batch;
-		cameraCullRectValid = true;
+		state.minX = cullCacheMinX;
+		state.minY = cullCacheMinY;
+		state.maxX = cullCacheMaxX;
+		state.maxY = cullCacheMaxY;
+		state.cullSpans = true;
 		if (maxX - minX <= 0.5f && maxY - minY <= 0.5f) {
 			return false;
 		}
-		return maxX < cameraCullMinX
-				|| minX > cameraCullMaxX
-				|| maxY < cameraCullMinY
-				|| minY > cameraCullMaxY;
+		return maxX < state.minX || minX > state.maxX || maxY < state.minY || minY > state.maxY;
 	}
 
-	private void drawTilemap(Batch batch, TilemapLookData tilemap) {
+	private void drawTilemap(Batch batch, TilemapLookData tilemap, boolean inBuffer) {
 		TilemapRuntime runtime = TilemapRuntimeManager.getOrCreate(tilemap);
 		TextureRegion[] regions = runtime.getRegions();
 		if (regions == null || regions.length == 0) {
@@ -1572,43 +1471,20 @@ public class Look extends Image {
 		}
 		float tileW = tilemap.getTileWidth();
 		float tileH = tilemap.getTileHeight();
-		float baseX = getX();
-		float baseY = getY();
-		float pivotX = baseX + getWidth() / 2f;
-		float pivotY = baseY + getHeight() / 2f;
-		float scaleX = getScaleX();
-		float scaleY = getScaleY();
-		float rotationDegrees = getRotation();
+		float baseX = drawState.x;
+		float baseY = drawState.y;
+		float pivotX = baseX + drawState.width / 2f;
+		float pivotY = baseY + drawState.height / 2f;
+		float scaleX = drawState.scaleX;
+		float scaleY = drawState.scaleY;
+		float rotationDegrees = drawState.rotation;
 
-		float oldR = batch.getColor().r;
-		float oldG = batch.getColor().g;
-		float oldB = batch.getColor().b;
-		float oldA = batch.getColor().a;
-		boolean tileUseShader = useCustomShader && effectShaderReady && ensureSharedShader().isCompiled();
-		boolean foreignShader = tileUseShader && applyEffectShader(batch);
-		if (!tileUseShader) {
-			clearEffectShader(batch);
-		}
-		if (isOutsideGameCamera(batch)) {
-			float mapW = tilemap.getMapPixelWidth() * Math.abs(scaleX);
-			float mapH = tilemap.getMapPixelHeight() * Math.abs(scaleY);
-			float centerX = pivotX;
-			float centerY = pivotY;
-			float halfW = mapW * 0.5f;
-			float halfH = mapH * 0.5f;
-			if (gameCamera != null && !isPinnedToCamera()) {
-				float camHalfW = gameCamera.viewportWidth * gameCamera.zoom * 0.5f;
-				float camHalfH = gameCamera.viewportHeight * gameCamera.zoom * 0.5f;
-				float diag = (float) Math.hypot(halfW, halfH);
-				if (centerX + diag < gameCamera.position.x - camHalfW || centerX - diag > gameCamera.position.x + camHalfW
-						|| centerY + diag < gameCamera.position.y - camHalfH || centerY - diag > gameCamera.position.y + camHalfH) {
-					if (foreignShader) batch.setShader(null);
-					batch.setColor(oldR, oldG, oldB, oldA);
-					return;
-				}
-			}
-		}
-		batch.setColor(oldR, oldG, oldB, alpha);
+		Color color = batch.getColor();
+		float oldR = color.r;
+		float oldG = color.g;
+		float oldB = color.b;
+		float oldA = color.a;
+		batch.setColor(oldR, oldG, oldB, drawState.alpha);
 
 		int colStart = 0;
 		int colEnd = columns - 1;
@@ -1622,8 +1498,7 @@ public class Look extends Image {
 		double circleCos = 0d;
 		double circleSin = 0d;
 		double circleRadius = 0d;
-		if (gameCamera != null && !isPinnedToCamera()
-				&& !org.catrobat.catroid.content.RenderTextureManager.INSTANCE.isRenderingToBuffer()) {
+		if (gameCamera != null && !isPinnedToCamera() && !inBuffer) {
 			float camHalfW = gameCamera.viewportWidth * gameCamera.zoom * 0.5f;
 			float camHalfH = gameCamera.viewportHeight * gameCamera.zoom * 0.5f;
 			float camLeft = gameCamera.position.x - camHalfW;
@@ -1720,9 +1595,6 @@ public class Look extends Image {
 		}
 
 		batch.setColor(oldR, oldG, oldB, oldA);
-		if (foreignShader) {
-			batch.setShader(null);
-		}
 	}
 
 	public static void tickGlobalFrame() {
@@ -1734,8 +1606,37 @@ public class Look extends Image {
 		return globalFrameTicker;
 	}
 
+	void wakeForUpdate() {
+		if (getParent() instanceof ActiveLookGroup) ((ActiveLookGroup) getParent()).wake(this);
+	}
+
+	boolean needsAct() {
+		if (scheduler == null) return false;
+		if (scheduler.hasWork() || gifPlaying || spritesheetPlaying
+				|| (swipeController != null && swipeController.isAnimating())) return true;
+		return sprite != null && myUpdateBucket == currentUpdateBucket && lastTriggerFrame != globalFrameTicker
+				&& (sprite.runningStitch.isRunning() || sprite.hasConditionScriptTriggers()
+				|| sprite.hasTouchingSpriteTriggers() || sprite.hasIntervalScriptTriggers()
+				|| sprite.hasFirebaseChangedTriggers() || sprite.hasFirebaseChildChangedTriggers()
+				|| sprite.hasFirestoreChangedTriggers());
+	}
+
+	@Override
+	public boolean setZIndex(int index) {
+		boolean moved = super.setZIndex(index);
+		if (moved && getParent() instanceof ActiveLookGroup) ((ActiveLookGroup) getParent()).childrenChanged();
+		return moved;
+	}
+
+	@Override
+	public void addAction(Action action) {
+		super.addAction(action);
+		wakeForUpdate();
+	}
+
 	@Override
 	public void act(float delta) {
+		if (scheduler == null) return;
 		scheduler.tick(delta);
 		if (swipeController != null) {
 			swipeController.update(delta);
@@ -1796,12 +1697,14 @@ public class Look extends Image {
 	public void startThread(ScriptSequenceAction sequenceAction) {
 		if (scheduler != null) {
 			scheduler.startThread(sequenceAction);
+			wakeForUpdate();
 		}
 	}
 
 	public void stopThreads(Array<Action> threads) {
 		if (scheduler != null) {
 			scheduler.stopThreads(threads);
+			wakeForUpdate();
 		}
 	}
 
@@ -1876,7 +1779,6 @@ public class Look extends Image {
 			return;
 		}
 		effectShaderReady = true;
-		sharedUniformsValid = false;
 	}
 
 	public synchronized LookData getLookData() {
@@ -1887,10 +1789,19 @@ public class Look extends Image {
 		return lookData2;
 	}
 
+	private Runnable tilemapChanged;
+
+	public void onTilemapChanged(Runnable callback) {
+		tilemapChanged = callback;
+		if (callback != null && lookData instanceof TilemapLookData) callback.run();
+	}
+
 	public synchronized void setLookData(LookData lookData) {
 		if (this.lookData != lookData) {
+			boolean wasTilemap = this.lookData instanceof TilemapLookData;
 			this.lookData = lookData;
 			this.lookData2 = lookData;
+			if (tilemapChanged != null && (wasTilemap || lookData instanceof TilemapLookData)) tilemapChanged.run();
 			collisionDirty.set(true);
 			markCollisionDirty();
 			refreshTextures(false);
@@ -2217,16 +2128,31 @@ public class Look extends Image {
             return cachedHitbox;
         }
 
-        hitboxVertices[0] = x; hitboxVertices[1] = y;
-        hitboxVertices[2] = x; hitboxVertices[3] = y + h;
-        hitboxVertices[4] = x + w; hitboxVertices[5] = y + h;
-        hitboxVertices[6] = x + w; hitboxVertices[7] = y;
-        hitboxPolygon.setVertices(hitboxVertices);
-        hitboxPolygon.setPosition(0, 0);
-        hitboxPolygon.setOrigin(x + w / 2f, y + h / 2f);
-        hitboxPolygon.setRotation(rotation);
-
-        cachedHitbox = hitboxPolygon.getBoundingRectangle();
+        if (cachedHitbox == null) {
+            cachedHitbox = new Rectangle();
+        }
+        float pivotX = x + w / 2f;
+        float pivotY = y + h / 2f;
+        if (rotation == 0f && Float.isFinite(pivotX) && Float.isFinite(pivotY)) {
+            // Keep Polygon's subtract/add round trip even at zero rotation.
+            float x0 = (x - pivotX) + pivotX;
+            float y0 = (y - pivotY) + pivotY;
+            float x1 = (x + w - pivotX) + pivotX;
+            float y1 = (y + h - pivotY) + pivotY;
+            cachedHitbox.set(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0), Math.abs(y1 - y0));
+        } else {
+            if (hitboxPolygon == null) {
+                hitboxPolygon = new Polygon(new float[8]);
+            }
+            float[] vertices = hitboxPolygon.getVertices();
+            vertices[0] = vertices[2] = x;
+            vertices[1] = vertices[7] = y;
+            vertices[3] = vertices[5] = y + h;
+            vertices[4] = vertices[6] = x + w;
+            hitboxPolygon.setOrigin(pivotX, pivotY);
+            hitboxPolygon.setRotation(rotation);
+            cachedHitbox.set(hitboxPolygon.getBoundingRectangle());
+        }
         cachedHitboxX = x;
         cachedHitboxY = y;
         cachedHitboxWidth = w;
@@ -2316,20 +2242,24 @@ public class Look extends Image {
 			localMinY = height - (float) mask.getMaxY() / mask.getImageHeight() * height;
 			localMaxY = height - (float) mask.getMinY() / mask.getImageHeight() * height;
 		}
-		double radians = Math.toRadians(rotation);
-		float cos = (float) Math.cos(radians);
-		float sin = (float) Math.sin(radians);
+		float x0 = (localMinX - originX) * scaleX;
+		float x1 = (localMaxX - originX) * scaleX;
+		float y0 = (localMinY - originY) * scaleY;
+		float y1 = (localMaxY - originY) * scaleY;
+		boolean axisAligned = rotation == 0f && Float.isFinite(x0) && Float.isFinite(x1)
+				&& Float.isFinite(y0) && Float.isFinite(y1);
+		double radians = axisAligned ? 0d : Math.toRadians(rotation);
+		float cos = axisAligned ? 1f : (float) Math.cos(radians);
+		float sin = axisAligned ? 0f : (float) Math.sin(radians);
 		float centerX = x + originX;
 		float centerY = y + originY;
 		float minWorldX = Float.POSITIVE_INFINITY;
 		float minWorldY = Float.POSITIVE_INFINITY;
 		float maxWorldX = Float.NEGATIVE_INFINITY;
 		float maxWorldY = Float.NEGATIVE_INFINITY;
-		for (int corner = 0; corner < 4; corner++) {
-			float localX = (corner == 0 || corner == 3) ? localMinX : localMaxX;
-			float localY = corner < 2 ? localMinY : localMaxY;
-			float scaledX = (localX - originX) * scaleX;
-			float scaledY = (localY - originY) * scaleY;
+		for (int corner = 0; corner < 4; corner += axisAligned ? 2 : 1) {
+			float scaledX = (corner == 0 || corner == 3) ? x0 : x1;
+			float scaledY = corner < 2 ? y0 : y1;
 			float worldX = centerX + scaledX * cos - scaledY * sin;
 			float worldY = centerY + scaledX * sin + scaledY * cos;
 			if (worldX < minWorldX) {
@@ -2516,9 +2446,6 @@ public class Look extends Image {
 	public void applyShaderParameters(ShaderProgram customShader) {
 		if (customShader instanceof BrightnessContrastHueShader) {
 			((BrightnessContrastHueShader)customShader).setBrightnessAndHue(brightness, hue);
-			if (customShader == sharedShader) {
-				sharedUniformsValid = false;
-			}
 		}
 	}
 
@@ -2595,9 +2522,14 @@ public class Look extends Image {
 		private static final String HUE_STRING_IN_SHADER = "hue";
 
 		public BrightnessContrastHueShader() {
+			this(true);
+		}
+
+		private BrightnessContrastHueShader(boolean initializeDefaults) {
 			super(VERTEX_SHADER, FRAGMENT_SHADER);
 			ShaderProgram.pedantic = false;
-			if (isCompiled()) {
+			// Binding the shared program here would change GL state before SpriteBatch flushes.
+			if (initializeDefaults && isCompiled()) {
 				begin();
 				setUniformf(BRIGHTNESS_STRING_IN_SHADER, 0.0f);
 				setUniformf(CONTRAST_STRING_IN_SHADER, 1.0f);
@@ -2606,20 +2538,30 @@ public class Look extends Image {
 			}
 		}
 
-		public void setBrightness(float brightness) {
+		private void beforeUniformChange() {
+			if (this == sharedShader) {
+				if (stageBatch != null && stageBatch.isDrawing() && stageBatch.getShader() == this) {
+					stageBatch.flush();
+				}
+				invalidateEffectShaderUniforms();
+			}
 			begin();
+		}
+
+		public void setBrightness(float brightness) {
+			beforeUniformChange();
 			setUniformf(BRIGHTNESS_STRING_IN_SHADER, brightness - 1f);
 			end();
 		}
 
 		public void setHue(float hue) {
-			begin();
+			beforeUniformChange();
 			setUniformf(HUE_STRING_IN_SHADER, hue);
 			end();
 		}
 
 		public void setBrightnessAndHue(float brightness, float hue) {
-			begin();
+			beforeUniformChange();
 			setUniformf(BRIGHTNESS_STRING_IN_SHADER, brightness - 1f);
 			setUniformf(HUE_STRING_IN_SHADER, hue);
 			end();
@@ -2845,6 +2787,7 @@ public class Look extends Image {
 			gifCurrentFrame = 0;
 			gifFrameTimer = 0f;
 			gifPlaying = true;
+			wakeForUpdate();
 			applyGifFrame(0);
 		} catch (Exception e) {
 			Log.e("Look", "Failed to play GIF: " + fileName, e);
@@ -2890,6 +2833,7 @@ public class Look extends Image {
 		spritesheetFrameTimer = 0f;
 		spritesheetSpeed = speed;
 		spritesheetPlaying = true;
+		wakeForUpdate();
 		applySpritesheetFrame(0);
 	}
 
@@ -2982,8 +2926,8 @@ public class Look extends Image {
 	private final transient Matrix4 cornerProjection = new Matrix4();
 	private final transient float[] cornerVertices = new float[16];
 
-	private boolean isIdentityTransform(Batch batch) {
-		float[] val = batch.getTransformMatrix().val;
+	private boolean isIdentityTransform() {
+		float[] val = drawState.transform.val;
 		return val[0] == 1f && val[5] == 1f && val[10] == 1f && val[15] == 1f
 				&& val[1] == 0f && val[2] == 0f && val[3] == 0f
 				&& val[4] == 0f && val[6] == 0f && val[7] == 0f
@@ -2991,14 +2935,10 @@ public class Look extends Image {
 				&& val[12] == 0f && val[13] == 0f && val[14] == 0f;
 	}
 
-	private void drawCornerMesh(Batch batch) {
-		Drawable drawable = getDrawable();
-		if (drawable == null || !(drawable instanceof TextureRegionDrawable)) return;
-		TextureRegion region = ((TextureRegionDrawable) drawable).getRegion();
+	private void drawCornerMesh(Batch batch, TextureRegion region) {
 		if (region == null || region.getTexture() == null) return;
 
-		float w = getWidth();
-		float h = getHeight();
+		float w = drawState.width;
 
 		cornerTmp1.set(cornerTLX, cornerTLY);
 		Vector2 tl = localToStageCoordinates(cornerTmp1);
@@ -3009,18 +2949,18 @@ public class Look extends Image {
 		cornerTmp4.set(cornerBLX, cornerBLY);
 		Vector2 bl = localToStageCoordinates(cornerTmp4);
 
-		float u = region.getU();
-		float v = region.getV();
-		float u2 = region.getU2();
-		float v2 = region.getV2();
+		float u = drawState.u;
+		float v = drawState.v;
+		float u2 = drawState.u2;
+		float v2 = drawState.v2;
 
 		boolean wasDrawing = batch.isDrawing();
-		if (wasDrawing && alpha <= 1.0f
-				&& batch.getBlendSrcFunc() == GL20.GL_SRC_ALPHA
-				&& batch.getBlendDstFunc() == GL20.GL_ONE_MINUS_SRC_ALPHA
-				&& isIdentityTransform(batch)) {
+		if (wasDrawing && drawState.alpha <= 1.0f
+				&& drawState.blendSrc == GL20.GL_SRC_ALPHA
+				&& drawState.blendDst == GL20.GL_ONE_MINUS_SRC_ALPHA
+				&& isIdentityTransform()) {
 			clearEffectShader(batch);
-			float colorBits = com.badlogic.gdx.graphics.Color.toFloatBits(1f, 1f, 1f, alpha);
+			float colorBits = Color.toFloatBits(1f, 1f, 1f, drawState.alpha);
 			float[] vertices = new float[] {
 					bl.x, bl.y, colorBits, u, v2,
 					tl.x, tl.y, colorBits, u, v,
@@ -3032,7 +2972,7 @@ public class Look extends Image {
 		}
 		if (wasDrawing) batch.end();
 
-		Matrix4 proj = cornerProjection.set(batch.getProjectionMatrix());
+		Matrix4 proj = cornerProjection.set(drawState.projection);
 		ShaderProgram shader = getCornerShader();
 		if (!shader.isCompiled()) {
 			if (wasDrawing) batch.begin();
@@ -3061,7 +3001,7 @@ public class Look extends Image {
 		region.getTexture().bind();
 		shader.bind();
 		shader.setUniformMatrix("u_projTrans", proj);
-		shader.setUniformf("u_alpha", alpha);
+		shader.setUniformf("u_alpha", drawState.alpha);
 		shader.setUniformi("u_texture", 0);
 		mesh.render(shader, GL20.GL_TRIANGLES);
 

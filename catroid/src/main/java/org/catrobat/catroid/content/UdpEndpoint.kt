@@ -7,11 +7,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.Inet4Address
@@ -46,14 +44,13 @@ class UdpEndpoint(val name: String) {
     @Volatile private var sendGeneration = 0L
     @Volatile private var lastError: String = ""
 
-    private data class StoredMessage(val seq: Long, val text: String)
     private class PendingPing(val latch: CountDownLatch, val deadlineNanos: Long) {
         @Volatile var ok = false
     }
     private data class PendingSend(val ip: String, val port: Int, val text: String, val generation: Long)
     private data class DnsEntry(val ip: String?, val expiresAtMs: Long)
 
-    private val messages = ArrayDeque<StoredMessage>()
+    private val messages = ArrayDeque<NetworkMessage>()
     private var receivedCount = 0L
     private var generation = nextGeneration()
 
@@ -109,6 +106,7 @@ class UdpEndpoint(val name: String) {
     }
 
     fun start(port: Int): Boolean {
+        if (destroyed) return false
         if (port !in 0..65535) {
             recordError("udp start failed: invalid port $port")
             return false
@@ -160,6 +158,20 @@ class UdpEndpoint(val name: String) {
     }
 
     fun stop() {
+        stopTransport(false)
+    }
+
+    fun shutdown() {
+        destroyed = true
+        // DNS lookups in the sender may be blocking. Invalidate them without waiting on the render thread.
+        scope.cancel()
+        stopTransport(true)
+        synchronized(drainLock) {
+            clearMessages()
+        }
+    }
+
+    private fun stopTransport(permanent: Boolean) {
         failPendingPings()
         sendGeneration++
         pollingWanted = false
@@ -172,6 +184,7 @@ class UdpEndpoint(val name: String) {
         synchronized(jobLock) {
             pollJob?.cancel()
             pollJob = null
+            if (permanent) sendJob = null
         }
         while (true) {
             if (sendQueue.tryReceive().getOrNull() == null) {
@@ -180,32 +193,19 @@ class UdpEndpoint(val name: String) {
             queuedSendCount.decrementAndGet()
             droppedSendCount.incrementAndGet()
         }
+        if (permanent) sendQueue.cancel()
         synchronized(transportLock) {
-            transport.stop()
-            transport.disconnectPeer()
+            if (permanent) {
+                transport.destroy()
+            } else {
+                transport.stop()
+                transport.disconnectPeer()
+            }
         }
-    }
-
-    fun shutdown() {
-        failPendingPings()
-        destroyed = true
-        sendGeneration++
-        pollingWanted = false
-        listeningPort = null
-        runBlocking {
-            pollJob?.cancelAndJoin()
-            sendJob?.cancelAndJoin()
-        }
-        pollJob = null
-        sendJob = null
-        synchronized(transportLock) {
-            transport.destroy()
-        }
-        scope.cancel()
-        clearMessages()
     }
 
     fun connect(ip: String, port: Int) {
+        if (destroyed) return
         val host = ip.trim()
         if (host.isEmpty() || port !in 1..65535) {
             recordError("udp connect failed: invalid peer $host:$port")
@@ -317,7 +317,8 @@ class UdpEndpoint(val name: String) {
             return NetworkMessageBatch(
                 generation,
                 next?.seq ?: receivedCount,
-                next?.text
+                next?.text,
+                next?.sceneId
             )
         }
     }
@@ -328,7 +329,7 @@ class UdpEndpoint(val name: String) {
 
     fun getDroppedSendCount(): Long = droppedSendCount.get()
 
-    fun getQueuedSendCount(): Int = queuedSendCount.get()
+    fun getQueuedSendCount(): Int = if (destroyed) 0 else queuedSendCount.get()
 
     fun getLastError(): String = lastError
 
@@ -581,6 +582,7 @@ class UdpEndpoint(val name: String) {
     }
 
     private fun drainTransportLocked() {
+        if (destroyed) return
         val fresh = try {
             activeTransport().drain()
         } catch (e: CancellationException) {
@@ -597,10 +599,11 @@ class UdpEndpoint(val name: String) {
         if (visible.isEmpty()) {
             return
         }
+        val sceneId = NetworkEventDelivery.current?.id
         synchronized(messages) {
             for (m in visible) {
                 receivedCount++
-                messages.addLast(StoredMessage(receivedCount, m.text))
+                messages.addLast(NetworkMessage(receivedCount, m.text, sceneId))
                 while (messages.size > MAX_MESSAGES) {
                     messages.removeFirst()
                 }
@@ -612,7 +615,7 @@ class UdpEndpoint(val name: String) {
                 lastSenderPort = m.fromPort
             }
             try {
-                UdpManager.fireUdpMessageEvent(m.text, m.fromIp, m.fromPort, name)
+                UdpManager.postUdpMessage(m.text, name, sceneId)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

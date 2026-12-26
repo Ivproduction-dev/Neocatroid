@@ -107,8 +107,12 @@ public class SwipeController {
 		}
 	}
 
+	public boolean isAnimating() {
+		return state == State.FLYING || state == State.SPRINGING;
+	}
+
 	public void update(float delta) {
-		if (state != State.FLYING && state != State.SPRINGING) {
+		if (!isAnimating()) {
 			return;
 		}
 		if (tweenDuration <= 0f) {

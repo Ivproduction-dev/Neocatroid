@@ -7,6 +7,7 @@ import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector2;
+import com.badlogic.gdx.utils.Pool;
 
 public class ParticleInstance {
 
@@ -39,6 +40,29 @@ public class ParticleInstance {
         public float currentRotation = 0f;
     }
 
+    static final class ParticlePool extends Pool<SingleParticle> {
+        ParticlePool() {
+            super(0, ParticleEffectModel.MAX_PARTICLES);
+        }
+
+        @Override
+        protected SingleParticle newObject() {
+            return new SingleParticle();
+        }
+
+        @Override
+        protected void reset(SingleParticle p) {
+            // A burst can be drawn before its first update, possibly by a different emitter.
+            p.active = false;
+            p.currentColor.set(0f, 0f, 0f, 0f);
+            p.currentSize = 10f;
+            p.currentRotation = 0f;
+            p.velocity.setZero();
+            p.radialAccel = p.tangentialAccel = 0f;
+            p.radius = p.deltaRadius = p.angle = p.degreesPerSecond = 0f;
+        }
+    }
+
     public String instanceId;
     public ParticleEffectModel model;
 
@@ -53,7 +77,10 @@ public class ParticleInstance {
 
     public boolean visible = true;
 
-    private SingleParticle[] particles;
+    private final ParticlePool pool;
+    private final SingleParticle[] particles;
+    private final int[] activeIndices;
+    private int firstFreeIndex;
     private int activeCount = 0;
     private float emissionTimer = 0f;
     private float systemTime = 0f;
@@ -70,39 +97,47 @@ public class ParticleInstance {
     public BufferRenderMode bufferMode = BufferRenderMode.SCREEN_AND_BUFFER;
     public String targetBufferName = "";
 
-    private static final Vector2 tmpRadial = new Vector2();
-    private static final Vector2 tmpTangential = new Vector2();
+    private final Vector2 tmpRadial = new Vector2();
+    private final Vector2 tmpTangential = new Vector2();
     private final float[] vertices = new float[20];
 
     public ParticleInstance(String instanceId, ParticleEffectModel model, TextureRegion textureRegion) {
+        this(instanceId, model, textureRegion, new ParticlePool());
+    }
+
+    ParticleInstance(String instanceId, ParticleEffectModel model, TextureRegion textureRegion, ParticlePool pool) {
         this.instanceId = instanceId;
         this.model = model;
         this.particleTextureRegion = textureRegion;
-        initParticles();
+        this.pool = pool;
+        int capacity = Math.max(1, Math.min(model.maxParticles, ParticleEffectModel.MAX_PARTICLES));
+        particles = new SingleParticle[capacity];
+        activeIndices = new int[capacity];
     }
 
     public void setTextureRegion(TextureRegion region) {
         this.particleTextureRegion = region;
     }
 
-    private void initParticles() {
-        int max = Math.max(1, model.maxParticles);
-        particles = new SingleParticle[max];
-        for (int i = 0; i < max; i++) {
-            particles[i] = new SingleParticle();
+    private void releaseParticle(int index) {
+        pool.free(particles[index]);
+        particles[index] = null;
+        firstFreeIndex = Math.min(firstFreeIndex, index);
+    }
+
+    private void clearParticles() {
+        for (int i = 0; i < activeCount; i++) {
+            releaseParticle(activeIndices[i]);
         }
+        activeCount = 0;
+        firstFreeIndex = 0;
     }
 
     public void reset() {
         this.systemTime = 0f;
         this.emissionTimer = 0f;
         this.isStopped = false;
-        this.activeCount = 0;
-        if (particles != null) {
-            for (SingleParticle p : particles) {
-                p.active = false;
-            }
-        }
+        clearParticles();
     }
 
     public void update(float delta) {
@@ -130,25 +165,29 @@ public class ParticleInstance {
             if (shouldEmit) {
                 float rate = 1.0f / Math.max(0.001f, model.emissionRate);
                 emissionTimer += delta;
-                while (emissionTimer >= rate && activeCount < particles.length) {
-                    spawnParticle();
+                int available = particles.length - activeCount;
+                int count = 0;
+                while (emissionTimer >= rate && count < available) {
+                    count++;
                     emissionTimer -= rate;
                 }
+                burst(count);
             } else {
                 emissionTimer = 0f;
             }
         }
 
-        for (int i = 0; i < particles.length; i++) {
-            SingleParticle p = particles[i];
-            if (!p.active) continue;
+        int survivors = 0;
+        for (int i = 0; i < activeCount; i++) {
+            int index = activeIndices[i];
+            SingleParticle p = particles[index];
 
             p.time += delta;
             if (p.time >= p.lifeTime) {
-                p.active = false;
-                activeCount--;
+                releaseParticle(index);
                 continue;
             }
+            activeIndices[survivors++] = index;
 
             float normalizedLife = p.time / p.lifeTime;
 
@@ -193,15 +232,38 @@ public class ParticleInstance {
             float curveAlpha = model.alphaCurve.evaluate(normalizedLife, 0f, 0f);
             p.currentColor.a = Math.max(0f, Math.min(1f, baseAlpha * curveAlpha));
         }
+        activeCount = survivors;
     }
 
-    private void spawnParticle() {
-        for (int i = 0; i < particles.length; i++) {
-            SingleParticle p = particles[i];
-            if (p.active) continue;
+    public void burst(int count) {
+        int toSpawn = Math.min(count, particles.length - activeCount);
+        if (toSpawn <= 0) return;
+
+        int startIndex = firstFreeIndex;
+        fillFreeSlots(toSpawn);
+
+        // Slots below firstFreeIndex are now contiguous. Move the sorted tail only once
+        // per burst so overlapping translucent particles retain the original slot order.
+        int newCount = activeCount + toSpawn;
+        int tailLength = newCount - firstFreeIndex;
+        if (tailLength > 0) {
+            System.arraycopy(activeIndices, activeCount - tailLength, activeIndices, firstFreeIndex, tailLength);
+        }
+        for (int i = startIndex; i < firstFreeIndex; i++) {
+            activeIndices[i] = i;
+        }
+        activeCount = newCount;
+    }
+
+    private void fillFreeSlots(int count) {
+        for (int i = 0; i < count; i++) {
+            SingleParticle p = pool.obtain();
+            particles[firstFreeIndex] = p;
+            do {
+                firstFreeIndex++;
+            } while (firstFreeIndex < particles.length && particles[firstFreeIndex] != null);
 
             p.active = true;
-            activeCount++;
             p.time = 0f;
             p.lifeTime = Math.max(0.01f, model.lifetime + randomVariance(model.lifetimeVariance));
 
@@ -253,8 +315,6 @@ public class ParticleInstance {
                     clamp(model.endB + randomVariance(model.endColorVariance)),
                     clamp(model.endA)
             );
-
-            break;
         }
     }
 
@@ -280,9 +340,9 @@ public class ParticleInstance {
 
         Texture texture = particleTextureRegion.getTexture();
 
-        for (int i = 0; i < particles.length; i++) {
-            SingleParticle p = particles[i];
-            if (!p.active || p.currentColor.a <= 0.001f) continue;
+        for (int i = 0; i < activeCount; i++) {
+            SingleParticle p = particles[activeIndices[i]];
+            if (p.currentColor.a <= 0.001f) continue;
 
             float colorBits = p.currentColor.toFloatBits();
 
@@ -333,19 +393,10 @@ public class ParticleInstance {
         batch.setColor(Color.WHITE);
     }
 
-    public void burst(int count) {
-        for (int i = 0; i < count; i++) {
-            spawnParticle();
-        }
-    }
-
     public void stop(boolean immediate) {
         isStopped = true;
         if (immediate) {
-            for (SingleParticle p : particles) {
-                p.active = false;
-            }
-            activeCount = 0;
+            clearParticles();
         }
     }
 

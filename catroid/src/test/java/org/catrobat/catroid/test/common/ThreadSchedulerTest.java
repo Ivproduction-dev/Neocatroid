@@ -58,6 +58,27 @@ public class ThreadSchedulerTest {
 	}
 
 	@Test
+	public void bulkStopsKeepSurvivorsInOrderAndOnlyRemoveOneOccurrence() {
+		ScriptSequenceAction repeated = mock(ScriptSequenceAction.class);
+		ScriptSequenceAction survivor = mock(ScriptSequenceAction.class);
+		actor.addAction(repeated);
+		actor.addAction(survivor);
+		actor.addAction(repeated);
+		com.badlogic.gdx.utils.Array<com.badlogic.gdx.scenes.scene2d.Action> stop = new com.badlogic.gdx.utils.Array<>();
+		stop.add(repeated);
+		for (int i = 0; i < 12; i++) {
+			ScriptSequenceAction action = mock(ScriptSequenceAction.class);
+			actor.addAction(action);
+			stop.add(action);
+		}
+		scheduler.stopThreads(stop);
+		scheduler.tick(1);
+		assertEquals(2, actor.getActions().size);
+		assertEquals(survivor, actor.getActions().first());
+		assertEquals(repeated, actor.getActions().peek());
+	}
+
+	@Test
 	public void startThreadTest() {
 		when(sequenceActionMock.act(anyFloat())).thenReturn(false);
 

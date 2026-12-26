@@ -109,68 +109,8 @@ public class SpriteController {
 	}
 
 	public Sprite copyForCloneBrick(Sprite spriteToCopy) {
-		Sprite sprite = Sprite.createCloneSprite(spriteToCopy.getName() + "-c" + StageActivity
+		return copyForCloneBrick(spriteToCopy, spriteToCopy.getName() + "-c" + StageActivity
 				.getAndIncrementNumberOfClonedSprites());
-		Project currentProject = ProjectManager.getInstance().getCurrentProject();
-		Scene currentScene = ProjectManager.getInstance().getCurrentlyEditedScene();
-
-		ScriptController scriptController = new ScriptController();
-
-		sprite.isClone = true;
-		sprite.setActionFactory(spriteToCopy.getActionFactory());
-
-		sprite.getLookList().addAll(spriteToCopy.getLookList());
-
-		sprite.getSoundList().addAll(spriteToCopy.getSoundList());
-		sprite.getNfcTagList().addAll(spriteToCopy.getNfcTagList());
-
-		for (UserVariable originalVariable : spriteToCopy.getUserVariables()) {
-			UserVariable copyVariable = new UserVariable(originalVariable);
-			copyVariable.setDeviceValueKey(originalVariable.getDeviceKey());
-			sprite.getUserVariables().add(copyVariable);
-		}
-
-		for (UserList originalList : spriteToCopy.getUserLists()) {
-			UserList copyList = new UserList(originalList);
-			copyList.setDeviceListKey(originalList.getDeviceKey());
-			sprite.getUserLists().add(copyList);
-		}
-
-		for (Brick userDefinedBrick : spriteToCopy.getUserDefinedBrickList()) {
-			if (userDefinedBrick instanceof org.catrobat.catroid.content.bricks.UserDefinedBrickV2) {
-				sprite.getUserDefinedBrickList().add(new org.catrobat.catroid.content.bricks.UserDefinedBrickV2((org.catrobat.catroid.content.bricks.UserDefinedBrickV2) userDefinedBrick));
-			} else if (userDefinedBrick instanceof org.catrobat.catroid.content.bricks.UserDefinedBrick) {
-				sprite.getUserDefinedBrickList().add(new UserDefinedBrick((UserDefinedBrick) userDefinedBrick));
-			}
-		}
-
-		for (Script script : spriteToCopy.getScriptList()) {
-			try {
-				BrickBaseType.beginRuntimeClone();
-				sprite.addScript(scriptController.copy(script, currentProject, currentScene, sprite));
-			} catch (CloneNotSupportedException | IOException exception) {
-				Log.e(TAG, Log.getStackTraceString(exception));
-			} finally {
-				BrickBaseType.endRuntimeClone();
-			}
-		}
-
-		sprite.resetSprite();
-		int currentLookDataIndex = spriteToCopy.getLookList().indexOf(spriteToCopy.look.getLookData());
-		if (currentLookDataIndex != -1) {
-			sprite.look.setLookData(sprite.getLookList().get(currentLookDataIndex));
-		}
-		spriteToCopy.look.copyTo(sprite.look);
-
-		if (spriteToCopy.penConfiguration.isPenDown()) {
-			sprite.penConfiguration.setPenDown(true);
-			sprite.penConfiguration.addQueue();
-		}
-		if(spriteToCopy.plot.isPlotting()){
-			sprite.plot.resume();
-			sprite.plot.startNewPlotLine();
-		}
-		return sprite;
 	}
 
 	public Sprite copyForCloneBrick(Sprite spriteToCopy, String name) {
@@ -178,8 +118,6 @@ public class SpriteController {
 		Project currentProject = ProjectManager.getInstance().getCurrentProject();
 		Scene currentScene = ProjectManager.getInstance().getCurrentlyEditedScene();
 
-		ScriptController scriptController = new ScriptController();
-
 		sprite.isClone = true;
 		sprite.setActionFactory(spriteToCopy.getActionFactory());
 
@@ -189,15 +127,11 @@ public class SpriteController {
 		sprite.getNfcTagList().addAll(spriteToCopy.getNfcTagList());
 
 		for (UserVariable originalVariable : spriteToCopy.getUserVariables()) {
-			UserVariable copyVariable = new UserVariable(originalVariable);
-			copyVariable.setDeviceValueKey(originalVariable.getDeviceKey());
-			sprite.getUserVariables().add(copyVariable);
+			sprite.getUserVariables().add(originalVariable.copyForClone());
 		}
 
 		for (UserList originalList : spriteToCopy.getUserLists()) {
-			UserList copyList = new UserList(originalList);
-			copyList.setDeviceListKey(originalList.getDeviceKey());
-			sprite.getUserLists().add(copyList);
+			sprite.getUserLists().add(originalList.copyForClone());
 		}
 
 		for (Brick userDefinedBrick : spriteToCopy.getUserDefinedBrickList()) {

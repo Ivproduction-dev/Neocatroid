@@ -31,7 +31,6 @@ import org.catrobat.catroid.common.Constants
 import org.catrobat.catroid.common.ServiceProvider
 import org.catrobat.catroid.content.EventWrapper
 import org.catrobat.catroid.content.Scope
-import org.catrobat.catroid.content.eventids.WhenVariableChangedEventId
 import org.catrobat.catroid.devices.multiplayer.MultiplayerInterface
 import org.catrobat.catroid.formulaeditor.Formula
 import org.catrobat.catroid.formulaeditor.FormulaElement
@@ -72,8 +71,8 @@ class SetVariableAction : TemporalAction() {
 
     private fun fireVariableChanged() {
         val sprite = scope?.sprite ?: return
-        val name = userVariable?.name ?: return
-        sprite.look.fire(EventWrapper(WhenVariableChangedEventId(name), false))
+        val variable = userVariable ?: return
+        if (variable.name != null) sprite.look.fire(EventWrapper(variable.changedEventId(), false))
     }
 
     val multiplayerDevice: MultiplayerInterface?

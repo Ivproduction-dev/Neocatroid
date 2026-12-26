@@ -39,10 +39,7 @@ public class FirestoreChangedTrigger {
 	private final Formula base;
 	private final Sprite sprite;
 
-	private ListenerRegistration registration;
-
-	private volatile boolean firstValueReceived = false;
-	private volatile boolean pendingFire = false;
+	private FirebaseSubscription subscription;
 
 	FirestoreChangedTrigger(Formula path, Formula base, Sprite sprite) {
 		this.path = path;
@@ -51,6 +48,7 @@ public class FirestoreChangedTrigger {
 	}
 
 	void startListening() {
+		stopListening();
 		if (sprite == null) {
 			return;
 		}
@@ -64,6 +62,8 @@ public class FirestoreChangedTrigger {
 			}
 
 			boolean isDocument = pathStr.split("/").length % 2 == 0;
+			FirebaseSubscription active = new FirebaseSubscription();
+			ListenerRegistration registration;
 
 			if (isDocument) {
 				registration = FirestoreManager.INSTANCE.observeDocument(baseStr, pathStr, (snapshot, error) -> {
@@ -71,7 +71,7 @@ public class FirestoreChangedTrigger {
 						Log.e(TAG, "Firestore document listener error: " + error.getMessage());
 						return;
 					}
-					onSnapshotReceived();
+					active.changed();
 				});
 			} else {
 				registration = FirestoreManager.INSTANCE.observeCollection(baseStr, pathStr, (snapshot, error) -> {
@@ -79,25 +79,20 @@ public class FirestoreChangedTrigger {
 						Log.e(TAG, "Firestore collection listener error: " + error.getMessage());
 						return;
 					}
-					onSnapshotReceived();
+					active.changed();
 				});
+			}
+			if (registration != null) {
+				active.attach(registration::remove);
+				subscription = active;
 			}
 		} catch (InterpretationException e) {
 			Log.e(TAG, Log.getStackTraceString(e));
 		}
 	}
 
-	private void onSnapshotReceived() {
-		if (!firstValueReceived) {
-			firstValueReceived = true;
-			return;
-		}
-		pendingFire = true;
-	}
-
 	void evaluateAndTriggerActions() {
-		if (pendingFire && sprite.look != null) {
-			pendingFire = false;
+		if (subscription != null && sprite.look != null && subscription.consumeChange()) {
 			EventWrapper eventWrapper = new EventWrapper(
 					new WhenFirestoreChangedEventId(path, base), false);
 			sprite.look.fire(eventWrapper);
@@ -105,12 +100,10 @@ public class FirestoreChangedTrigger {
 	}
 
 	void stopListening() {
-		if (registration != null) {
-			registration.remove();
+		if (subscription != null) {
+			subscription.stop();
+			subscription = null;
 		}
-		registration = null;
-		firstValueReceived = false;
-		pendingFire = false;
 	}
 
 	@Override

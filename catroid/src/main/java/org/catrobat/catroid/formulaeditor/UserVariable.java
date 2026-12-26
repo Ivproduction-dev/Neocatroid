@@ -23,6 +23,7 @@
 package org.catrobat.catroid.formulaeditor;
 
 import com.danvexteam.lunoscript_annotations.LunoClass;
+import org.catrobat.catroid.content.eventids.WhenVariableChangedEventId;
 
 import org.catrobat.catroid.utils.PasswordHash;
 
@@ -38,6 +39,7 @@ public class UserVariable implements Serializable, UserData<Object> {
 	private int initialIndex = -1;
 	private UUID deviceValueKey;
 	private transient Object value;
+	private transient WhenVariableChangedEventId changedEvent;
 	private transient boolean visible = true;
 	private transient boolean dummy = false;
 	private String lockHash;
@@ -60,11 +62,19 @@ public class UserVariable implements Serializable, UserData<Object> {
 	}
 
 	public UserVariable(UserVariable variable) {
+		this(variable, UUID.randomUUID());
+	}
+
+	private UserVariable(UserVariable variable, UUID key) {
 		this.name = variable.name;
 		this.value = variable.value;
-		this.deviceValueKey = UUID.randomUUID();
+		this.deviceValueKey = key;
 		this.lockHash = variable.lockHash;
 		this.lockSalt = variable.lockSalt;
+	}
+
+	public UserVariable copyForClone() {
+		return new UserVariable(this, getDeviceKey());
 	}
 
 	public int getInitialIndex() {
@@ -83,6 +93,14 @@ public class UserVariable implements Serializable, UserData<Object> {
 	@Override
 	public void setName(String name) {
 		this.name = name;
+		changedEvent = null;
+	}
+
+	public WhenVariableChangedEventId changedEventId() {
+		if (changedEvent == null) {
+			changedEvent = new WhenVariableChangedEventId(name);
+		}
+		return changedEvent;
 	}
 
 	@Override

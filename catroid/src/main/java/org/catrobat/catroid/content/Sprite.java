@@ -136,6 +136,16 @@ public class Sprite implements Nameable, Serializable {
 	private String name;
 	private boolean global = false;
 	private List<Script> scriptList = new ArrayList<>();
+	private static final java.util.concurrent.atomic.AtomicInteger scriptRevision = new java.util.concurrent.atomic.AtomicInteger();
+	private static final java.util.concurrent.atomic.AtomicInteger nameRevision = new java.util.concurrent.atomic.AtomicInteger();
+
+	public static int getScriptRevision() {
+		return scriptRevision.get();
+	}
+
+	public static int getNameRevision() {
+		return nameRevision.get();
+	}
 	private List<LookData> lookList = new ArrayList<>();
 	private List<SoundInfo> soundList = new ArrayList<>();
 	private List<NfcTagData> nfcTagList = new ArrayList<>();
@@ -499,6 +509,7 @@ public class Sprite implements Nameable, Serializable {
 	}
 
 	public void resetDrawingState() {
+		if (runningStitch != null) runningStitch.deactivate();
 		penConfiguration = new PenConfiguration();
 		plot = new Plot();
 		runningStitch = new RunningStitch();
@@ -528,15 +539,44 @@ public class Sprite implements Nameable, Serializable {
 		resetDrawingState();
 	}
 
+	public void stopDatabaseTriggers() {
+		stopFirebaseChangedTriggers();
+		stopFirebaseChildChangedTriggers();
+		stopFirestoreChangedTriggers();
+	}
+
 	public void invalidate() {
+		stopDatabaseTriggers();
+		if (runningStitch != null) runningStitch.deactivate();
 		idToEventThreadMap = null;
 		conditionScriptTriggers = null;
 		touchingSpriteTriggers = null;
 		intervalScriptTriggers = null;
 		firebaseChangedTriggers = null;
+		firebaseChildChangedTriggers = null;
+		firestoreChangedTriggers = null;
 		penConfiguration = null;
 		plot = null;
 		runningStitch = null;
+	}
+
+	public void initializeCloneTriggers() {
+		boolean condition = false, touch = false, interval = false;
+		boolean firebase = false, child = false, firestore = false;
+		for (Script script : scriptList) {
+			condition |= script instanceof WhenConditionScript || script instanceof WhenTimeReachedScript;
+			touch |= script instanceof WhenTouchingSpriteScript || script instanceof WhenTouchingSpriteByNameScript;
+			interval |= script instanceof WhenIntervalScript;
+			firebase |= script instanceof WhenFirebaseChangedScript;
+			child |= script instanceof WhenFirebaseChildChangedScript;
+			firestore |= script instanceof WhenFirestoreChangedScript;
+		}
+		if (condition) initConditionScriptTriggers();
+		if (touch) initTouchingSpriteTriggers();
+		if (interval) initIntervalScriptTriggers();
+		if (firebase) initFirebaseChangedTriggers();
+		if (child) initFirebaseChildChangedTriggers();
+		if (firestore) initFirestoreChangedTriggers();
 	}
 
 	public void initConditionScriptTriggers() {
@@ -662,8 +702,7 @@ public class Sprite implements Nameable, Serializable {
 				Formula bucket = brick.getFormulaWithBrickField(Brick.BrickField.FIREBASE_TRIGGER_BUCKET);
 				Formula path = brick.getFormulaWithBrickField(Brick.BrickField.FIREBASE_TRIGGER_PATH);
 				FirebaseChangedTrigger trigger = new FirebaseChangedTrigger(bucket, path, this);
-				firebaseChangedTriggers.add(trigger);
-				trigger.startListening();
+				if (firebaseChangedTriggers.add(trigger)) trigger.startListening();
 			}
 		}
 	}
@@ -696,8 +735,7 @@ public class Sprite implements Nameable, Serializable {
 				Formula path = brick.getFormulaWithBrickField(Brick.BrickField.FIREBASE_TRIGGER_PATH);
 				FirebaseChildChangedTrigger trigger = new FirebaseChildChangedTrigger(
 						bucket, path, brick.getEventTypeSelection(), this);
-				firebaseChildChangedTriggers.add(trigger);
-				trigger.startListening();
+				if (firebaseChildChangedTriggers.add(trigger)) trigger.startListening();
 			}
 		}
 	}
@@ -729,8 +767,7 @@ public class Sprite implements Nameable, Serializable {
 				Formula path = brick.getFormulaWithBrickField(Brick.BrickField.FIRESTORE_TRIGGER_PATH);
 				Formula base = brick.getFormulaWithBrickField(Brick.BrickField.FIRESTORE_BASE);
 				FirestoreChangedTrigger trigger = new FirestoreChangedTrigger(path, base, this);
-				firestoreChangedTriggers.add(trigger);
-				trigger.startListening();
+				if (firestoreChangedTriggers.add(trigger)) trigger.startListening();
 			}
 		}
 	}
@@ -759,6 +796,7 @@ public class Sprite implements Nameable, Serializable {
 		for (Script script : scriptList) {
 			createThreadAndAddToEventMap(script);
 		}
+		scriptRevision.incrementAndGet();
 		look.fire(new EventWrapper(new EventId(startType), false));
 	}
 
@@ -852,6 +890,7 @@ public class Sprite implements Nameable, Serializable {
 
 	public void setName(String name) {
 		this.name = name;
+		nameRevision.incrementAndGet();
 	}
 
 	public boolean isGlobal() {
@@ -865,18 +904,21 @@ public class Sprite implements Nameable, Serializable {
 	public void addScript(Script script) {
 		if (script != null && !scriptList.contains(script)) {
 			scriptList.add(script);
+			scriptRevision.incrementAndGet();
 		}
 	}
 
 	public void prependScript(Script script) {
 		if (script != null && !scriptList.contains(script)) {
 			scriptList.add(0, script);
+			scriptRevision.incrementAndGet();
 		}
 	}
 
 	public void addScript(int index, Script script) {
 		if (script != null && !scriptList.contains(script)) {
 			scriptList.add(index, script);
+			scriptRevision.incrementAndGet();
 		}
 	}
 
@@ -906,10 +948,13 @@ public class Sprite implements Nameable, Serializable {
 
 	public void removeAllScripts() {
 		scriptList.clear();
+		scriptRevision.incrementAndGet();
 	}
 
 	public boolean removeScript(Script script) {
-		return scriptList.remove(script);
+		if (!scriptList.remove(script)) return false;
+		scriptRevision.incrementAndGet();
+		return true;
 	}
 
 	public List<LookData> getLookList() {

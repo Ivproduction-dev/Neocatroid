@@ -29,7 +29,6 @@ import org.catrobat.catroid.common.CatroidService
 import org.catrobat.catroid.common.ServiceProvider
 import org.catrobat.catroid.content.EventWrapper
 import org.catrobat.catroid.content.Scope
-import org.catrobat.catroid.content.eventids.WhenVariableChangedEventId
 import org.catrobat.catroid.devices.multiplayer.MultiplayerInterface
 import org.catrobat.catroid.formulaeditor.Formula
 import org.catrobat.catroid.formulaeditor.UserVariable
@@ -74,8 +73,8 @@ class ChangeVariableAction : Action() {
 
     private fun fireVariableChanged() {
         val sprite = scope?.sprite ?: return
-        val name = userVariable?.name ?: return
-        sprite.look.fire(EventWrapper(WhenVariableChangedEventId(name), false))
+        val variable = userVariable ?: return
+        if (variable.name != null) sprite.look.fire(EventWrapper(variable.changedEventId(), false))
     }
 
     fun getMultiplayerDevice(): MultiplayerInterface? = ServiceProvider.getService(CatroidService.BLUETOOTH_DEVICE_SERVICE).getDevice(BluetoothDevice.MULTIPLAYER)

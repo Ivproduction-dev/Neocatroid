@@ -45,9 +45,10 @@ public class ThreadScheduler {
 	public static final int RUNNING = 0;
 	public static final int SUSPENDED = 1;
 
-	private Array<ScriptSequenceAction> startQueue = new Array<>(4);
-	private Array<Action> stopQueue = new Array<>(2);
-	private Actor actor;
+	private final Array<ScriptSequenceAction> startQueue = new Array<>(4);
+	private final Array<Action> stopQueue = new Array<>(2);
+	private final Actor actor;
+	private java.util.IdentityHashMap<Action, Integer> stopCounts;
 	@SchedulerState
 	private int state = RUNNING;
 	private long lastProfiledFrame = -1L;
@@ -56,13 +57,17 @@ public class ThreadScheduler {
 		this.actor = actor;
 	}
 
+	public boolean hasWork() {
+		return actor.getActions().size != 0 || startQueue.size != 0 || stopQueue.size != 0;
+	}
+
     public void tick(float delta) {
         Array<Action> actions = actor.getActions();
         if (actions.size == 0 && startQueue.size == 0 && stopQueue.size == 0) {
             return;
         }
 
-        startThreadsInStartQueue();
+        if (startQueue.size != 0) startThreadsInStartQueue();
         if (org.catrobat.catroid.utils.PerformanceTracker.enabled) {
             long frame = org.catrobat.catroid.utils.PerformanceTracker.currentFrameSequence();
             if (frame != lastProfiledFrame) {
@@ -96,7 +101,28 @@ public class ThreadScheduler {
 		if (stopQueue.size == 0) {
 			return;
 		}
-		actions.removeAll(stopQueue, true);
+		if (stopQueue.size == 1) {
+			actions.removeValue(stopQueue.first(), true);
+		} else if (stopQueue.size < 8 || actions.size < 8) {
+			actions.removeAll(stopQueue, true);
+		} else {
+			// Match Array.removeAll(identity=true): each stop removes one occurrence.
+			if (stopCounts == null) stopCounts = new java.util.IdentityHashMap<>();
+			for (int i = 0; i < stopQueue.size; i++) {
+				Action action = stopQueue.get(i);
+				stopCounts.put(action, stopCounts.getOrDefault(action, 0) + 1);
+			}
+			int write = 0;
+			for (int i = 0; i < actions.size; i++) {
+				Action action = actions.get(i);
+				Integer count = stopCounts.get(action);
+				if (count == null) actions.set(write++, action);
+				else if (count == 1) stopCounts.remove(action);
+				else stopCounts.put(action, count - 1);
+			}
+			actions.truncate(write);
+			stopCounts.clear();
+		}
 		for (int i = 0; i < stopQueue.size; i++) {
 			Action action = stopQueue.get(i);
 			if (action instanceof ScriptSequenceActionWithWaiter) {

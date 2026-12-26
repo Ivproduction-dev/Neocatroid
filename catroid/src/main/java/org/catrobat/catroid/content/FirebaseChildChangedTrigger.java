@@ -48,11 +48,7 @@ public class FirebaseChildChangedTrigger {
 	private final int eventType;
 	private final Sprite sprite;
 
-	private DatabaseReference ref;
-	private ChildEventListener listener;
-
-	private volatile boolean firstEventReceived = false;
-	private volatile boolean pendingFire = false;
+	private FirebaseSubscription subscription;
 
 	FirebaseChildChangedTrigger(Formula bucket, Formula path, int eventType, Sprite sprite) {
 		this.bucket = bucket;
@@ -62,6 +58,7 @@ public class FirebaseChildChangedTrigger {
 	}
 
 	void startListening() {
+		stopListening();
 		if (sprite == null) {
 			return;
 		}
@@ -70,7 +67,14 @@ public class FirebaseChildChangedTrigger {
 			String url = bucket.interpretString(scope);
 			String key = path.interpretString(scope);
 
+			FirebaseSubscription active = new FirebaseSubscription();
 			ChildEventListener childListener = new ChildEventListener() {
+				private void onChildEvent(int event) {
+					if (eventType == EVENT_ANY || eventType == event) {
+						active.changed();
+					}
+				}
+
 				@Override
 				public void onChildAdded(DataSnapshot snapshot, String previousChildName) {
 					onChildEvent(EVENT_ADDED);
@@ -95,31 +99,18 @@ public class FirebaseChildChangedTrigger {
 					Log.e(TAG, "Firebase child listener cancelled: " + error.getMessage());
 				}
 			};
-			listener = childListener;
-			ref = FireBaseManager.INSTANCE.observeChild(url, key, childListener);
+			DatabaseReference ref = FireBaseManager.INSTANCE.observeChild(url, key, childListener);
+			if (ref != null) {
+				active.attach(() -> ref.removeEventListener(childListener));
+				subscription = active;
+			}
 		} catch (InterpretationException e) {
 			Log.e(TAG, Log.getStackTraceString(e));
 		}
 	}
 
-	private void onChildEvent(int event) {
-		if (!matches(event)) {
-			return;
-		}
-		if (!firstEventReceived) {
-			firstEventReceived = true;
-			return;
-		}
-		pendingFire = true;
-	}
-
-	private boolean matches(int event) {
-		return eventType == EVENT_ANY || eventType == event;
-	}
-
 	void evaluateAndTriggerActions() {
-		if (pendingFire && sprite.look != null) {
-			pendingFire = false;
+		if (subscription != null && sprite.look != null && subscription.consumeChange()) {
 			EventWrapper eventWrapper = new EventWrapper(
 					new WhenFirebaseChildChangedEventId(bucket, path, eventType), false);
 			sprite.look.fire(eventWrapper);
@@ -127,13 +118,10 @@ public class FirebaseChildChangedTrigger {
 	}
 
 	void stopListening() {
-		if (ref != null && listener != null) {
-			ref.removeEventListener(listener);
+		if (subscription != null) {
+			subscription.stop();
+			subscription = null;
 		}
-		ref = null;
-		listener = null;
-		firstEventReceived = false;
-		pendingFire = false;
 	}
 
 	@Override

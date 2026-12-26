@@ -56,9 +56,17 @@ public class UserList implements Serializable, UserData<List<Object>> {
 	}
 
 	public UserList(UserList userList) {
+		this(userList, UUID.randomUUID());
+	}
+
+	private UserList(UserList userList, UUID key) {
 		this.name = userList.name;
 		this.list = new ArrayList<>(userList.list);
-		this.deviceListKey = UUID.randomUUID();
+		this.deviceListKey = key;
+	}
+
+	public UserList copyForClone() {
+		return new UserList(this, getDeviceKey());
 	}
 
 	public int getInitialIndex() {

@@ -38,6 +38,17 @@ class Plot
     }
 
     private var isPlotting = false
+    private var firstUse: Runnable? = null
+
+    fun whenUsed(callback: Runnable?) {
+        firstUse = callback
+        if (!drawQueue.isEmpty) markUsed()
+    }
+
+    private fun markUsed() {
+        firstUse?.run()
+        firstUse = null
+    }
     private var dataPointLists = ArrayList<ArrayList<PointF>>()
     private var drawQueue = Queue<Queue<PointF>>()
 
@@ -58,11 +69,13 @@ class Plot
     }
 
     fun startNewPlotLine(){
+        markUsed()
         trimOldLinesIfNeeded()
         dataPointLists.add(ArrayList())
         drawQueue.addLast(Queue())
     }
     fun startNewPlotLine(point : PointF){
+        markUsed()
         trimOldLinesIfNeeded()
         dataPointLists.add(arrayListOf(point))
         drawQueue.addLast(Queue())
