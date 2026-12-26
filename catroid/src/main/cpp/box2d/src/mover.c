@@ -1,9 +1,8 @@
 // SPDX-FileCopyrightText: 2025 Erin Catto
 // SPDX-License-Identifier: MIT
 
-#include "constants.h"
-
 #include "box2d/collision.h"
+#include "box2d/constants.h"
 
 b2PlaneSolverResult b2SolvePlanes( b2Vec2 targetDelta, b2CollisionPlane* planes, int count )
 {
@@ -23,22 +22,15 @@ b2PlaneSolverResult b2SolvePlanes( b2Vec2 targetDelta, b2CollisionPlane* planes,
 		{
 			b2CollisionPlane* plane = planes + planeIndex;
 
-			// Add slop to prevent jitter
 			float separation = b2PlaneSeparation( plane->plane, delta ) + B2_LINEAR_SLOP;
-			// if (separation > 0.0f)
-			//{
-			//	continue;
-			// }
 
 			float push = -separation;
 
-			// Clamp accumulated push
 			float accumulatedPush = plane->push;
 			plane->push = b2ClampFloat( plane->push + push, 0.0f, plane->pushLimit );
 			push = plane->push - accumulatedPush;
 			delta = b2MulAdd( delta, push, plane->plane.normal );
 
-			// Track maximum push for convergence
 			totalPush += b2AbsFloat( push );
 		}
 
@@ -49,7 +41,7 @@ b2PlaneSolverResult b2SolvePlanes( b2Vec2 targetDelta, b2CollisionPlane* planes,
 	}
 
 	return (b2PlaneSolverResult){
-		.translation = delta,
+		.delta = delta,
 		.iterationCount = iteration,
 	};
 }

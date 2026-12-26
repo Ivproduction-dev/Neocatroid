@@ -43,6 +43,12 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Test Box2D and JNI
+        run: |
+          cmake -S catroid/src/test/cpp -B "$RUNNER_TEMP/box2d-tests" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/box2d-tests" --parallel 4
+          ctest --test-dir "$RUNNER_TEMP/box2d-tests" --output-on-failure
+
       - name: Set up Android SDK packages
         shell: bash
         run: |

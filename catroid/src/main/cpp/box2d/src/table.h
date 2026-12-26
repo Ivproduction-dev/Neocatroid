@@ -3,15 +3,29 @@
 
 #pragma once
 
+#include "box2d/base.h"
+
 #include <stdbool.h>
 #include <stdint.h>
 
 #define B2_SHAPE_PAIR_KEY( K1, K2 ) K1 < K2 ? (uint64_t)K1 << 32 | (uint64_t)K2 : (uint64_t)K2 << 32 | (uint64_t)K1
 
+B2_FORCE_INLINE uint64_t b2KeyHash( uint64_t key )
+{
+
+	uint64_t h = key;
+	h ^= h >> 33;
+	h *= 0xff51afd7ed558ccduLL;
+	h ^= h >> 33;
+	h *= 0xc4ceb9fe1a85ec53uLL;
+	h ^= h >> 33;
+	return h;
+}
+
 typedef struct b2SetItem
 {
 	uint64_t key;
-	uint32_t hash;
+
 } b2SetItem;
 
 typedef struct b2HashSet
@@ -26,12 +40,21 @@ void b2DestroySet( b2HashSet* set );
 
 void b2ClearSet( b2HashSet* set );
 
-// Returns true if key was already in set
 bool b2AddKey( b2HashSet* set, uint64_t key );
 
-// Returns true if the key was found
 bool b2RemoveKey( b2HashSet* set, uint64_t key );
 
 bool b2ContainsKey( const b2HashSet* set, uint64_t key );
+bool b2ContainsHashedKey( const b2HashSet* set, uint64_t key, uint64_t hash );
 
 int b2GetHashSetBytes( b2HashSet* set );
+
+static inline int b2GetSetCount( b2HashSet* set )
+{
+	return set->count;
+}
+
+static inline int b2GetSetCapacity( b2HashSet* set )
+{
+	return set->capacity;
+}

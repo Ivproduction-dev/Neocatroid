@@ -124,21 +124,10 @@ if(NEO_WITH_JOLT)
     target_link_libraries(neo3d_jolt PRIVATE Jolt ${log-lib})
 endif()
 
-#
-# Box2D 3.1.1 (2D physics backend v2) + JNI bridge
-#
-
-set(CMAKE_C_STANDARD 17)
-set(CMAKE_C_STANDARD_REQUIRED ON)
-
-file(GLOB BOX2D_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/box2d/src/*.c)
-
-add_library(neo2d_box2d SHARED neo2d_box2d.cpp ${BOX2D_SOURCES})
-target_include_directories(neo2d_box2d PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/box2d/include
-    ${CMAKE_CURRENT_SOURCE_DIR}/box2d/src)
-target_compile_options(neo2d_box2d PRIVATE -O3)
-target_link_libraries(neo2d_box2d PRIVATE ${log-lib})
+add_subdirectory(box2d)
+add_library(neo2d_box2d SHARED neo2d_box2d.cpp)
+target_compile_options(neo2d_box2d PRIVATE -O3 -ffp-contract=off)
+target_link_libraries(neo2d_box2d PRIVATE box2d ${log-lib})
 
 add_library(net_udp SHARED net_udp.cpp)
 target_compile_options(net_udp PRIVATE -O3)

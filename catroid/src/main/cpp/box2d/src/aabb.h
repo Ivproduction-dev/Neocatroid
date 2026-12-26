@@ -3,12 +3,11 @@
 
 #pragma once
 
+#include "box2d/math_functions.h"
 #include "box2d/types.h"
 
-// Ray cast an AABB
 b2CastOutput b2AABB_RayCast( b2AABB a, b2Vec2 p1, b2Vec2 p2 );
 
-// Get surface area of an AABB (the perimeter length)
 static inline float b2Perimeter( b2AABB a )
 {
 	float wx = a.upperBound.x - a.lowerBound.x;
@@ -16,8 +15,6 @@ static inline float b2Perimeter( b2AABB a )
 	return 2.0f * ( wx + wy );
 }
 
-/// Enlarge a to contain b
-/// @return true if the AABB grew
 static inline bool b2EnlargeAABB( b2AABB* a, b2AABB b )
 {
 	bool changed = false;
@@ -46,4 +43,14 @@ static inline bool b2EnlargeAABB( b2AABB* a, b2AABB b )
 	}
 
 	return changed;
+}
+
+static inline b2AABB b2OffsetAABB( b2AABB box, b2Pos origin )
+{
+	b2AABB result;
+	result.lowerBound.x = b2RoundDownFloat( origin.x + (double)box.lowerBound.x );
+	result.lowerBound.y = b2RoundDownFloat( origin.y + (double)box.lowerBound.y );
+	result.upperBound.x = b2RoundUpFloat( origin.x + (double)box.upperBound.x );
+	result.upperBound.y = b2RoundUpFloat( origin.y + (double)box.upperBound.y );
+	return result;
 }

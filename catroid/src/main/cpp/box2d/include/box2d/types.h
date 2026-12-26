@@ -6,482 +6,312 @@
 #include "base.h"
 #include "collision.h"
 #include "id.h"
-#include "math_functions.h"
+#include "math_types.h"
 
 #include <stdbool.h>
 #include <stdint.h>
 
 #define B2_DEFAULT_CATEGORY_BITS 1
+
 #define B2_DEFAULT_MASK_BITS UINT64_MAX
 
-/// Task interface
-/// This is prototype for a Box2D task. Your task system is expected to invoke the Box2D task with these arguments.
-/// The task spans a range of the parallel-for: [startIndex, endIndex)
-/// The worker index must correctly identify each worker in the user thread pool, expected in [0, workerCount).
-/// A worker must only exist on only one thread at a time and is analogous to the thread index.
-/// The task context is the context pointer sent from Box2D when it is enqueued.
-/// The startIndex and endIndex are expected in the range [0, itemCount) where itemCount is the argument to b2EnqueueTaskCallback
-/// below. Box2D expects startIndex < endIndex and will execute a loop like this:
-///
-/// @code{.c}
-/// for (int i = startIndex; i < endIndex; ++i)
-/// {
-/// 	DoWork();
-/// }
-/// @endcode
-/// @ingroup world
-typedef void b2TaskCallback( int startIndex, int endIndex, uint32_t workerIndex, void* taskContext );
+typedef void b2TaskCallbackFcn( void* taskContext );
 
-/// These functions can be provided to Box2D to invoke a task system. These are designed to work well with enkiTS.
-/// Returns a pointer to the user's task object. May be nullptr. A nullptr indicates to Box2D that the work was executed
-/// serially within the callback and there is no need to call b2FinishTaskCallback.
-/// The itemCount is the number of Box2D work items that are to be partitioned among workers by the user's task system.
-/// This is essentially a parallel-for. The minRange parameter is a suggestion of the minimum number of items to assign
-/// per worker to reduce overhead. For example, suppose the task is small and that itemCount is 16. A minRange of 8 suggests
-/// that your task system should split the work items among just two workers, even if you have more available.
-/// In general the range [startIndex, endIndex) send to b2TaskCallback should obey:
-/// endIndex - startIndex >= minRange
-/// The exception of course is when itemCount < minRange.
-/// @ingroup world
-typedef void* b2EnqueueTaskCallback( b2TaskCallback* task, int itemCount, int minRange, void* taskContext, void* userContext );
+typedef void* b2EnqueueTaskCallbackFcn( b2TaskCallbackFcn* task, void* taskContext,
+										void* userContext );
 
-/// Finishes a user task object that wraps a Box2D task.
-/// @ingroup world
-typedef void b2FinishTaskCallback( void* userTask, void* userContext );
+typedef void b2FinishTaskCallbackFcn( void* userTask, void* userContext );
 
-/// Optional friction mixing callback. This intentionally provides no context objects because this is called
-/// from a worker thread.
-/// @warning This function should not attempt to modify Box2D state or user application state.
-/// @ingroup world
-typedef float b2FrictionCallback( float frictionA, int userMaterialIdA, float frictionB, int userMaterialIdB );
+typedef float b2FrictionCallbackFcn( float frictionA, uint64_t userMaterialIdA, float frictionB,
+									 uint64_t userMaterialIdB );
 
-/// Optional restitution mixing callback. This intentionally provides no context objects because this is called
-/// from a worker thread.
-/// @warning This function should not attempt to modify Box2D state or user application state.
-/// @ingroup world
-typedef float b2RestitutionCallback( float restitutionA, int userMaterialIdA, float restitutionB, int userMaterialIdB );
+typedef float b2RestitutionCallbackFcn( float restitutionA, uint64_t userMaterialIdA,
+										float restitutionB, uint64_t userMaterialIdB );
 
-/// Result from b2World_RayCastClosest
-/// If there is initial overlap the fraction and normal will be zero while the point is an arbitrary point in the overlap region.
-/// @ingroup world
 typedef struct b2RayResult
 {
+
 	b2ShapeId shapeId;
-	b2Vec2 point;
+
+	b2Pos point;
+
 	b2Vec2 normal;
+
 	float fraction;
+
 	int nodeVisits;
+
 	int leafVisits;
+
 	bool hit;
 } b2RayResult;
 
-/// World definition used to create a simulation world.
-/// Must be initialized using b2DefaultWorldDef().
-/// @ingroup world
+typedef struct b2Capacity
+{
+
+	int staticShapeCount;
+
+	int dynamicShapeCount;
+
+	int staticBodyCount;
+
+	int dynamicBodyCount;
+
+	int contactCount;
+
+	int arenaByteCount;
+} b2Capacity;
+
 typedef struct b2WorldDef
 {
-	/// Gravity vector. Box2D has no up-vector defined.
+
 	b2Vec2 gravity;
 
-	/// Restitution speed threshold, usually in m/s. Collisions above this
-	/// speed have restitution applied (will bounce).
 	float restitutionThreshold;
 
-	/// Threshold speed for hit events. Usually meters per second.
+	int restitutionIterations;
+
+	bool enableRestitutionPropagation;
+
 	float hitEventThreshold;
 
-	/// Contact stiffness. Cycles per second. Increasing this increases the speed of overlap recovery, but can introduce jitter.
 	float contactHertz;
 
-	/// Contact bounciness. Non-dimensional. You can speed up overlap recovery by decreasing this with
-	/// the trade-off that overlap resolution becomes more energetic.
 	float contactDampingRatio;
 
-	/// This parameter controls how fast overlap is resolved and usually has units of meters per second. This only
-	/// puts a cap on the resolution speed. The resolution speed is increased by increasing the hertz and/or
-	/// decreasing the damping ratio.
-	float maxContactPushSpeed;
+	float contactSpeed;
 
-	/// Maximum linear speed. Usually meters per second.
 	float maximumLinearSpeed;
 
-	/// Optional mixing callback for friction. The default uses sqrt(frictionA * frictionB).
-	b2FrictionCallback* frictionCallback;
+	b2FrictionCallbackFcn* frictionCallback;
 
-	/// Optional mixing callback for restitution. The default uses max(restitutionA, restitutionB).
-	b2RestitutionCallback* restitutionCallback;
+	b2RestitutionCallbackFcn* restitutionCallback;
 
-	/// Can bodies go to sleep to improve performance
 	bool enableSleep;
 
-	/// Enable continuous collision
 	bool enableContinuous;
 
-	/// Number of workers to use with the provided task system. Box2D performs best when using only
-	/// performance cores and accessing a single L2 cache. Efficiency cores and hyper-threading provide
-	/// little benefit and may even harm performance.
-	/// @note Box2D does not create threads. This is the number of threads your applications has created
-	/// that you are allocating to b2World_Step.
-	/// @warning Do not modify the default value unless you are also providing a task system and providing
-	/// task callbacks (enqueueTask and finishTask).
 	int workerCount;
 
-	/// Function to spawn tasks
-	b2EnqueueTaskCallback* enqueueTask;
+	b2EnqueueTaskCallbackFcn* enqueueTask;
 
-	/// Function to finish a task
-	b2FinishTaskCallback* finishTask;
+	b2FinishTaskCallbackFcn* finishTask;
 
-	/// User context that is provided to enqueueTask and finishTask
 	void* userTaskContext;
 
-	/// User data
 	void* userData;
 
-	/// Used internally to detect a valid definition. DO NOT SET.
+	b2Capacity capacity;
+
 	int internalValue;
 } b2WorldDef;
 
-/// Use this to initialize your world definition
-/// @ingroup world
 B2_API b2WorldDef b2DefaultWorldDef( void );
 
-/// The body simulation type.
-/// Each body is one of these three types. The type determines how the body behaves in the simulation.
-/// @ingroup body
 typedef enum b2BodyType
 {
-	/// zero mass, zero velocity, may be manually moved
+
 	b2_staticBody = 0,
 
-	/// zero mass, velocity set by user, moved by solver
 	b2_kinematicBody = 1,
 
-	/// positive mass, velocity determined by forces, moved by solver
 	b2_dynamicBody = 2,
 
-	/// number of body types
 	b2_bodyTypeCount,
 } b2BodyType;
 
-/// A body definition holds all the data needed to construct a rigid body.
-/// You can safely re-use body definitions. Shapes are added to a body after construction.
-/// Body definitions are temporary objects used to bundle creation parameters.
-/// Must be initialized using b2DefaultBodyDef().
-/// @ingroup body
+typedef struct b2MotionLocks
+{
+
+	bool linearX;
+
+	bool linearY;
+
+	bool angularZ;
+} b2MotionLocks;
+
 typedef struct b2BodyDef
 {
-	/// The body type: static, kinematic, or dynamic.
+
 	b2BodyType type;
 
-	/// The initial world position of the body. Bodies should be created with the desired position.
-	/// @note Creating bodies at the origin and then moving them nearly doubles the cost of body creation, especially
-	/// if the body is moved after shapes have been added.
-	b2Vec2 position;
+	b2Pos position;
 
-	/// The initial world rotation of the body. Use b2MakeRot() if you have an angle.
 	b2Rot rotation;
 
-	/// The initial linear velocity of the body's origin. Usually in meters per second.
 	b2Vec2 linearVelocity;
 
-	/// The initial angular velocity of the body. Radians per second.
 	float angularVelocity;
 
-	/// Linear damping is used to reduce the linear velocity. The damping parameter
-	/// can be larger than 1 but the damping effect becomes sensitive to the
-	/// time step when the damping parameter is large.
-	/// Generally linear damping is undesirable because it makes objects move slowly
-	/// as if they are floating.
 	float linearDamping;
 
-	/// Angular damping is used to reduce the angular velocity. The damping parameter
-	/// can be larger than 1.0f but the damping effect becomes sensitive to the
-	/// time step when the damping parameter is large.
-	/// Angular damping can be use slow down rotating bodies.
 	float angularDamping;
 
-	/// Scale the gravity applied to this body. Non-dimensional.
 	float gravityScale;
 
-	/// Sleep speed threshold, default is 0.05 meters per second
 	float sleepThreshold;
 
-	/// Optional body name for debugging. Up to 31 characters (excluding null termination)
+	float safetyFactor;
+
 	const char* name;
 
-	/// Use this to store application specific body data.
 	void* userData;
 
-	/// Set this flag to false if this body should never fall asleep.
+	b2MotionLocks motionLocks;
+
 	bool enableSleep;
 
-	/// Is this body initially awake or sleeping?
 	bool isAwake;
 
-	/// Should this body be prevented from rotating? Useful for characters.
-	bool fixedRotation;
-
-	/// Treat this body as high speed object that performs continuous collision detection
-	/// against dynamic and kinematic bodies, but not other bullet bodies.
-	/// @warning Bullets should be used sparingly. They are not a solution for general dynamic-versus-dynamic
-	/// continuous collision. They may interfere with joint constraints.
 	bool isBullet;
 
-	/// Used to disable a body. A disabled body does not move or collide.
 	bool isEnabled;
 
-	/// This allows this body to bypass rotational speed limits. Should only be used
-	/// for circular objects, like wheels.
 	bool allowFastRotation;
 
-	/// Used internally to detect a valid definition. DO NOT SET.
+	bool enableContactRecycling;
+
 	int internalValue;
 } b2BodyDef;
 
-/// Use this to initialize your body definition
-/// @ingroup body
 B2_API b2BodyDef b2DefaultBodyDef( void );
 
-/// This is used to filter collision on shapes. It affects shape-vs-shape collision
-/// and shape-versus-query collision (such as b2World_CastRay).
-/// @ingroup shape
 typedef struct b2Filter
 {
-	/// The collision category bits. Normally you would just set one bit. The category bits should
-	/// represent your application object types. For example:
-	/// @code{.cpp}
-	/// enum MyCategories
-	/// {
-	///    Static  = 0x00000001,
-	///    Dynamic = 0x00000002,
-	///    Debris  = 0x00000004,
-	///    Player  = 0x00000008,
-	///    // etc
-	/// };
-	/// @endcode
+
 	uint64_t categoryBits;
 
-	/// The collision mask bits. This states the categories that this
-	/// shape would accept for collision.
-	/// For example, you may want your player to only collide with static objects
-	/// and other players.
-	/// @code{.c}
-	/// maskBits = Static | Player;
-	/// @endcode
 	uint64_t maskBits;
 
-	/// Collision groups allow a certain group of objects to never collide (negative)
-	/// or always collide (positive). A group index of zero has no effect. Non-zero group filtering
-	/// always wins against the mask bits.
-	/// For example, you may want ragdolls to collide with other ragdolls but you don't want
-	/// ragdoll self-collision. In this case you would give each ragdoll a unique negative group index
-	/// and apply that group index to all shapes on the ragdoll.
 	int groupIndex;
 } b2Filter;
 
-/// Use this to initialize your filter
-/// @ingroup shape
 B2_API b2Filter b2DefaultFilter( void );
 
-/// The query filter is used to filter collisions between queries and shapes. For example,
-/// you may want a ray-cast representing a projectile to hit players and the static environment
-/// but not debris.
-/// @ingroup shape
 typedef struct b2QueryFilter
 {
-	/// The collision category bits of this query. Normally you would just set one bit.
+
 	uint64_t categoryBits;
 
-	/// The collision mask bits. This states the shape categories that this
-	/// query would accept for collision.
 	uint64_t maskBits;
 } b2QueryFilter;
 
-/// Use this to initialize your query filter
-/// @ingroup shape
 B2_API b2QueryFilter b2DefaultQueryFilter( void );
 
-/// Shape type
-/// @ingroup shape
 typedef enum b2ShapeType
 {
-	/// A circle with an offset
+
 	b2_circleShape,
 
-	/// A capsule is an extruded circle
 	b2_capsuleShape,
 
-	/// A line segment
 	b2_segmentShape,
 
-	/// A convex polygon
 	b2_polygonShape,
 
-	/// A line segment owned by a chain shape
 	b2_chainSegmentShape,
 
-	/// The number of shape types
 	b2_shapeTypeCount
 } b2ShapeType;
 
-/// Surface materials allow chain shapes to have per segment surface properties.
-/// @ingroup shape
 typedef struct b2SurfaceMaterial
 {
-	/// The Coulomb (dry) friction coefficient, usually in the range [0,1].
+
 	float friction;
 
-	/// The coefficient of restitution (bounce) usually in the range [0,1].
-	/// https://en.wikipedia.org/wiki/Coefficient_of_restitution
 	float restitution;
 
-	/// The rolling resistance usually in the range [0,1].
 	float rollingResistance;
 
-	/// The tangent speed for conveyor belts
 	float tangentSpeed;
 
-	/// User material identifier. This is passed with query results and to friction and restitution
-	/// combining functions. It is not used internally.
-	int userMaterialId;
+	uint64_t userMaterialId;
 
-	/// Custom debug draw color.
 	uint32_t customColor;
 } b2SurfaceMaterial;
 
-/// Use this to initialize your surface material
-/// @ingroup shape
 B2_API b2SurfaceMaterial b2DefaultSurfaceMaterial( void );
 
-/// Used to create a shape.
-/// This is a temporary object used to bundle shape creation parameters. You may use
-/// the same shape definition to create multiple shapes.
-/// Must be initialized using b2DefaultShapeDef().
-/// @ingroup shape
 typedef struct b2ShapeDef
 {
-	/// Use this to store application specific shape data.
+
 	void* userData;
 
-	/// The surface material for this shape.
 	b2SurfaceMaterial material;
 
-	/// The density, usually in kg/m^2.
-	/// This is not part of the surface material because this is for the interior, which may have
-	/// other considerations, such as being hollow. For example a wood barrel may be hollow or full of water.
 	float density;
 
-	/// Collision filtering data.
 	b2Filter filter;
 
-	/// A sensor shape generates overlap events but never generates a collision response.
-	/// Sensors do not have continuous collision. Instead, use a ray or shape cast for those scenarios.
-	/// Sensors still contribute to the body mass if they have non-zero density.
-	/// @note Sensor events are disabled by default.
-	/// @see enableSensorEvents
+	bool enableCustomFiltering;
+
 	bool isSensor;
 
-	/// Enable sensor events for this shape. This applies to sensors and non-sensors. False by default, even for sensors.
 	bool enableSensorEvents;
 
-	/// Enable contact events for this shape. Only applies to kinematic and dynamic bodies. Ignored for sensors. False by default.
 	bool enableContactEvents;
 
-	/// Enable hit events for this shape. Only applies to kinematic and dynamic bodies. Ignored for sensors. False by default.
 	bool enableHitEvents;
 
-	/// Enable pre-solve contact events for this shape. Only applies to dynamic bodies. These are expensive
-	/// and must be carefully handled due to threading. Ignored for sensors.
 	bool enablePreSolveEvents;
 
-	/// When shapes are created they will scan the environment for collision the next time step. This can significantly slow down
-	/// static body creation when there are many static shapes.
-	/// This is flag is ignored for dynamic and kinematic shapes which always invoke contact creation.
 	bool invokeContactCreation;
 
-	/// Should the body update the mass properties when this shape is created. Default is true.
 	bool updateBodyMass;
 
-	/// Used internally to detect a valid definition. DO NOT SET.
 	int internalValue;
 } b2ShapeDef;
 
-/// Use this to initialize your shape definition
-/// @ingroup shape
 B2_API b2ShapeDef b2DefaultShapeDef( void );
 
-/// Used to create a chain of line segments. This is designed to eliminate ghost collisions with some limitations.
-/// - chains are one-sided
-/// - chains have no mass and should be used on static bodies
-/// - chains have a counter-clockwise winding order (normal points right of segment direction)
-/// - chains are either a loop or open
-/// - a chain must have at least 4 points
-/// - the distance between any two points must be greater than B2_LINEAR_SLOP
-/// - a chain shape should not self intersect (this is not validated)
-/// - an open chain shape has NO COLLISION on the first and final edge
-/// - you may overlap two open chains on their first three and/or last three points to get smooth collision
-/// - a chain shape creates multiple line segment shapes on the body
-/// https://en.wikipedia.org/wiki/Polygonal_chain
-/// Must be initialized using b2DefaultChainDef().
-/// @warning Do not use chain shapes unless you understand the limitations. This is an advanced feature.
-/// @ingroup shape
 typedef struct b2ChainDef
 {
-	/// Use this to store application specific shape data.
+
 	void* userData;
 
-	/// An array of at least 4 points. These are cloned and may be temporary.
 	const b2Vec2* points;
 
-	/// The point count, must be 4 or more.
-	int count;
+	int pointCount;
 
-	/// Surface materials for each segment. These are cloned.
+	b2Vec2 ghost1;
+
+	b2Vec2 ghost2;
+
 	const b2SurfaceMaterial* materials;
 
-	/// The material count. Must be 1 or count. This allows you to provide one
-	/// material for all segments or a unique material per segment.
 	int materialCount;
 
-	/// Contact filtering data.
 	b2Filter filter;
 
-	/// Indicates a closed chain formed by connecting the first and last points
 	bool isLoop;
 
-	/// Enable sensors to detect this chain. False by default.
 	bool enableSensorEvents;
 
-	/// Used internally to detect a valid definition. DO NOT SET.
 	int internalValue;
 } b2ChainDef;
 
-/// Use this to initialize your chain definition
-/// @ingroup shape
 B2_API b2ChainDef b2DefaultChainDef( void );
 
-//! @cond
-/// Profiling data. Times are in milliseconds.
 typedef struct b2Profile
 {
 	float step;
 	float pairs;
 	float collide;
 	float solve;
-	float mergeIslands;
-	float prepareStages;
-	float solveConstraints;
+	float solverSetup;
+	float constraints;
 	float prepareConstraints;
 	float integrateVelocities;
 	float warmStart;
 	float solveImpulses;
 	float integratePositions;
 	float relaxImpulses;
-	float applyRestitution;
+	float restitution;
 	float storeImpulses;
 	float splitIslands;
 	float transforms;
+	float sensorHits;
+	float jointEvents;
 	float hitEvents;
 	float refit;
 	float bullets;
@@ -489,9 +319,9 @@ typedef struct b2Profile
 	float sensors;
 } b2Profile;
 
-/// Counters that give details of the simulation size.
 typedef struct b2Counters
 {
+	size_t byteCount;
 	int bodyCount;
 	int shapeCount;
 	int contactCount;
@@ -500,733 +330,436 @@ typedef struct b2Counters
 	int stackUsed;
 	int staticTreeHeight;
 	int treeHeight;
-	int byteCount;
 	int taskCount;
-	int colorCounts[12];
-} b2Counters;
-//! @endcond
+	int colorCounts[24];
 
-/// Joint type enumeration
-///
-/// This is useful because all joint types use b2JointId and sometimes you
-/// want to get the type of a joint.
-/// @ingroup joint
+	int awakeContactCount;
+
+	int recycledContactCount;
+
+} b2Counters;
+
 typedef enum b2JointType
 {
 	b2_distanceJoint,
 	b2_filterJoint,
 	b2_motorJoint,
-	b2_mouseJoint,
+	b2_moverJoint,
+	b2_pogoJoint,
 	b2_prismaticJoint,
 	b2_revoluteJoint,
 	b2_weldJoint,
 	b2_wheelJoint,
 } b2JointType;
 
-/// Distance joint definition
-///
-/// This requires defining an anchor point on both
-/// bodies and the non-zero distance of the distance joint. The definition uses
-/// local anchor points so that the initial configuration can violate the
-/// constraint slightly. This helps when saving and loading a game.
-/// @ingroup distance_joint
-typedef struct b2DistanceJointDef
+typedef struct b2JointDef
 {
-	/// The first attached body
-	b2BodyId bodyIdA;
 
-	/// The second attached body
-	b2BodyId bodyIdB;
-
-	/// The local anchor point relative to bodyA's origin
-	b2Vec2 localAnchorA;
-
-	/// The local anchor point relative to bodyB's origin
-	b2Vec2 localAnchorB;
-
-	/// The rest length of this joint. Clamped to a stable minimum value.
-	float length;
-
-	/// Enable the distance constraint to behave like a spring. If false
-	/// then the distance joint will be rigid, overriding the limit and motor.
-	bool enableSpring;
-
-	/// The spring linear stiffness Hertz, cycles per second
-	float hertz;
-
-	/// The spring linear damping ratio, non-dimensional
-	float dampingRatio;
-
-	/// Enable/disable the joint limit
-	bool enableLimit;
-
-	/// Minimum length. Clamped to a stable minimum value.
-	float minLength;
-
-	/// Maximum length. Must be greater than or equal to the minimum length.
-	float maxLength;
-
-	/// Enable/disable the joint motor
-	bool enableMotor;
-
-	/// The maximum motor force, usually in newtons
-	float maxMotorForce;
-
-	/// The desired motor speed, usually in meters per second
-	float motorSpeed;
-
-	/// Set this flag to true if the attached bodies should collide
-	bool collideConnected;
-
-	/// User data pointer
 	void* userData;
 
-	/// Used internally to detect a valid definition. DO NOT SET.
+	b2BodyId bodyIdA;
+
+	b2BodyId bodyIdB;
+
+	b2Transform localFrameA;
+
+	b2Transform localFrameB;
+
+	float forceThreshold;
+
+	float torqueThreshold;
+
+	float constraintHertz;
+
+	float constraintDampingRatio;
+
+	float drawScale;
+
+	bool collideConnected;
+
+} b2JointDef;
+
+typedef struct b2DistanceJointDef
+{
+
+	b2JointDef base;
+
+	float length;
+
+	bool enableSpring;
+
+	float lowerSpringForce;
+
+	float upperSpringForce;
+
+	float hertz;
+
+	float dampingRatio;
+
+	bool enableLimit;
+
+	float minLength;
+
+	float maxLength;
+
+	bool enableMotor;
+
+	float maxMotorForce;
+
+	float motorSpeed;
+
 	int internalValue;
 } b2DistanceJointDef;
 
-/// Use this to initialize your joint definition
-/// @ingroup distance_joint
 B2_API b2DistanceJointDef b2DefaultDistanceJointDef( void );
 
-/// A motor joint is used to control the relative motion between two bodies
-///
-/// A typical usage is to control the movement of a dynamic body with respect to the ground.
-/// @ingroup motor_joint
-typedef struct b2MotorJointDef
-{
-	/// The first attached body
-	b2BodyId bodyIdA;
-
-	/// The second attached body
-	b2BodyId bodyIdB;
-
-	/// Position of bodyB minus the position of bodyA, in bodyA's frame
-	b2Vec2 linearOffset;
-
-	/// The bodyB angle minus bodyA angle in radians
-	float angularOffset;
-
-	/// The maximum motor force in newtons
-	float maxForce;
-
-	/// The maximum motor torque in newton-meters
-	float maxTorque;
-
-	/// Position correction factor in the range [0,1]
-	float correctionFactor;
-
-	/// Set this flag to true if the attached bodies should collide
-	bool collideConnected;
-
-	/// User data pointer
-	void* userData;
-
-	/// Used internally to detect a valid definition. DO NOT SET.
-	int internalValue;
-} b2MotorJointDef;
-
-/// Use this to initialize your joint definition
-/// @ingroup motor_joint
-B2_API b2MotorJointDef b2DefaultMotorJointDef( void );
-
-/// A mouse joint is used to make a point on a body track a specified world point.
-///
-/// This a soft constraint and allows the constraint to stretch without
-/// applying huge forces. This also applies rotation constraint heuristic to improve control.
-/// @ingroup mouse_joint
-typedef struct b2MouseJointDef
-{
-	/// The first attached body. This is assumed to be static.
-	b2BodyId bodyIdA;
-
-	/// The second attached body.
-	b2BodyId bodyIdB;
-
-	/// The initial target point in world space
-	b2Vec2 target;
-
-	/// Stiffness in hertz
-	float hertz;
-
-	/// Damping ratio, non-dimensional
-	float dampingRatio;
-
-	/// Maximum force, typically in newtons
-	float maxForce;
-
-	/// Set this flag to true if the attached bodies should collide.
-	bool collideConnected;
-
-	/// User data pointer
-	void* userData;
-
-	/// Used internally to detect a valid definition. DO NOT SET.
-	int internalValue;
-} b2MouseJointDef;
-
-/// Use this to initialize your joint definition
-/// @ingroup mouse_joint
-B2_API b2MouseJointDef b2DefaultMouseJointDef( void );
-
-/// A filter joint is used to disable collision between two specific bodies.
-///
-/// @ingroup filter_joint
 typedef struct b2FilterJointDef
 {
-	/// The first attached body.
-	b2BodyId bodyIdA;
 
-	/// The second attached body.
-	b2BodyId bodyIdB;
+	b2JointDef base;
 
-	/// User data pointer
-	void* userData;
-
-	/// Used internally to detect a valid definition. DO NOT SET.
 	int internalValue;
 } b2FilterJointDef;
 
-/// Use this to initialize your joint definition
-/// @ingroup filter_joint
 B2_API b2FilterJointDef b2DefaultFilterJointDef( void );
 
-/// Prismatic joint definition
-///
-/// This requires defining a line of motion using an axis and an anchor point.
-/// The definition uses local anchor points and a local axis so that the initial
-/// configuration can violate the constraint slightly. The joint translation is zero
-/// when the local anchor points coincide in world space.
-/// @ingroup prismatic_joint
-typedef struct b2PrismaticJointDef
+typedef struct b2MotorJointDef
 {
-	/// The first attached body
-	b2BodyId bodyIdA;
 
-	/// The second attached body
-	b2BodyId bodyIdB;
+	b2JointDef base;
 
-	/// The local anchor point relative to bodyA's origin
-	b2Vec2 localAnchorA;
+	b2Vec2 linearVelocity;
 
-	/// The local anchor point relative to bodyB's origin
-	b2Vec2 localAnchorB;
+	float maxVelocityForce;
 
-	/// The local translation unit axis in bodyA
-	b2Vec2 localAxisA;
+	float angularVelocity;
 
-	/// The constrained angle between the bodies: bodyB_angle - bodyA_angle
-	float referenceAngle;
+	float maxVelocityTorque;
 
-	/// The target translation for the joint in meters. The spring-damper will drive
-	/// to this translation.
-	float targetTranslation;
+	float linearHertz;
 
-	/// Enable a linear spring along the prismatic joint axis
-	bool enableSpring;
+	float linearDampingRatio;
 
-	/// The spring stiffness Hertz, cycles per second
+	float maxSpringForce;
+
+	float angularHertz;
+
+	float angularDampingRatio;
+
+	float maxSpringTorque;
+
+	int internalValue;
+} b2MotorJointDef;
+
+B2_API b2MotorJointDef b2DefaultMotorJointDef( void );
+
+typedef struct b2MoverJointDef
+{
+
+	b2JointDef base;
+
+	b2Vec2 linearVelocity;
+
+	b2Vec2 maxVelocityForce;
+
+	int internalValue;
+} b2MoverJointDef;
+
+B2_API b2MoverJointDef b2DefaultMoverJointDef( void );
+
+typedef struct b2PogoJointDef
+{
+
+	b2JointDef base;
+
+	b2Vec2 normal;
+
 	float hertz;
 
-	/// The spring damping ratio, non-dimensional
 	float dampingRatio;
 
-	/// Enable/disable the joint limit
+	float restLength;
+
+	float maxTensionForce;
+
+	float maxCompressionForce;
+
+	float impulse;
+
+	float velocity;
+
+	int internalValue;
+} b2PogoJointDef;
+
+B2_API b2PogoJointDef b2DefaultPogoJointDef( void );
+
+typedef struct b2PrismaticJointDef
+{
+
+	b2JointDef base;
+
+	bool enableSpring;
+
+	float hertz;
+
+	float dampingRatio;
+
+	float targetTranslation;
+
 	bool enableLimit;
 
-	/// The lower translation limit
 	float lowerTranslation;
 
-	/// The upper translation limit
 	float upperTranslation;
 
-	/// Enable/disable the joint motor
 	bool enableMotor;
 
-	/// The maximum motor force, typically in newtons
 	float maxMotorForce;
 
-	/// The desired motor speed, typically in meters per second
 	float motorSpeed;
 
-	/// Set this flag to true if the attached bodies should collide
-	bool collideConnected;
-
-	/// User data pointer
-	void* userData;
-
-	/// Used internally to detect a valid definition. DO NOT SET.
 	int internalValue;
 } b2PrismaticJointDef;
 
-/// Use this to initialize your joint definition
-/// @ingroupd prismatic_joint
 B2_API b2PrismaticJointDef b2DefaultPrismaticJointDef( void );
 
-/// Revolute joint definition
-///
-/// This requires defining an anchor point where the bodies are joined.
-/// The definition uses local anchor points so that the
-/// initial configuration can violate the constraint slightly. You also need to
-/// specify the initial relative angle for joint limits. This helps when saving
-/// and loading a game.
-/// The local anchor points are measured from the body's origin
-/// rather than the center of mass because:
-/// 1. you might not know where the center of mass will be
-/// 2. if you add/remove shapes from a body and recompute the mass, the joints will be broken
-/// @ingroup revolute_joint
 typedef struct b2RevoluteJointDef
 {
-	/// The first attached body
-	b2BodyId bodyIdA;
 
-	/// The second attached body
-	b2BodyId bodyIdB;
+	b2JointDef base;
 
-	/// The local anchor point relative to bodyA's origin
-	b2Vec2 localAnchorA;
-
-	/// The local anchor point relative to bodyB's origin
-	b2Vec2 localAnchorB;
-
-	/// The bodyB angle minus bodyA angle in the reference state (radians).
-	/// This defines the zero angle for the joint limit.
-	float referenceAngle;
-
-	/// The target angle for the joint in radians. The spring-damper will drive
-	/// to this angle.
 	float targetAngle;
 
-	/// Enable a rotational spring on the revolute hinge axis
 	bool enableSpring;
 
-	/// The spring stiffness Hertz, cycles per second
 	float hertz;
 
-	/// The spring damping ratio, non-dimensional
 	float dampingRatio;
 
-	/// A flag to enable joint limits
 	bool enableLimit;
 
-	/// The lower angle for the joint limit in radians. Minimum of -0.99*pi radians.
 	float lowerAngle;
 
-	/// The upper angle for the joint limit in radians. Maximum of 0.99*pi radians.
 	float upperAngle;
 
-	/// A flag to enable the joint motor
 	bool enableMotor;
 
-	/// The maximum motor torque, typically in newton-meters
 	float maxMotorTorque;
 
-	/// The desired motor speed in radians per second
 	float motorSpeed;
 
-	/// Scale the debug draw
-	float drawSize;
-
-	/// Set this flag to true if the attached bodies should collide
-	bool collideConnected;
-
-	/// User data pointer
-	void* userData;
-
-	/// Used internally to detect a valid definition. DO NOT SET.
 	int internalValue;
 } b2RevoluteJointDef;
 
-/// Use this to initialize your joint definition.
-/// @ingroup revolute_joint
 B2_API b2RevoluteJointDef b2DefaultRevoluteJointDef( void );
 
-/// Weld joint definition
-///
-/// A weld joint connect to bodies together rigidly. This constraint provides springs to mimic
-/// soft-body simulation.
-/// @note The approximate solver in Box2D cannot hold many bodies together rigidly
-/// @ingroup weld_joint
 typedef struct b2WeldJointDef
 {
-	/// The first attached body
-	b2BodyId bodyIdA;
 
-	/// The second attached body
-	b2BodyId bodyIdB;
+	b2JointDef base;
 
-	/// The local anchor point relative to bodyA's origin
-	b2Vec2 localAnchorA;
-
-	/// The local anchor point relative to bodyB's origin
-	b2Vec2 localAnchorB;
-
-	/// The bodyB angle minus bodyA angle in the reference state (radians)
-	/// todo maybe make this a b2Rot
-	float referenceAngle;
-
-	/// Linear stiffness expressed as Hertz (cycles per second). Use zero for maximum stiffness.
 	float linearHertz;
 
-	/// Angular stiffness as Hertz (cycles per second). Use zero for maximum stiffness.
 	float angularHertz;
 
-	/// Linear damping ratio, non-dimensional. Use 1 for critical damping.
 	float linearDampingRatio;
 
-	/// Linear damping ratio, non-dimensional. Use 1 for critical damping.
 	float angularDampingRatio;
 
-	/// Set this flag to true if the attached bodies should collide
-	bool collideConnected;
-
-	/// User data pointer
-	void* userData;
-
-	/// Used internally to detect a valid definition. DO NOT SET.
 	int internalValue;
 } b2WeldJointDef;
 
-/// Use this to initialize your joint definition
-/// @ingroup weld_joint
 B2_API b2WeldJointDef b2DefaultWeldJointDef( void );
 
-/// Wheel joint definition
-///
-/// This requires defining a line of motion using an axis and an anchor point.
-/// The definition uses local  anchor points and a local axis so that the initial
-/// configuration can violate the constraint slightly. The joint translation is zero
-/// when the local anchor points coincide in world space.
-/// @ingroup wheel_joint
 typedef struct b2WheelJointDef
 {
-	/// The first attached body
-	b2BodyId bodyIdA;
 
-	/// The second attached body
-	b2BodyId bodyIdB;
+	b2JointDef base;
 
-	/// The local anchor point relative to bodyA's origin
-	b2Vec2 localAnchorA;
-
-	/// The local anchor point relative to bodyB's origin
-	b2Vec2 localAnchorB;
-
-	/// The local translation unit axis in bodyA
-	b2Vec2 localAxisA;
-
-	/// Enable a linear spring along the local axis
 	bool enableSpring;
 
-	/// Spring stiffness in Hertz
 	float hertz;
 
-	/// Spring damping ratio, non-dimensional
 	float dampingRatio;
 
-	/// Enable/disable the joint linear limit
 	bool enableLimit;
 
-	/// The lower translation limit
 	float lowerTranslation;
 
-	/// The upper translation limit
 	float upperTranslation;
 
-	/// Enable/disable the joint rotational motor
 	bool enableMotor;
 
-	/// The maximum motor torque, typically in newton-meters
 	float maxMotorTorque;
 
-	/// The desired motor speed in radians per second
 	float motorSpeed;
 
-	/// Set this flag to true if the attached bodies should collide
-	bool collideConnected;
-
-	/// User data pointer
-	void* userData;
-
-	/// Used internally to detect a valid definition. DO NOT SET.
 	int internalValue;
 } b2WheelJointDef;
 
-/// Use this to initialize your joint definition
-/// @ingroup wheel_joint
 B2_API b2WheelJointDef b2DefaultWheelJointDef( void );
 
-/// The explosion definition is used to configure options for explosions. Explosions
-/// consider shape geometry when computing the impulse.
-/// @ingroup world
 typedef struct b2ExplosionDef
 {
-	/// Mask bits to filter shapes
+
 	uint64_t maskBits;
 
-	/// The center of the explosion in world space
-	b2Vec2 position;
+	b2Pos position;
 
-	/// The radius of the explosion
 	float radius;
 
-	/// The falloff distance beyond the radius. Impulse is reduced to zero at this distance.
 	float falloff;
 
-	/// Impulse per unit length. This applies an impulse according to the shape perimeter that
-	/// is facing the explosion. Explosions only apply to circles, capsules, and polygons. This
-	/// may be negative for implosions.
 	float impulsePerLength;
 } b2ExplosionDef;
 
-/// Use this to initialize your explosion definition
-/// @ingroup world
 B2_API b2ExplosionDef b2DefaultExplosionDef( void );
 
-/**
- * @defgroup events Events
- * World event types.
- *
- * Events are used to collect events that occur during the world time step. These events
- * are then available to query after the time step is complete. This is preferable to callbacks
- * because Box2D uses multithreaded simulation.
- *
- * Also when events occur in the simulation step it may be problematic to modify the world, which is
- * often what applications want to do when events occur.
- *
- * With event arrays, you can scan the events in a loop and modify the world. However, you need to be careful
- * that some event data may become invalid. There are several samples that show how to do this safely.
- *
- * @{
- */
-
-/// A begin touch event is generated when a shape starts to overlap a sensor shape.
 typedef struct b2SensorBeginTouchEvent
 {
-	/// The id of the sensor shape
+
 	b2ShapeId sensorShapeId;
 
-	/// The id of the dynamic shape that began touching the sensor shape
 	b2ShapeId visitorShapeId;
 } b2SensorBeginTouchEvent;
 
-/// An end touch event is generated when a shape stops overlapping a sensor shape.
-///	These include things like setting the transform, destroying a body or shape, or changing
-///	a filter. You will also get an end event if the sensor or visitor are destroyed.
-///	Therefore you should always confirm the shape id is valid using b2Shape_IsValid.
 typedef struct b2SensorEndTouchEvent
 {
-	/// The id of the sensor shape
-	///	@warning this shape may have been destroyed
-	///	@see b2Shape_IsValid
+
 	b2ShapeId sensorShapeId;
 
-	/// The id of the dynamic shape that stopped touching the sensor shape
-	///	@warning this shape may have been destroyed
-	///	@see b2Shape_IsValid
 	b2ShapeId visitorShapeId;
 
 } b2SensorEndTouchEvent;
 
-/// Sensor events are buffered in the Box2D world and are available
-/// as begin/end overlap event arrays after the time step is complete.
-/// Note: these may become invalid if bodies and/or shapes are destroyed
 typedef struct b2SensorEvents
 {
-	/// Array of sensor begin touch events
+
 	b2SensorBeginTouchEvent* beginEvents;
 
-	/// Array of sensor end touch events
 	b2SensorEndTouchEvent* endEvents;
 
-	/// The number of begin touch events
 	int beginCount;
 
-	/// The number of end touch events
 	int endCount;
 } b2SensorEvents;
 
-/// A begin touch event is generated when two shapes begin touching.
 typedef struct b2ContactBeginTouchEvent
 {
-	/// Id of the first shape
+
 	b2ShapeId shapeIdA;
 
-	/// Id of the second shape
 	b2ShapeId shapeIdB;
 
-	/// The initial contact manifold. This is recorded before the solver is called,
-	/// so all the impulses will be zero.
-	b2Manifold manifold;
+	b2ContactId contactId;
 } b2ContactBeginTouchEvent;
 
-/// An end touch event is generated when two shapes stop touching.
-///	You will get an end event if you do anything that destroys contacts previous to the last
-///	world step. These include things like setting the transform, destroying a body
-///	or shape, or changing a filter or body type.
 typedef struct b2ContactEndTouchEvent
 {
-	/// Id of the first shape
-	///	@warning this shape may have been destroyed
-	///	@see b2Shape_IsValid
+
 	b2ShapeId shapeIdA;
 
-	/// Id of the second shape
-	///	@warning this shape may have been destroyed
-	///	@see b2Shape_IsValid
 	b2ShapeId shapeIdB;
+
+	b2ContactId contactId;
 } b2ContactEndTouchEvent;
 
-/// A hit touch event is generated when two shapes collide with a speed faster than the hit speed threshold.
-/// This may be reported for speculative contacts that have a confirmed impulse.
 typedef struct b2ContactHitEvent
 {
-	/// Id of the first shape
+
 	b2ShapeId shapeIdA;
 
-	/// Id of the second shape
 	b2ShapeId shapeIdB;
 
-	/// Point where the shapes hit at the beginning of the time step.
-	/// This is a mid-point between the two surfaces. It could be at speculative
-	/// point where the two shapes were not touching at the beginning of the time step.
-	b2Vec2 point;
+	b2ContactId contactId;
 
-	/// Normal vector pointing from shape A to shape B
+	b2Pos point;
+
 	b2Vec2 normal;
 
-	/// The speed the shapes are approaching. Always positive. Typically in meters per second.
 	float approachSpeed;
 } b2ContactHitEvent;
 
-/// Contact events are buffered in the Box2D world and are available
-/// as event arrays after the time step is complete.
-/// Note: these may become invalid if bodies and/or shapes are destroyed
 typedef struct b2ContactEvents
 {
-	/// Array of begin touch events
+
 	b2ContactBeginTouchEvent* beginEvents;
 
-	/// Array of end touch events
 	b2ContactEndTouchEvent* endEvents;
 
-	/// Array of hit events
 	b2ContactHitEvent* hitEvents;
 
-	/// Number of begin touch events
 	int beginCount;
 
-	/// Number of end touch events
 	int endCount;
 
-	/// Number of hit events
 	int hitCount;
 } b2ContactEvents;
 
-/// Body move events triggered when a body moves.
-/// Triggered when a body moves due to simulation. Not reported for bodies moved by the user.
-/// This also has a flag to indicate that the body went to sleep so the application can also
-/// sleep that actor/entity/object associated with the body.
-/// On the other hand if the flag does not indicate the body went to sleep then the application
-/// can treat the actor/entity/object associated with the body as awake.
-/// This is an efficient way for an application to update game object transforms rather than
-/// calling functions such as b2Body_GetTransform() because this data is delivered as a contiguous array
-/// and it is only populated with bodies that have moved.
-/// @note If sleeping is disabled all dynamic and kinematic bodies will trigger move events.
 typedef struct b2BodyMoveEvent
 {
-	b2Transform transform;
-	b2BodyId bodyId;
+
 	void* userData;
+
+	b2WorldTransform transform;
+
+	b2BodyId bodyId;
+
 	bool fellAsleep;
 } b2BodyMoveEvent;
 
-/// Body events are buffered in the Box2D world and are available
-/// as event arrays after the time step is complete.
-/// Note: this data becomes invalid if bodies are destroyed
 typedef struct b2BodyEvents
 {
-	/// Array of move events
+
 	b2BodyMoveEvent* moveEvents;
 
-	/// Number of move events
 	int moveCount;
 } b2BodyEvents;
 
-/// The contact data for two shapes. By convention the manifold normal points
-/// from shape A to shape B.
-/// @see b2Shape_GetContactData() and b2Body_GetContactData()
+typedef struct b2JointEvent
+{
+
+	b2JointId jointId;
+
+	void* userData;
+} b2JointEvent;
+
+typedef struct b2JointEvents
+{
+
+	b2JointEvent* jointEvents;
+
+	int count;
+} b2JointEvents;
+
 typedef struct b2ContactData
 {
+
+	b2ContactId contactId;
+
 	b2ShapeId shapeIdA;
+
 	b2ShapeId shapeIdB;
+
 	b2Manifold manifold;
 } b2ContactData;
 
-/**@}*/
+typedef bool b2CustomFilterCallbackFcn( b2ShapeId shapeIdA, b2ShapeId shapeIdB, void* context );
 
-/// Prototype for a contact filter callback.
-/// This is called when a contact pair is considered for collision. This allows you to
-/// perform custom logic to prevent collision between shapes. This is only called if
-/// one of the two shapes has custom filtering enabled.
-/// Notes:
-/// - this function must be thread-safe
-/// - this is only called if one of the two shapes has enabled custom filtering
-/// - this is called only for awake dynamic bodies
-/// Return false if you want to disable the collision
-/// @see b2ShapeDef
-/// @warning Do not attempt to modify the world inside this callback
-/// @ingroup world
-typedef bool b2CustomFilterFcn( b2ShapeId shapeIdA, b2ShapeId shapeIdB, void* context );
+typedef void b2PreSolveCallbackFcn( b2ShapeId shapeIdA, b2ShapeId shapeIdB, b2Manifold* manifold,
+									void* context );
 
-/// Prototype for a pre-solve callback.
-/// This is called after a contact is updated. This allows you to inspect a
-/// contact before it goes to the solver. If you are careful, you can modify the
-/// contact manifold (e.g. modify the normal).
-/// Notes:
-/// - this function must be thread-safe
-/// - this is only called if the shape has enabled pre-solve events
-/// - this is called only for awake dynamic bodies
-/// - this is not called for sensors
-/// - the supplied manifold has impulse values from the previous step
-/// Return false if you want to disable the contact this step
-/// @warning Do not attempt to modify the world inside this callback
-/// @ingroup world
-typedef bool b2PreSolveFcn( b2ShapeId shapeIdA, b2ShapeId shapeIdB, b2Manifold* manifold, void* context );
+typedef bool b2PreContinuousCallbackFcn( b2ShapeId shapeIdA, b2ShapeId shapeIdB, b2Pos point,
+										 b2Vec2 normal, void* context );
 
-/// Prototype callback for overlap queries.
-/// Called for each shape found in the query.
-/// @see b2World_OverlapABB
-/// @return false to terminate the query.
-/// @ingroup world
-typedef bool b2OverlapResultFcn( b2ShapeId shapeId, void* context );
+typedef bool b2OverlapResultCallbackFcn( b2ShapeId shapeId, void* context );
 
-/// Prototype callback for ray and shape casts.
-/// Called for each shape found in the query. You control how the ray cast
-/// proceeds by returning a float:
-/// return -1: ignore this shape and continue
-/// return 0: terminate the ray cast
-/// return fraction: clip the ray to this point
-/// return 1: don't clip the ray and continue
-/// A cast with initial overlap will return a zero fraction and a zero normal.
-/// @param shapeId the shape hit by the ray
-/// @param point the point of initial intersection
-/// @param normal the normal vector at the point of intersection, zero for a shape cast with initial overlap
-/// @param fraction the fraction along the ray at the point of intersection, zero for a shape cast with initial overlap
-/// @param context the user context
-/// @return -1 to filter, 0 to terminate, fraction to clip the ray for closest hit, 1 to continue
-/// @see b2World_CastRay
-/// @ingroup world
-typedef float b2CastResultFcn( b2ShapeId shapeId, b2Vec2 point, b2Vec2 normal, float fraction, void* context );
+typedef float b2CastResultCallbackFcn( b2ShapeId shapeId, b2Pos point, b2Vec2 normal,
+									   float fraction, void* context );
 
-// Used to collect collision planes for character movers.
-// Return true to continue gathering planes.
-typedef bool b2PlaneResultFcn( b2ShapeId shapeId, const b2PlaneResult* plane, void* context );
+typedef bool b2PlaneResultCallbackFcn( b2ShapeId shapeId, const b2PlaneResult* plane,
+									   void* context );
 
-/// These colors are used for debug draw and mostly match the named SVG colors.
-/// See https://www.rapidtables.com/web/color/index.html
-/// https://johndecember.com/html/spec/colorsvg.html
-/// https://upload.wikimedia.org/wikipedia/commons/2/2b/SVG_Recognized_color_keyword_names.svg
 typedef enum b2HexColor
 {
 	b2_colorAliceBlue = 0xF0F8FF,
@@ -1377,88 +910,113 @@ typedef enum b2HexColor
 	b2_colorBox2DYellow = 0xFFEE8C
 } b2HexColor;
 
-/// This struct holds callbacks you can implement to draw a Box2D world.
-/// This structure should be zero initialized.
-/// @ingroup world
+B2_API b2HexColor b2GetGraphColor( int index );
+
 typedef struct b2DebugDraw
 {
-	/// Draw a closed polygon provided in CCW order.
-	void ( *DrawPolygonFcn )( const b2Vec2* vertices, int vertexCount, b2HexColor color, void* context );
 
-	/// Draw a solid closed polygon provided in CCW order.
-	void ( *DrawSolidPolygonFcn )( b2Transform transform, const b2Vec2* vertices, int vertexCount, float radius, b2HexColor color,
-								void* context );
+	void ( *DrawPolygonFcn )( b2WorldTransform transform, const b2Vec2* vertices, int vertexCount,
+							  b2HexColor color, void* context );
 
-	/// Draw a circle.
-	void ( *DrawCircleFcn )( b2Vec2 center, float radius, b2HexColor color, void* context );
+	void ( *DrawSolidPolygonFcn )( b2WorldTransform transform, const b2Vec2* vertices,
+								   int vertexCount, float radius, b2HexColor color, void* context );
 
-	/// Draw a solid circle.
-	void ( *DrawSolidCircleFcn )( b2Transform transform, float radius, b2HexColor color, void* context );
+	void ( *DrawCircleFcn )( b2Pos center, float radius, b2HexColor color, void* context );
 
-	/// Draw a solid capsule.
-	void ( *DrawSolidCapsuleFcn )( b2Vec2 p1, b2Vec2 p2, float radius, b2HexColor color, void* context );
+	void ( *DrawSolidCircleFcn )( b2WorldTransform transform, b2Vec2 center, float radius,
+								  b2HexColor color, void* context );
 
-	/// Draw a line segment.
-	void ( *DrawSegmentFcn )( b2Vec2 p1, b2Vec2 p2, b2HexColor color, void* context );
+	void ( *DrawSolidCapsuleFcn )( b2Pos p1, b2Pos p2, float radius, b2HexColor color,
+								   void* context );
 
-	/// Draw a transform. Choose your own length scale.
-	void ( *DrawTransformFcn )( b2Transform transform, void* context );
+	void ( *DrawLineFcn )( b2Pos p1, b2Pos p2, b2HexColor color, void* context );
 
-	/// Draw a point.
-	void ( *DrawPointFcn )( b2Vec2 p, float size, b2HexColor color, void* context );
+	void ( *DrawTransformFcn )( b2WorldTransform transform, void* context );
 
-	/// Draw a string in world space
-	void ( *DrawStringFcn )( b2Vec2 p, const char* s, b2HexColor color, void* context );
+	void ( *DrawPointFcn )( b2Pos p, float size, b2HexColor color, void* context );
 
-	/// Bounds to use if restricting drawing to a rectangular region
+	void ( *DrawStringFcn )( b2Pos p, const char* s, b2HexColor color, void* context );
+
+	void ( *DrawBoundsFcn )( b2AABB aabb, b2HexColor color, void* context );
+
 	b2AABB drawingBounds;
 
-	/// Option to restrict drawing to a rectangular region. May suffer from unstable depth sorting.
-	bool useDrawingBounds;
+	float forceScale;
 
-	/// Option to draw shapes
-	bool drawShapes;
+	float jointScale;
 
-	/// Option to draw joints
-	bool drawJoints;
-
-	/// Option to draw additional information for joints
-	bool drawJointExtras;
-
-	/// Option to draw the bounding boxes for shapes
-	bool drawBounds;
-
-	/// Option to draw the mass and center of mass of dynamic bodies
-	bool drawMass;
-
-	/// Option to draw body names
-	bool drawBodyNames;
-
-	/// Option to draw contact points
 	bool drawContacts;
 
-	/// Option to visualize the graph coloring used for contacts and joints
+	bool drawAnchorA;
+
+	bool drawShapes;
+
+	bool drawChainNormals;
+
+	bool drawJoints;
+
+	bool drawJointExtras;
+
+	bool drawBounds;
+
+	bool drawMass;
+
+	bool drawBodyNames;
+
 	bool drawGraphColors;
 
-	/// Option to draw contact normals
-	bool drawContactNormals;
-
-	/// Option to draw contact normal impulses
-	bool drawContactImpulses;
-
-	/// Option to draw contact feature ids
 	bool drawContactFeatures;
 
-	/// Option to draw contact friction impulses
-	bool drawFrictionImpulses;
+	bool drawContactNormals;
 
-	/// Option to draw islands as bounding boxes
+	bool drawContactForces;
+
+	bool drawFrictionForces;
+
 	bool drawIslands;
 
-	/// User context that is passed as an argument to drawing callback functions
 	void* context;
 } b2DebugDraw;
 
-/// Use this to initialize your drawing interface. This allows you to implement a sub-set
-/// of the drawing functions.
 B2_API b2DebugDraw b2DefaultDebugDraw( void );
+
+typedef struct b2Replay b2Replay;
+
+typedef struct b2ReplayInfo
+{
+	int frameCount;
+	int workerCount;
+	float timeStep;
+	int subStepCount;
+	float lengthScale;
+	b2AABB bounds;
+} b2ReplayInfo;
+
+typedef enum b2ReplayQueryType
+{
+	b2_replayQueryOverlapAABB,
+	b2_replayQueryOverlapShape,
+	b2_replayQueryCastRay,
+	b2_replayQueryCastShape,
+	b2_replayQueryCollideMover,
+	b2_replayQueryCastRayClosest,
+	b2_replayQueryCastMover,
+} b2ReplayQueryType;
+
+typedef struct b2ReplayQueryInfo
+{
+	b2ReplayQueryType type;
+	b2QueryFilter filter;
+	b2AABB aabb;
+	b2Pos origin;
+	b2Vec2 translation;
+	int hitCount;
+} b2ReplayQueryInfo;
+
+typedef struct b2ReplayQueryHit
+{
+	b2ShapeId shapeId;
+	b2Pos point;
+	b2Vec2 normal;
+	float fraction;
+} b2ReplayQueryHit;

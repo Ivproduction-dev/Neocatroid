@@ -16,13 +16,6 @@ typedef struct b2ContactSim b2ContactSim;
 typedef struct b2JointSim b2JointSim;
 typedef struct b2World b2World;
 
-typedef struct b2Softness
-{
-	float biasRate;
-	float massScale;
-	float impulseScale;
-} b2Softness;
-
 typedef enum b2SolverStageType
 {
 	b2_stagePrepareJoints,
@@ -45,42 +38,67 @@ typedef enum b2SolverBlockType
 	b2_graphContactBlock
 } b2SolverBlockType;
 
-// Each block of work has a sync index that gets incremented when a worker claims the block. This ensures only a single worker
-// claims a block, yet lets work be distributed dynamically across multiple workers (work stealing). This also reduces contention
-// on a single block index atomic. For non-iterative stages the sync index is simply set to one. For iterative stages (solver
-// iteration) the same block of work is executed once per iteration and the atomic sync index is shared across iterations, so it
-// increases monotonically.
 typedef struct b2SolverBlock
 {
 	int startIndex;
-	int16_t count;
-	int16_t blockType; // b2SolverBlockType
-	// todo consider false sharing of this atomic
-	b2AtomicInt syncIndex;
+	uint16_t count;
+
+	uint8_t blockType;
+	uint8_t colorIndex;
 } b2SolverBlock;
 
-// Each stage must be completed before going to the next stage.
-// Non-iterative stages use a stage instance once while iterative stages re-use the same instance each iteration.
+typedef struct b2SyncBlock
+{
+	b2SolverBlock block;
+	b2AtomicInt syncIndex;
+	char padding[64 - sizeof( b2SolverBlock ) - sizeof( b2AtomicInt )];
+} b2SyncBlock;
+
 typedef struct b2SolverStage
 {
+	b2SyncBlock* blocks;
 	b2SolverStageType type;
-	b2SolverBlock* blocks;
 	int blockCount;
-	int colorIndex;
-	// todo consider false sharing of this atomic
+	uint8_t colorIndex;
+	char padding1[64];
 	b2AtomicInt completionCount;
+	char padding2[64];
 } b2SolverStage;
 
-// Context for a time step. Recreated each time step.
+typedef struct b2Softness
+{
+	float biasRate;
+	float massScale;
+	float impulseScale;
+} b2Softness;
+
+typedef struct b2ContactPrepareSpan
+{
+	int start;
+	int count;
+	b2ContactSim* contacts;
+} b2ContactPrepareSpan;
+
+typedef struct b2ContactCollideSpan
+{
+	int start;
+	b2ContactSim* contacts;
+} b2ContactCollideSpan;
+
+typedef struct b2JointPrepareSpan
+{
+	int start;
+	int count;
+	b2JointSim* joints;
+} b2JointPrepareSpan;
+
 typedef struct b2StepContext
 {
-	// time step
+
 	float dt;
 
-	// inverse time step (0 if dt == 0).
 	float inv_dt;
 
-	// sub-step
 	float h;
 	float inv_h;
 
@@ -95,31 +113,27 @@ typedef struct b2StepContext
 	struct b2World* world;
 	struct b2ConstraintGraph* graph;
 
-	// shortcut to body states from awake set
 	b2BodyState* states;
 
-	// shortcut to body sims from awake set
 	b2BodySim* sims;
 
-	// array of all shape ids for shapes that have enlarged AABBs
 	int* enlargedShapes;
 	int enlargedShapeCount;
 
-	// Array of bullet bodies that need continuous collision handling
 	int* bulletBodies;
 	b2AtomicInt bulletBodyCount;
 
-	// joint pointers for simplified parallel-for access.
-	b2JointSim** joints;
+	b2AtomicInt anyRestitution;
 
-	// contact pointers for simplified parallel-for access.
-	// - parallel-for collide with no gaps
-	// - parallel-for prepare and store contacts with NULL gaps for SIMD remainders
-	// despite being an array of pointers, these are contiguous sub-arrays corresponding
-	// to constraint graph colors
-	b2ContactSim** contacts;
+	const b2ContactCollideSpan* collideSpans;
 
-	struct b2ContactConstraintSIMD* simdContactConstraints;
+	void* wideContactConstraints;
+	b2ContactPrepareSpan* contactPrepareSpans;
+	int wideContactCount;
+
+	b2JointPrepareSpan* jointPrepareSpans;
+	int jointCount;
+
 	int activeColorCount;
 	int workerCount;
 
@@ -127,13 +141,15 @@ typedef struct b2StepContext
 	int stageCount;
 	bool enableWarmStarting;
 
-	// todo padding to prevent false sharing
-	char dummy1[64];
+	char padding1[64];
 
-	// sync index (16-bits) | stage type (16-bits)
 	b2AtomicU32 atomicSyncBits;
 
-	char dummy2[64];
+	char padding2[64];
+
+	b2AtomicInt mainClaimed;
+
+	char padding3[64];
 
 } b2StepContext;
 
@@ -152,27 +168,6 @@ static inline b2Softness b2MakeSoft( float hertz, float zeta, float h )
 	float a1 = 2.0f * zeta + h * omega;
 	float a2 = h * omega * a1;
 	float a3 = 1.0f / ( 1.0f + a2 );
-
-	// bias = w / (2 * z + hw)
-	// massScale = hw * (2 * z + hw) / (1 + hw * (2 * z + hw))
-	// impulseScale = 1 / (1 + hw * (2 * z + hw))
-
-	// If z == 0
-	// bias = 1/h
-	// massScale = hw^2 / (1 + hw^2)
-	// impulseScale = 1 / (1 + hw^2)
-
-	// w -> inf
-	// bias = 1/h
-	// massScale = 1
-	// impulseScale = 0
-
-	// if w = pi / 4  * inv_h
-	// massScale = (pi/4)^2 / (1 + (pi/4)^2) = pi^2 / (16 + pi^2) ~= 0.38
-	// impulseScale = 1 / (1 + (pi/4)^2) = 16 / (16 + pi^2) ~= 0.62
-
-	// In all cases:
-	// massScale + impulseScale == 1
 
 	return (b2Softness){
 		.biasRate = omega / a1,

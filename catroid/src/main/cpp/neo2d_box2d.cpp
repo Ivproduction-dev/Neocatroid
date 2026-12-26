@@ -11,6 +11,8 @@
 
 namespace {
 
+static_assert(sizeof(b2Pos) == 2 * sizeof(jfloat));
+
 constexpr int kMaxContactPairs = 1024;
 constexpr int kMaxRayHits = 32;
 constexpr int kMaxBodyShapes = 64;
@@ -59,6 +61,16 @@ b2JointId LoadJoint(jlong handle) {
 
 float Finite(float value, float fallback) {
     return std::isfinite(value) ? value : fallback;
+}
+
+void SetJointFrames(b2JointDef& base, b2BodyId bodyA, b2BodyId bodyB, float anchorX,
+        float anchorY, jboolean collideConnected, b2Rot worldRotation = b2Rot_identity) {
+    const b2WorldTransform frame = {{Finite(anchorX, 0.0f), Finite(anchorY, 0.0f)}, worldRotation};
+    base.bodyIdA = bodyA;
+    base.bodyIdB = bodyB;
+    base.localFrameA = b2InvMulWorldTransforms(b2Body_GetTransform(bodyA), frame);
+    base.localFrameB = b2InvMulWorldTransforms(b2Body_GetTransform(bodyB), frame);
+    base.collideConnected = collideConnected == JNI_TRUE;
 }
 
 b2ShapeDef DefaultShapeDef(float density, float friction, float restitution,
@@ -125,6 +137,8 @@ Java_org_catrobat_catroid_physics_v2_Box2D31Bridge_nCreateWorld(
     try {
         b2WorldDef def = b2DefaultWorldDef();
         def.gravity = {Finite(gravityX, 0.0f), Finite(gravityY, -10.0f)};
+        def.workerCount = 1;
+        def.enableContinuous = true;
         b2WorldId worldId = b2CreateWorld(&def);
         if (B2_IS_NULL(worldId)) {
             return 0;
@@ -186,7 +200,7 @@ Java_org_catrobat_catroid_physics_v2_Box2D31Bridge_nCreateBody(
     def.type = type == 0 ? b2_staticBody : (type == 1 ? b2_kinematicBody : b2_dynamicBody);
     def.position = {Finite(x, 0.0f), Finite(y, 0.0f)};
     def.rotation = b2MakeRot(std::isfinite(angleRad) ? angleRad : 0.0f);
-    def.fixedRotation = fixedRotation == JNI_TRUE;
+    def.motionLocks.angularZ = fixedRotation == JNI_TRUE;
     def.isBullet = bullet == JNI_TRUE;
     def.gravityScale = std::isfinite(gravityScale) ? gravityScale : 1.0f;
     def.linearDamping = linearDamping >= 0.0f && std::isfinite(linearDamping)
@@ -227,7 +241,7 @@ Java_org_catrobat_catroid_physics_v2_Box2D31Bridge_nGetTransform(
             || env->GetArrayLength(outputArray) < 3) {
         return;
     }
-    b2Transform transform = b2Body_GetTransform(bodyId);
+    b2WorldTransform transform = b2Body_GetTransform(bodyId);
     const jfloat output[] = {transform.p.x, transform.p.y, b2Rot_GetAngle(transform.q)};
     env->SetFloatArrayRegion(outputArray, 0, 3, output);
 }
@@ -335,7 +349,9 @@ Java_org_catrobat_catroid_physics_v2_Box2D31Bridge_nSetFixedRotation(
         JNIEnv*, jclass, jlong bodyHandle, jboolean fixed) {
     b2BodyId bodyId = LoadBody(bodyHandle);
     if (!B2_IS_NULL(bodyId)) {
-        b2Body_SetFixedRotation(bodyId, fixed == JNI_TRUE);
+        b2MotionLocks locks = b2Body_GetMotionLocks(bodyId);
+        locks.angularZ = fixed == JNI_TRUE;
+        b2Body_SetMotionLocks(bodyId, locks);
     }
 }
 
@@ -394,7 +410,7 @@ Java_org_catrobat_catroid_physics_v2_Box2D31Bridge_nGetWorldCenter(
             || env->GetArrayLength(outputArray) < 2) {
         return;
     }
-    b2Vec2 center = b2Body_GetWorldCenterOfMass(bodyId);
+    b2Pos center = b2Body_GetWorldCenter(bodyId);
     const jfloat output[] = {center.x, center.y};
     env->SetFloatArrayRegion(outputArray, 0, 2, output);
 }
@@ -524,7 +540,7 @@ Java_org_catrobat_catroid_physics_v2_Box2D31Bridge_nGetAABB(
             || env->GetArrayLength(outputArray) < 4) {
         return;
     }
-    b2AABB aabb = b2Body_ComputeAABB(bodyId);
+    b2AABB aabb = b2Body_ComputeBounds(bodyId);
     const jfloat output[] = {aabb.lowerBound.x, aabb.lowerBound.y,
             aabb.upperBound.x, aabb.upperBound.y};
     env->SetFloatArrayRegion(outputArray, 0, 4, output);
@@ -630,15 +646,15 @@ Java_org_catrobat_catroid_physics_v2_Box2D31Bridge_nCreateDistanceJoint(
         return 0;
     }
     b2DistanceJointDef def = b2DefaultDistanceJointDef();
-    def.bodyIdA = idA;
-    def.bodyIdB = idB;
-    def.localAnchorA = {Finite(anchorAx, 0.0f), Finite(anchorAy, 0.0f)};
-    def.localAnchorB = {Finite(anchorBx, 0.0f), Finite(anchorBy, 0.0f)};
+    def.base.bodyIdA = idA;
+    def.base.bodyIdB = idB;
+    def.base.localFrameA.p = {Finite(anchorAx, 0.0f), Finite(anchorAy, 0.0f)};
+    def.base.localFrameB.p = {Finite(anchorBx, 0.0f), Finite(anchorBy, 0.0f)};
+    def.base.collideConnected = collideConnected == JNI_TRUE;
     def.length = std::isfinite(length) && length > 0.0f ? length : 1.0f;
     def.enableSpring = std::isfinite(hertz) && hertz > 0.0f;
     def.hertz = def.enableSpring ? hertz : 0.0f;
     def.dampingRatio = std::isfinite(dampingRatio) && dampingRatio >= 0.0f ? dampingRatio : 0.0f;
-    def.collideConnected = collideConnected == JNI_TRUE;
     b2JointId jointId = b2CreateDistanceJoint(worldId, &def);
     if (B2_IS_NULL(jointId)) {
         return 0;
@@ -649,8 +665,7 @@ Java_org_catrobat_catroid_physics_v2_Box2D31Bridge_nCreateDistanceJoint(
 extern "C" JNIEXPORT jlong JNICALL
 Java_org_catrobat_catroid_physics_v2_Box2D31Bridge_nCreateRevoluteJoint(
         JNIEnv*, jclass, jlong worldHandle, jlong bodyA, jlong bodyB,
-        jfloat anchorAx, jfloat anchorAy, jfloat anchorBx, jfloat anchorBy,
-        jboolean collideConnected) {
+        jfloat anchorX, jfloat anchorY, jboolean collideConnected) {
     b2WorldId worldId = LoadWorld(worldHandle);
     b2BodyId idA = LoadBody(bodyA);
     b2BodyId idB = LoadBody(bodyB);
@@ -658,13 +673,7 @@ Java_org_catrobat_catroid_physics_v2_Box2D31Bridge_nCreateRevoluteJoint(
         return 0;
     }
     b2RevoluteJointDef def = b2DefaultRevoluteJointDef();
-    def.bodyIdA = idA;
-    def.bodyIdB = idB;
-    def.referenceAngle = b2Rot_GetAngle(b2Body_GetRotation(idB))
-            - b2Rot_GetAngle(b2Body_GetRotation(idA));
-    def.localAnchorA = {Finite(anchorAx, 0.0f), Finite(anchorAy, 0.0f)};
-    def.localAnchorB = {Finite(anchorBx, 0.0f), Finite(anchorBy, 0.0f)};
-    def.collideConnected = collideConnected == JNI_TRUE;
+    SetJointFrames(def.base, idA, idB, anchorX, anchorY, collideConnected);
     b2JointId jointId = b2CreateRevoluteJoint(worldId, &def);
     if (B2_IS_NULL(jointId)) {
         return 0;
@@ -675,8 +684,7 @@ Java_org_catrobat_catroid_physics_v2_Box2D31Bridge_nCreateRevoluteJoint(
 extern "C" JNIEXPORT jlong JNICALL
 Java_org_catrobat_catroid_physics_v2_Box2D31Bridge_nCreatePrismaticJoint(
         JNIEnv*, jclass, jlong worldHandle, jlong bodyA, jlong bodyB,
-        jfloat anchorAx, jfloat anchorAy, jfloat anchorBx, jfloat anchorBy,
-        jfloat axisX, jfloat axisY, jboolean collideConnected) {
+        jfloat anchorX, jfloat anchorY, jfloat axisX, jfloat axisY, jboolean collideConnected) {
     b2WorldId worldId = LoadWorld(worldHandle);
     b2BodyId idA = LoadBody(bodyA);
     b2BodyId idB = LoadBody(bodyB);
@@ -684,19 +692,10 @@ Java_org_catrobat_catroid_physics_v2_Box2D31Bridge_nCreatePrismaticJoint(
         return 0;
     }
     b2PrismaticJointDef def = b2DefaultPrismaticJointDef();
-    def.bodyIdA = idA;
-    def.bodyIdB = idB;
-    def.referenceAngle = b2Rot_GetAngle(b2Body_GetRotation(idB))
-            - b2Rot_GetAngle(b2Body_GetRotation(idA));
-    def.localAnchorA = {Finite(anchorAx, 0.0f), Finite(anchorAy, 0.0f)};
-    def.localAnchorB = {Finite(anchorBx, 0.0f), Finite(anchorBy, 0.0f)};
-    float axisLength = std::sqrt(axisX * axisX + axisY * axisY);
-    if (axisLength > 1e-8f && std::isfinite(axisLength)) {
-        def.localAxisA = {axisX / axisLength, axisY / axisLength};
-    } else {
-        def.localAxisA = {1.0f, 0.0f};
-    }
-    def.collideConnected = collideConnected == JNI_TRUE;
+    const float axisLength = std::hypot(axisX, axisY);
+    const b2Rot axis = axisLength > 1e-8f && std::isfinite(axisLength)
+            ? b2Rot{axisX / axisLength, axisY / axisLength} : b2Body_GetRotation(idA);
+    SetJointFrames(def.base, idA, idB, anchorX, anchorY, collideConnected, axis);
     b2JointId jointId = b2CreatePrismaticJoint(worldId, &def);
     if (B2_IS_NULL(jointId)) {
         return 0;
@@ -707,8 +706,7 @@ Java_org_catrobat_catroid_physics_v2_Box2D31Bridge_nCreatePrismaticJoint(
 extern "C" JNIEXPORT jlong JNICALL
 Java_org_catrobat_catroid_physics_v2_Box2D31Bridge_nCreateWeldJoint(
         JNIEnv*, jclass, jlong worldHandle, jlong bodyA, jlong bodyB,
-        jfloat anchorAx, jfloat anchorAy, jfloat anchorBx, jfloat anchorBy,
-        jboolean collideConnected) {
+        jfloat anchorX, jfloat anchorY, jboolean collideConnected) {
     b2WorldId worldId = LoadWorld(worldHandle);
     b2BodyId idA = LoadBody(bodyA);
     b2BodyId idB = LoadBody(bodyB);
@@ -716,13 +714,7 @@ Java_org_catrobat_catroid_physics_v2_Box2D31Bridge_nCreateWeldJoint(
         return 0;
     }
     b2WeldJointDef def = b2DefaultWeldJointDef();
-    def.bodyIdA = idA;
-    def.bodyIdB = idB;
-    def.referenceAngle = b2Rot_GetAngle(b2Body_GetRotation(idB))
-            - b2Rot_GetAngle(b2Body_GetRotation(idA));
-    def.localAnchorA = {Finite(anchorAx, 0.0f), Finite(anchorAy, 0.0f)};
-    def.localAnchorB = {Finite(anchorBx, 0.0f), Finite(anchorBy, 0.0f)};
-    def.collideConnected = collideConnected == JNI_TRUE;
+    SetJointFrames(def.base, idA, idB, anchorX, anchorY, collideConnected);
     b2JointId jointId = b2CreateWeldJoint(worldId, &def);
     if (B2_IS_NULL(jointId)) {
         return 0;

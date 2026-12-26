@@ -329,16 +329,7 @@ public class V2PhysicsWorld implements IPhysicsWorld {
     public void render(Matrix4 perspectiveMatrix) {
     }
 
-    private final Vector2 localA = new Vector2();
-    private final Vector2 localB = new Vector2();
-
-    private void toLocal(float[] t, float worldX, float worldY, Vector2 out) {
-        float dx = worldX - t[0];
-        float dy = worldY - t[1];
-        float cos = (float) Math.cos(-t[2]);
-        float sin = (float) Math.sin(-t[2]);
-        out.set(dx * cos - dy * sin, dx * sin + dy * cos);
-    }
+    private final Vector2 applicationPoint = new Vector2();
 
     private long createJoint(String jointId, V2PhysicsObject a, V2PhysicsObject b, long jointHandle) {
         if (jointId == null || jointId.isEmpty() || joints.containsKey(jointId)
@@ -361,16 +352,9 @@ public class V2PhysicsWorld implements IPhysicsWorld {
             return false;
         }
         Vector2 anchor = PhysicsWorldConverter.convertCatroidToBox2dVector(worldAnchor);
-        float[] transformA = objA.readTransform();
-        float axisCos = (float) Math.cos(-transformA[2]);
-        float axisSin = (float) Math.sin(-transformA[2]);
-        Vector2 axis = new Vector2(worldAxis.x * axisCos - worldAxis.y * axisSin,
-                worldAxis.x * axisSin + worldAxis.y * axisCos);
-        toLocal(transformA, anchor.x, anchor.y, localA);
-        toLocal(objB.readTransform(), anchor.x, anchor.y, localB);
         return createJoint(jointId, objA, objB, Box2D31Bridge.nCreatePrismaticJoint(worldHandle,
-                objA.getBodyHandle(), objB.getBodyHandle(),
-                localA.x, localA.y, localB.x, localB.y, axis.x, axis.y, false)) != 0;
+                objA.getBodyHandle(), objB.getBodyHandle(), anchor.x, anchor.y,
+                worldAxis.x, worldAxis.y, false)) != 0;
     }
 
     @Override
@@ -382,11 +366,8 @@ public class V2PhysicsWorld implements IPhysicsWorld {
             return false;
         }
         Vector2 anchor = PhysicsWorldConverter.convertCatroidToBox2dVector(worldAnchorPoint);
-        toLocal(objA.readTransform(), anchor.x, anchor.y, localA);
-        toLocal(objB.readTransform(), anchor.x, anchor.y, localB);
         return createJoint(jointId, objA, objB, Box2D31Bridge.nCreateRevoluteJoint(worldHandle,
-                objA.getBodyHandle(), objB.getBodyHandle(),
-                localA.x, localA.y, localB.x, localB.y, false)) != 0;
+                objA.getBodyHandle(), objB.getBodyHandle(), anchor.x, anchor.y, false)) != 0;
     }
 
     @Override
@@ -421,11 +402,8 @@ public class V2PhysicsWorld implements IPhysicsWorld {
             return false;
         }
         Vector2 anchor = PhysicsWorldConverter.convertCatroidToBox2dVector(worldAnchorPoint);
-        toLocal(objA.readTransform(), anchor.x, anchor.y, localA);
-        toLocal(objB.readTransform(), anchor.x, anchor.y, localB);
         return createJoint(jointId, objA, objB, Box2D31Bridge.nCreateWeldJoint(worldHandle,
-                objA.getBodyHandle(), objB.getBodyHandle(),
-                localA.x, localA.y, localB.x, localB.y, false)) != 0;
+                objA.getBodyHandle(), objB.getBodyHandle(), anchor.x, anchor.y, false)) != 0;
     }
 
     @Override
@@ -483,7 +461,7 @@ public class V2PhysicsWorld implements IPhysicsWorld {
         double angle = Math.toRadians(object.getDirection());
         float cos = (float) Math.cos(angle);
         float sin = (float) Math.sin(angle);
-        return localA.set(PhysicsWorldConverter.convertNormalToBox2dCoordinate(
+        return applicationPoint.set(PhysicsWorldConverter.convertNormalToBox2dCoordinate(
                 object.getX() + localPoint.x * cos - localPoint.y * sin),
                 PhysicsWorldConverter.convertNormalToBox2dCoordinate(
                         object.getY() + localPoint.x * sin + localPoint.y * cos));

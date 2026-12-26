@@ -13,7 +13,7 @@ final class Box2D31Bridge {
     static native void nSetGravity(long worldHandle, float x, float y);
 
     static native long nCreateBody(long worldHandle, int type, float x, float y,
-            float angleRad, boolean fixedRotation, boolean bullet, float gravityScale,
+            float angleRad, boolean lockAngularZ, boolean bullet, float gravityScale,
             float linearDamping, float angularDamping);
 
     static native void nDestroyBody(long bodyHandle);
@@ -44,7 +44,7 @@ final class Box2D31Bridge {
 
     static native void nSetGravityScale(long bodyHandle, float scale);
 
-    static native void nSetFixedRotation(long bodyHandle, boolean fixed);
+    static native void nSetFixedRotation(long bodyHandle, boolean lockAngularZ);
 
     static native void nSetBullet(long bodyHandle, boolean bullet);
 
@@ -84,20 +84,18 @@ final class Box2D31Bridge {
             long[] hits);
 
     static native long nCreateDistanceJoint(long worldHandle, long bodyA, long bodyB,
-            float anchorAx, float anchorAy, float anchorBx, float anchorBy,
+            float localAx, float localAy, float localBx, float localBy,
             float length, float hertz, float dampingRatio, boolean collideConnected);
 
     static native long nCreateRevoluteJoint(long worldHandle, long bodyA, long bodyB,
-            float anchorAx, float anchorAy, float anchorBx, float anchorBy,
-            boolean collideConnected);
+            float worldAnchorX, float worldAnchorY, boolean collideConnected);
 
     static native long nCreatePrismaticJoint(long worldHandle, long bodyA, long bodyB,
-            float anchorAx, float anchorAy, float anchorBx, float anchorBy,
-            float axisX, float axisY, boolean collideConnected);
+            float worldAnchorX, float worldAnchorY, float worldAxisX, float worldAxisY,
+            boolean collideConnected);
 
     static native long nCreateWeldJoint(long worldHandle, long bodyA, long bodyB,
-            float anchorAx, float anchorAy, float anchorBx, float anchorBy,
-            boolean collideConnected);
+            float worldAnchorX, float worldAnchorY, boolean collideConnected);
 
     static native void nDestroyJoint(long jointHandle);
 }

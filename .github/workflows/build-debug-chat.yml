@@ -210,6 +210,9 @@ jobs:
             find catroid/build -type f -name '*.apk' -print
             exit 1
           fi
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            unzip -tq "$template_apk" "lib/$abi/libneo2d_box2d.so"
+          done
           mkdir -p artifacts
           cp "$template_apk" artifacts/template_runtime.apk
 

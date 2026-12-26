@@ -1,15 +1,19 @@
 // SPDX-FileCopyrightText: 2023 Erin Catto
 // SPDX-License-Identifier: MIT
 
-#include "constants.h"
 #include "core.h"
 
 #include "box2d/collision.h"
+#include "box2d/constants.h"
 #include "box2d/math_functions.h"
 
 #include <float.h>
 #include <stddef.h>
 #include <stdlib.h>
+
+#if defined( B2_SIMD_SSE2 ) || defined( B2_SIMD_AVX2 )
+	#include <emmintrin.h>
+#endif
 
 #define B2_MAKE_ID( A, B ) ( (uint8_t)( A ) << 8 | (uint8_t)( B ) )
 
@@ -33,15 +37,9 @@ static b2Polygon b2MakeCapsule( b2Vec2 p1, b2Vec2 p2, float radius )
 	return shape;
 }
 
-// point = qA * localAnchorA + pA
-// localAnchorB = qBc * (point - pB)
-// anchorB = point - pB = qA * localAnchorA + pA - pB
-//         = anchorA + (pA - pB)
-b2Manifold b2CollideCircles( const b2Circle* circleA, b2Transform xfA, const b2Circle* circleB, b2Transform xfB )
+b2LocalManifold b2CollideCircles( const b2Circle* circleA, const b2Circle* circleB, b2Transform xf )
 {
-	b2Manifold manifold = { 0 };
-
-	b2Transform xf = b2InvMulTransforms( xfA, xfB );
+	b2LocalManifold manifold = { 0 };
 
 	b2Vec2 pointA = circleA->center;
 	b2Vec2 pointB = b2TransformPoint( xf, circleB->center );
@@ -60,54 +58,43 @@ b2Manifold b2CollideCircles( const b2Circle* circleA, b2Transform xfA, const b2C
 
 	b2Vec2 cA = b2MulAdd( pointA, radiusA, normal );
 	b2Vec2 cB = b2MulAdd( pointB, -radiusB, normal );
-	b2Vec2 contactPointA = b2Lerp( cA, cB, 0.5f );
 
-	manifold.normal = b2RotateVector( xfA.q, normal );
-	b2ManifoldPoint* mp = manifold.points + 0;
-	mp->anchorA = b2RotateVector( xfA.q, contactPointA );
-	mp->anchorB = b2Add( mp->anchorA, b2Sub( xfA.p, xfB.p ) );
-	mp->point = b2Add( mp->anchorA, xfA.p );
+	manifold.normal = normal;
+	b2LocalManifoldPoint* mp = manifold.points + 0;
+	mp->point = b2Lerp( cA, cB, 0.5f );
 	mp->separation = separation;
 	mp->id = 0;
 	manifold.pointCount = 1;
 	return manifold;
 }
 
-/// Compute the collision manifold between a capsule and circle
-b2Manifold b2CollideCapsuleAndCircle( const b2Capsule* capsuleA, b2Transform xfA, const b2Circle* circleB, b2Transform xfB )
+b2LocalManifold b2CollideCapsuleAndCircle( const b2Capsule* capsuleA, const b2Circle* circleB, b2Transform xf )
 {
-	b2Manifold manifold = { 0 };
+	b2LocalManifold manifold = { 0 };
 
-	b2Transform xf = b2InvMulTransforms( xfA, xfB );
-
-	// Compute circle position in the frame of the capsule.
 	b2Vec2 pB = b2TransformPoint( xf, circleB->center );
 
-	// Compute closest point
 	b2Vec2 p1 = capsuleA->center1;
 	b2Vec2 p2 = capsuleA->center2;
 
 	b2Vec2 e = b2Sub( p2, p1 );
 
-	// dot(p - pA, e) = 0
-	// dot(p - (p1 + s1 * e), e) = 0
-	// s1 = dot(p - p1, e)
 	b2Vec2 pA;
 	float s1 = b2Dot( b2Sub( pB, p1 ), e );
 	float s2 = b2Dot( b2Sub( p2, pB ), e );
 	if ( s1 < 0.0f )
 	{
-		// p1 region
+
 		pA = p1;
 	}
 	else if ( s2 < 0.0f )
 	{
-		// p2 region
+
 		pA = p2;
 	}
 	else
 	{
-		// circle colliding with segment interior
+
 		float s = s1 / b2Dot( e, e );
 		pA = b2MulAdd( p1, s, e );
 	}
@@ -125,33 +112,26 @@ b2Manifold b2CollideCapsuleAndCircle( const b2Capsule* capsuleA, b2Transform xfA
 
 	b2Vec2 cA = b2MulAdd( pA, radiusA, normal );
 	b2Vec2 cB = b2MulAdd( pB, -radiusB, normal );
-	b2Vec2 contactPointA = b2Lerp( cA, cB, 0.5f );
 
-	manifold.normal = b2RotateVector( xfA.q, normal );
-	b2ManifoldPoint* mp = manifold.points + 0;
-	mp->anchorA = b2RotateVector( xfA.q, contactPointA );
-	mp->anchorB = b2Add( mp->anchorA, b2Sub( xfA.p, xfB.p ) );
-	mp->point = b2Add( xfA.p, mp->anchorA );
+	manifold.normal = normal;
+	b2LocalManifoldPoint* mp = manifold.points + 0;
+	mp->point = b2Lerp( cA, cB, 0.5f );
 	mp->separation = separation;
 	mp->id = 0;
 	manifold.pointCount = 1;
 	return manifold;
 }
 
-b2Manifold b2CollidePolygonAndCircle( const b2Polygon* polygonA, b2Transform xfA, const b2Circle* circleB, b2Transform xfB )
+b2LocalManifold b2CollidePolygonAndCircle( const b2Polygon* polygonA, const b2Circle* circleB, b2Transform xf )
 {
-	b2Manifold manifold = { 0 };
+	b2LocalManifold manifold = { 0 };
 	const float speculativeDistance = B2_SPECULATIVE_DISTANCE;
 
-	b2Transform xf = b2InvMulTransforms( xfA, xfB );
-
-	// Compute circle position in the frame of the polygon.
 	b2Vec2 center = b2TransformPoint( xf, circleB->center );
 	float radiusA = polygonA->radius;
 	float radiusB = circleB->radius;
 	float radius = radiusA + radiusB;
 
-	// Find the min separating edge.
 	int normalIndex = 0;
 	float separation = -FLT_MAX;
 	int vertexCount = polygonA->count;
@@ -173,19 +153,17 @@ b2Manifold b2CollidePolygonAndCircle( const b2Polygon* polygonA, b2Transform xfA
 		return manifold;
 	}
 
-	// Vertices of the reference edge.
 	int vertIndex1 = normalIndex;
 	int vertIndex2 = vertIndex1 + 1 < vertexCount ? vertIndex1 + 1 : 0;
 	b2Vec2 v1 = vertices[vertIndex1];
 	b2Vec2 v2 = vertices[vertIndex2];
 
-	// Compute barycentric coordinates
 	float u1 = b2Dot( b2Sub( center, v1 ), b2Sub( v2, v1 ) );
 	float u2 = b2Dot( b2Sub( center, v2 ), b2Sub( v1, v2 ) );
 
 	if ( u1 < 0.0f && separation > FLT_EPSILON )
 	{
-		// Circle center is closest to v1 and safely outside the polygon
+
 		b2Vec2 normal = b2Normalize( b2Sub( center, v1 ) );
 		separation = b2Dot( b2Sub( center, v1 ), normal );
 		if ( separation > radius + speculativeDistance )
@@ -197,18 +175,16 @@ b2Manifold b2CollidePolygonAndCircle( const b2Polygon* polygonA, b2Transform xfA
 		b2Vec2 cB = b2MulSub( center, radiusB, normal );
 		b2Vec2 contactPointA = b2Lerp( cA, cB, 0.5f );
 
-		manifold.normal = b2RotateVector( xfA.q, normal );
-		b2ManifoldPoint* mp = manifold.points + 0;
-		mp->anchorA = b2RotateVector( xfA.q, contactPointA );
-		mp->anchorB = b2Add( mp->anchorA, b2Sub( xfA.p, xfB.p ) );
-		mp->point = b2Add( xfA.p, mp->anchorA );
+		manifold.normal = normal;
+		b2LocalManifoldPoint* mp = manifold.points + 0;
+		mp->point = contactPointA;
 		mp->separation = b2Dot( b2Sub( cB, cA ), normal );
 		mp->id = 0;
 		manifold.pointCount = 1;
 	}
 	else if ( u2 < 0.0f && separation > FLT_EPSILON )
 	{
-		// Circle center is closest to v2 and safely outside the polygon
+
 		b2Vec2 normal = b2Normalize( b2Sub( center, v2 ) );
 		separation = b2Dot( b2Sub( center, v2 ), normal );
 		if ( separation > radius + speculativeDistance )
@@ -220,34 +196,25 @@ b2Manifold b2CollidePolygonAndCircle( const b2Polygon* polygonA, b2Transform xfA
 		b2Vec2 cB = b2MulSub( center, radiusB, normal );
 		b2Vec2 contactPointA = b2Lerp( cA, cB, 0.5f );
 
-		manifold.normal = b2RotateVector( xfA.q, normal );
-		b2ManifoldPoint* mp = manifold.points + 0;
-		mp->anchorA = b2RotateVector( xfA.q, contactPointA );
-		mp->anchorB = b2Add( mp->anchorA, b2Sub( xfA.p, xfB.p ) );
-		mp->point = b2Add( xfA.p, mp->anchorA );
+		manifold.normal = normal;
+		b2LocalManifoldPoint* mp = manifold.points + 0;
+		mp->point = contactPointA;
 		mp->separation = b2Dot( b2Sub( cB, cA ), normal );
 		mp->id = 0;
 		manifold.pointCount = 1;
 	}
 	else
 	{
-		// Circle center is between v1 and v2. Center may be inside polygon
-		b2Vec2 normal = normals[normalIndex];
-		manifold.normal = b2RotateVector( xfA.q, normal );
 
-		// cA is the projection of the circle center onto to the reference edge
+		b2Vec2 normal = normals[normalIndex];
+		manifold.normal = normal;
+
 		b2Vec2 cA = b2MulAdd( center, radiusA - b2Dot( b2Sub( center, v1 ), normal ), normal );
 
-		// cB is the deepest point on the circle with respect to the reference edge
 		b2Vec2 cB = b2MulSub( center, radiusB, normal );
 
-		b2Vec2 contactPointA = b2Lerp( cA, cB, 0.5f );
-
-		// The contact point is the midpoint in world space
-		b2ManifoldPoint* mp = manifold.points + 0;
-		mp->anchorA = b2RotateVector( xfA.q, contactPointA );
-		mp->anchorB = b2Add( mp->anchorA, b2Sub( xfA.p, xfB.p ) );
-		mp->point = b2Add( xfA.p, mp->anchorA );
+		b2LocalManifoldPoint* mp = manifold.points + 0;
+		mp->point = b2Lerp( cA, cB, 0.5f );
 		mp->separation = separation - radius;
 		mp->id = 0;
 		manifold.pointCount = 1;
@@ -256,24 +223,17 @@ b2Manifold b2CollidePolygonAndCircle( const b2Polygon* polygonA, b2Transform xfA
 	return manifold;
 }
 
-// Follows Ericson 5.1.9 Closest Points of Two Line Segments
-// Adds some logic to support clipping to get two contact points
-b2Manifold b2CollideCapsules( const b2Capsule* capsuleA, b2Transform xfA, const b2Capsule* capsuleB, b2Transform xfB )
+b2LocalManifold b2CollideCapsules( const b2Capsule* capsuleA, const b2Capsule* capsuleB, b2Transform xf )
 {
 	b2Vec2 origin = capsuleA->center1;
 
-	// Shift polyA to origin
-	// pw = q * pb + p
-	// pw = q * (pbs + origin) + p
-	// pw = q * pbs + (p + q * origin)
-	b2Transform sfA = { b2Add( xfA.p, b2RotateVector( xfA.q, origin ) ), xfA.q };
-	b2Transform xf = b2InvMulTransforms( sfA, xfB );
+	b2Transform xfs = { b2Sub( xf.p, origin ), xf.q };
 
 	b2Vec2 p1 = b2Vec2_zero;
 	b2Vec2 q1 = b2Sub( capsuleA->center2, origin );
 
-	b2Vec2 p2 = b2TransformPoint( xf, capsuleB->center1 );
-	b2Vec2 q2 = b2TransformPoint( xf, capsuleB->center2 );
+	b2Vec2 p2 = b2TransformPoint( xfs, capsuleB->center1 );
+	b2Vec2 q2 = b2TransformPoint( xfs, capsuleB->center2 );
 
 	b2Vec2 d1 = b2Sub( q1, p1 );
 	b2Vec2 d2 = b2Sub( q2, p2 );
@@ -292,18 +252,15 @@ b2Manifold b2CollideCapsules( const b2Capsule* capsuleA, b2Transform xfA, const 
 
 	float denom = dd1 * dd2 - d12 * d12;
 
-	// Fraction on segment 1
 	float f1 = 0.0f;
 	if ( denom != 0.0f )
 	{
-		// not parallel
+
 		f1 = b2ClampFloat( ( d12 * rd2 - rd1 * dd2 ) / denom, 0.0f, 1.0f );
 	}
 
-	// Compute point on segment 2 closest to p1 + f1 * d1
 	float f2 = ( d12 * f1 + rd2 ) / dd2;
 
-	// Clamping of segment 2 requires a do over on segment 1
 	if ( f2 < 0.0f )
 	{
 		f2 = 0.0f;
@@ -319,7 +276,7 @@ b2Manifold b2CollideCapsules( const b2Capsule* capsuleA, b2Transform xfA, const 
 	b2Vec2 closest2 = b2MulAdd( p2, f2, d2 );
 	float distanceSquared = b2DistanceSquared( closest1, closest2 );
 
-	b2Manifold manifold = { 0 };
+	b2LocalManifold manifold = { 0 };
 	float radiusA = capsuleA->radius;
 	float radiusB = capsuleB->radius;
 	float radius = radiusA + radiusB;
@@ -336,23 +293,17 @@ b2Manifold b2CollideCapsules( const b2Capsule* capsuleA, b2Transform xfA, const 
 	b2Vec2 u1 = b2GetLengthAndNormalize( &length1, d1 );
 	b2Vec2 u2 = b2GetLengthAndNormalize( &length2, d2 );
 
-	// Does segment B project outside segment A?
 	float fp2 = b2Dot( b2Sub( p2, p1 ), u1 );
 	float fq2 = b2Dot( b2Sub( q2, p1 ), u1 );
 	bool outsideA = ( fp2 <= 0.0f && fq2 <= 0.0f ) || ( fp2 >= length1 && fq2 >= length1 );
 
-	// Does segment A project outside segment B?
 	float fp1 = b2Dot( b2Sub( p1, p2 ), u2 );
 	float fq1 = b2Dot( b2Sub( q1, p2 ), u2 );
 	bool outsideB = ( fp1 <= 0.0f && fq1 <= 0.0f ) || ( fp1 >= length2 && fq1 >= length2 );
 
 	if ( outsideA == false && outsideB == false )
 	{
-		// attempt to clip
-		// this may yield contact points with excessive separation
-		// in that case the algorithm falls back to single point collision
 
-		// find reference edge using SAT
 		b2Vec2 normalA;
 		float separationA;
 
@@ -394,8 +345,6 @@ b2Manifold b2CollideCapsules( const b2Capsule* capsuleA, b2Transform xfA, const 
 			}
 		}
 
-		// biased to avoid feature flip-flop
-		// todo more testing?
 		if ( separationA + 0.1f * B2_LINEAR_SLOP >= separationB )
 		{
 			manifold.normal = normalA;
@@ -403,7 +352,6 @@ b2Manifold b2CollideCapsules( const b2Capsule* capsuleA, b2Transform xfA, const 
 			b2Vec2 cp = p2;
 			b2Vec2 cq = q2;
 
-			// clip to p1
 			if ( fp2 < 0.0f && fq2 > 0.0f )
 			{
 				cp = b2Lerp( p2, q2, ( 0.0f - fp2 ) / ( fq2 - fp2 ) );
@@ -413,7 +361,6 @@ b2Manifold b2CollideCapsules( const b2Capsule* capsuleA, b2Transform xfA, const 
 				cq = b2Lerp( q2, p2, ( 0.0f - fq2 ) / ( fp2 - fq2 ) );
 			}
 
-			// clip to q1
 			if ( fp2 > length1 && fq2 < length1 )
 			{
 				cp = b2Lerp( p2, q2, ( fp2 - length1 ) / ( fp2 - fq2 ) );
@@ -428,14 +375,14 @@ b2Manifold b2CollideCapsules( const b2Capsule* capsuleA, b2Transform xfA, const 
 
 			if ( sp <= distance + B2_LINEAR_SLOP || sq <= distance + B2_LINEAR_SLOP )
 			{
-				b2ManifoldPoint* mp;
+				b2LocalManifoldPoint* mp;
 				mp = manifold.points + 0;
-				mp->anchorA = b2MulAdd( cp, 0.5f * ( radiusA - radiusB - sp ), normalA );
+				mp->point = b2MulAdd( cp, 0.5f * ( radiusA - radiusB - sp ), normalA );
 				mp->separation = sp - radius;
 				mp->id = B2_MAKE_ID( 0, 0 );
 
 				mp = manifold.points + 1;
-				mp->anchorA = b2MulAdd( cq, 0.5f * ( radiusA - radiusB - sq ), normalA );
+				mp->point = b2MulAdd( cq, 0.5f * ( radiusA - radiusB - sq ), normalA );
 				mp->separation = sq - radius;
 				mp->id = B2_MAKE_ID( 0, 1 );
 				manifold.pointCount = 2;
@@ -443,13 +390,12 @@ b2Manifold b2CollideCapsules( const b2Capsule* capsuleA, b2Transform xfA, const 
 		}
 		else
 		{
-			// normal always points from A to B
+
 			manifold.normal = b2Neg( normalB );
 
 			b2Vec2 cp = p1;
 			b2Vec2 cq = q1;
 
-			// clip to p2
 			if ( fp1 < 0.0f && fq1 > 0.0f )
 			{
 				cp = b2Lerp( p1, q1, ( 0.0f - fp1 ) / ( fq1 - fp1 ) );
@@ -459,7 +405,6 @@ b2Manifold b2CollideCapsules( const b2Capsule* capsuleA, b2Transform xfA, const 
 				cq = b2Lerp( q1, p1, ( 0.0f - fq1 ) / ( fp1 - fq1 ) );
 			}
 
-			// clip to q2
 			if ( fp1 > length2 && fq1 < length2 )
 			{
 				cp = b2Lerp( p1, q1, ( fp1 - length2 ) / ( fp1 - fq1 ) );
@@ -474,13 +419,13 @@ b2Manifold b2CollideCapsules( const b2Capsule* capsuleA, b2Transform xfA, const 
 
 			if ( sp <= distance + B2_LINEAR_SLOP || sq <= distance + B2_LINEAR_SLOP )
 			{
-				b2ManifoldPoint* mp;
+				b2LocalManifoldPoint* mp;
 				mp = manifold.points + 0;
-				mp->anchorA = b2MulAdd( cp, 0.5f * ( radiusB - radiusA - sp ), normalB );
+				mp->point = b2MulAdd( cp, 0.5f * ( radiusB - radiusA - sp ), normalB );
 				mp->separation = sp - radius;
 				mp->id = B2_MAKE_ID( 0, 0 );
 				mp = manifold.points + 1;
-				mp->anchorA = b2MulAdd( cq, 0.5f * ( radiusB - radiusA - sq ), normalB );
+				mp->point = b2MulAdd( cq, 0.5f * ( radiusB - radiusA - sq ), normalB );
 				mp->separation = sq - radius;
 				mp->id = B2_MAKE_ID( 1, 0 );
 				manifold.pointCount = 2;
@@ -490,7 +435,7 @@ b2Manifold b2CollideCapsules( const b2Capsule* capsuleA, b2Transform xfA, const 
 
 	if ( manifold.pointCount == 0 )
 	{
-		// single point collision
+
 		b2Vec2 normal = b2Sub( closest2, closest1 );
 		if ( b2Dot( normal, normal ) > epsSqr )
 		{
@@ -508,49 +453,39 @@ b2Manifold b2CollideCapsules( const b2Capsule* capsuleA, b2Transform xfA, const 
 		int i2 = f2 == 0.0f ? 0 : 1;
 
 		manifold.normal = normal;
-		manifold.points[0].anchorA = b2Lerp( c1, c2, 0.5f );
+		manifold.points[0].point = b2Lerp( c1, c2, 0.5f );
 		manifold.points[0].separation = sqrtf( distanceSquared ) - radius;
 		manifold.points[0].id = B2_MAKE_ID( i1, i2 );
 		manifold.pointCount = 1;
 	}
 
-	// Convert manifold to world space
-	manifold.normal = b2RotateVector( xfA.q, manifold.normal );
 	for ( int i = 0; i < manifold.pointCount; ++i )
 	{
-		b2ManifoldPoint* mp = manifold.points + i;
-
-		// anchor points relative to shape origin in world space
-		mp->anchorA = b2RotateVector( xfA.q, b2Add( mp->anchorA, origin ) );
-		mp->anchorB = b2Add( mp->anchorA, b2Sub( xfA.p, xfB.p ) );
-		mp->point = b2Add( xfA.p, mp->anchorA );
+		manifold.points[i].point = b2Add( manifold.points[i].point, origin );
 	}
 
 	return manifold;
 }
 
-b2Manifold b2CollideSegmentAndCapsule( const b2Segment* segmentA, b2Transform xfA, const b2Capsule* capsuleB, b2Transform xfB )
+b2LocalManifold b2CollideSegmentAndCapsule( const b2Segment* segmentA, const b2Capsule* capsuleB, b2Transform xf )
 {
 	b2Capsule capsuleA = { segmentA->point1, segmentA->point2, 0.0f };
-	return b2CollideCapsules( &capsuleA, xfA, capsuleB, xfB );
+	return b2CollideCapsules( &capsuleA, capsuleB, xf );
 }
 
-b2Manifold b2CollidePolygonAndCapsule( const b2Polygon* polygonA, b2Transform xfA, const b2Capsule* capsuleB, b2Transform xfB )
+b2LocalManifold b2CollidePolygonAndCapsule( const b2Polygon* polygonA, const b2Capsule* capsuleB, b2Transform xf )
 {
 	b2Polygon polyB = b2MakeCapsule( capsuleB->center1, capsuleB->center2, capsuleB->radius );
-	return b2CollidePolygons( polygonA, xfA, &polyB, xfB );
+	return b2CollidePolygons( polygonA, &polyB, xf );
 }
 
-// Polygon clipper used to compute contact points when there are potentially two contact points.
-static b2Manifold b2ClipPolygons( const b2Polygon* polyA, const b2Polygon* polyB, int edgeA, int edgeB, bool flip )
+static b2LocalManifold b2ClipPolygons( const b2Polygon* polyA, const b2Polygon* polyB, int edgeA, int edgeB, bool flip )
 {
-	b2Manifold manifold = { 0 };
+	b2LocalManifold manifold = { 0 };
 
-	// reference polygon
 	const b2Polygon* poly1;
 	int i11, i12;
 
-	// incident polygon
 	const b2Polygon* poly2;
 	int i21, i22;
 
@@ -575,11 +510,9 @@ static b2Manifold b2ClipPolygons( const b2Polygon* polyA, const b2Polygon* polyB
 
 	b2Vec2 normal = poly1->normals[i11];
 
-	// Reference edge vertices
 	b2Vec2 v11 = poly1->vertices[i11];
 	b2Vec2 v12 = poly1->vertices[i12];
 
-	// Incident edge vertices
 	b2Vec2 v21 = poly2->vertices[i21];
 	b2Vec2 v22 = poly2->vertices[i22];
 
@@ -588,11 +521,9 @@ static b2Manifold b2ClipPolygons( const b2Polygon* polyA, const b2Polygon* polyB
 	float lower1 = 0.0f;
 	float upper1 = b2Dot( b2Sub( v12, v11 ), tangent );
 
-	// Incident edge points opposite of tangent due to CCW winding
 	float upper2 = b2Dot( b2Sub( v21, v11 ), tangent );
 	float lower2 = b2Dot( b2Sub( v22, v11 ), tangent );
 
-	// Are the segments disjoint?
 	if ( upper2 < lower1 || upper1 < lower2 )
 	{
 		return manifold;
@@ -618,15 +549,12 @@ static b2Manifold b2ClipPolygons( const b2Polygon* polyA, const b2Polygon* polyB
 		vUpper = v21;
 	}
 
-	// todo vLower can be very close to vUpper, reduce to one point?
-
 	float separationLower = b2Dot( b2Sub( vLower, v11 ), normal );
 	float separationUpper = b2Dot( b2Sub( vUpper, v11 ), normal );
 
 	float r1 = poly1->radius;
 	float r2 = poly2->radius;
 
-	// Put contact points at midpoint, accounting for radii
 	vLower = b2MulAdd( vLower, 0.5f * ( r1 - r2 - separationLower ), normal );
 	vUpper = b2MulAdd( vUpper, 0.5f * ( r1 - r2 - separationUpper ), normal );
 
@@ -635,10 +563,10 @@ static b2Manifold b2ClipPolygons( const b2Polygon* polyA, const b2Polygon* polyB
 	if ( flip == false )
 	{
 		manifold.normal = normal;
-		b2ManifoldPoint* cp = manifold.points + 0;
+		b2LocalManifoldPoint* cp = manifold.points + 0;
 
 		{
-			cp->anchorA = vLower;
+			cp->point = vLower;
 			cp->separation = separationLower - radius;
 			cp->id = B2_MAKE_ID( i11, i22 );
 			manifold.pointCount += 1;
@@ -646,7 +574,7 @@ static b2Manifold b2ClipPolygons( const b2Polygon* polyA, const b2Polygon* polyB
 		}
 
 		{
-			cp->anchorA = vUpper;
+			cp->point = vUpper;
 			cp->separation = separationUpper - radius;
 			cp->id = B2_MAKE_ID( i12, i21 );
 			manifold.pointCount += 1;
@@ -655,10 +583,10 @@ static b2Manifold b2ClipPolygons( const b2Polygon* polyA, const b2Polygon* polyB
 	else
 	{
 		manifold.normal = b2Neg( normal );
-		b2ManifoldPoint* cp = manifold.points + 0;
+		b2LocalManifoldPoint* cp = manifold.points + 0;
 
 		{
-			cp->anchorA = vUpper;
+			cp->point = vUpper;
 			cp->separation = separationUpper - radius;
 			cp->id = B2_MAKE_ID( i21, i12 );
 			manifold.pointCount += 1;
@@ -666,7 +594,7 @@ static b2Manifold b2ClipPolygons( const b2Polygon* polyA, const b2Polygon* polyB
 		}
 
 		{
-			cp->anchorA = vLower;
+			cp->point = vLower;
 			cp->separation = separationLower - radius;
 			cp->id = B2_MAKE_ID( i22, i11 );
 			manifold.pointCount += 1;
@@ -676,7 +604,6 @@ static b2Manifold b2ClipPolygons( const b2Polygon* polyA, const b2Polygon* polyB
 	return manifold;
 }
 
-// Find the max separation between poly1 and poly2 using edge normals from poly1.
 static float b2FindMaxSeparation( int* edgeIndex, const b2Polygon* poly1, const b2Polygon* poly2 )
 {
 	int count1 = poly1->count;
@@ -685,15 +612,67 @@ static float b2FindMaxSeparation( int* edgeIndex, const b2Polygon* poly1, const 
 	const b2Vec2* v1s = poly1->vertices;
 	const b2Vec2* v2s = poly2->vertices;
 
+#if defined( B2_SIMD_SSE2 ) || defined( B2_SIMD_AVX2 )
+	if ( count1 <= 4 )
+	{
+
+		__m128 na = _mm_loadu_ps( &n1s[0].x );
+
+		__m128 nb = _mm_loadu_ps( &n1s[2].x );
+
+		__m128 va = _mm_loadu_ps( &v1s[0].x );
+
+		__m128 vb = _mm_loadu_ps( &v1s[2].x );
+
+		__m128 nx = _mm_shuffle_ps( na, nb, _MM_SHUFFLE( 2, 0, 2, 0 ) );
+
+		__m128 ny = _mm_shuffle_ps( na, nb, _MM_SHUFFLE( 3, 1, 3, 1 ) );
+
+		__m128 px = _mm_shuffle_ps( va, vb, _MM_SHUFFLE( 2, 0, 2, 0 ) );
+
+		__m128 py = _mm_shuffle_ps( va, vb, _MM_SHUFFLE( 3, 1, 3, 1 ) );
+
+		__m128 s = _mm_set1_ps( FLT_MAX );
+		for ( int j = 0; j < count2; ++j )
+		{
+			__m128 qx = _mm_set1_ps( v2s[j].x );
+			__m128 qy = _mm_set1_ps( v2s[j].y );
+
+			__m128 sj = _mm_add_ps( _mm_mul_ps( nx, _mm_sub_ps( qx, px ) ), _mm_mul_ps( ny, _mm_sub_ps( qy, py ) ) );
+
+			s = _mm_min_ps( s, sj );
+		}
+
+		__m128 valid = _mm_castsi128_ps( _mm_cmplt_epi32( _mm_setr_epi32( 0, 1, 2, 3 ), _mm_set1_epi32( count1 ) ) );
+
+		s = _mm_or_ps( _mm_and_ps( valid, s ), _mm_andnot_ps( valid, _mm_set1_ps( -FLT_MAX ) ) );
+
+		__m128 m = _mm_max_ps( s, _mm_shuffle_ps( s, s, _MM_SHUFFLE( 1, 0, 3, 2 ) ) );
+
+		m = _mm_max_ps( m, _mm_shuffle_ps( m, m, _MM_SHUFFLE( 2, 3, 0, 1 ) ) );
+
+		int bits = _mm_movemask_ps( _mm_cmpeq_ps( s, m ) );
+
+		int index = 0;
+		while ( ( bits & 1 ) == 0 )
+		{
+			bits >>= 1;
+			index += 1;
+		}
+
+		*edgeIndex = index;
+		return _mm_cvtss_f32( m );
+	}
+#endif
+
 	int bestIndex = 0;
 	float maxSeparation = -FLT_MAX;
 	for ( int i = 0; i < count1; ++i )
 	{
-		// Get poly1 normal in frame2.
+
 		b2Vec2 n = n1s[i];
 		b2Vec2 v1 = v1s[i];
 
-		// Find the deepest point for normal i.
 		float si = FLT_MAX;
 		for ( int j = 0; j < count2; ++j )
 		{
@@ -715,36 +694,13 @@ static float b2FindMaxSeparation( int* edgeIndex, const b2Polygon* poly1, const 
 	return maxSeparation;
 }
 
-// Due to speculation, every polygon is rounded
-// Algorithm:
-//
-// compute edge separation using the separating axis test (SAT)
-// if (separation > speculation_distance)
-//   return
-// find reference and incident edge
-// if separation >= 0.1f * B2_LINEAR_SLOP
-//   compute closest points between reference and incident edge
-//   if vertices are closest
-//      single vertex-vertex contact
-//   else
-//      clip edges
-//   end
-// else
-//   clip edges
-// end
-
-b2Manifold b2CollidePolygons( const b2Polygon* polygonA, b2Transform xfA, const b2Polygon* polygonB, b2Transform xfB )
+b2LocalManifold b2CollidePolygons( const b2Polygon* polygonA, const b2Polygon* polygonB, b2Transform xf )
 {
 	b2Vec2 origin = polygonA->vertices[0];
 	float linearSlop = B2_LINEAR_SLOP;
 	float speculativeDistance = B2_SPECULATIVE_DISTANCE;
 
-	// Shift polyA to origin
-	// pw = q * pb + p
-	// pw = q * (pbs + origin) + p
-	// pw = q * pbs + (p + q * origin)
-	b2Transform sfA = { b2Add( xfA.p, b2RotateVector( xfA.q, origin ) ), xfA.q };
-	b2Transform xf = b2InvMulTransforms( sfA, xfB );
+	b2Transform xfs = { b2Sub( xf.p, origin ), xf.q };
 
 	b2Polygon localPolyA;
 	localPolyA.count = polygonA->count;
@@ -757,30 +713,31 @@ b2Manifold b2CollidePolygons( const b2Polygon* polygonA, b2Transform xfA, const 
 		localPolyA.normals[i] = polygonA->normals[i];
 	}
 
-	// Put polyB in polyA's frame to reduce round-off error
 	b2Polygon localPolyB;
 	localPolyB.count = polygonB->count;
 	localPolyB.radius = polygonB->radius;
 	for ( int i = 0; i < localPolyB.count; ++i )
 	{
-		localPolyB.vertices[i] = b2TransformPoint( xf, polygonB->vertices[i] );
-		localPolyB.normals[i] = b2RotateVector( xf.q, polygonB->normals[i] );
+		localPolyB.vertices[i] = b2TransformPoint( xfs, polygonB->vertices[i] );
+		localPolyB.normals[i] = b2RotateVector( xfs.q, polygonB->normals[i] );
 	}
-
-	int edgeA = 0;
-	float separationA = b2FindMaxSeparation( &edgeA, &localPolyA, &localPolyB );
-
-	int edgeB = 0;
-	float separationB = b2FindMaxSeparation( &edgeB, &localPolyB, &localPolyA );
 
 	float radius = localPolyA.radius + localPolyB.radius;
 
-	if ( separationA > speculativeDistance + radius || separationB > speculativeDistance + radius )
+	int edgeA = 0;
+	float separationA = b2FindMaxSeparation( &edgeA, &localPolyA, &localPolyB );
+	if ( separationA > speculativeDistance + radius )
 	{
-		return (b2Manifold){ 0 };
+		return (b2LocalManifold){ 0 };
 	}
 
-	// Find incident edge
+	int edgeB = 0;
+	float separationB = b2FindMaxSeparation( &edgeB, &localPolyB, &localPolyA );
+	if ( separationB > speculativeDistance + radius )
+	{
+		return (b2LocalManifold){ 0 };
+	}
+
 	bool flip;
 	if ( separationA >= separationB )
 	{
@@ -788,7 +745,6 @@ b2Manifold b2CollidePolygons( const b2Polygon* polygonA, b2Transform xfA, const 
 
 		b2Vec2 searchDirection = localPolyA.normals[edgeA];
 
-		// Find the incident edge on polyB
 		int count = localPolyB.count;
 		const b2Vec2* normals = localPolyB.normals;
 		edgeB = 0;
@@ -809,7 +765,6 @@ b2Manifold b2CollidePolygons( const b2Polygon* polygonA, b2Transform xfA, const 
 
 		b2Vec2 searchDirection = localPolyB.normals[edgeB];
 
-		// Find the incident edge on polyA
 		int count = localPolyA.count;
 		const b2Vec2* normals = localPolyA.normals;
 		edgeA = 0;
@@ -825,15 +780,12 @@ b2Manifold b2CollidePolygons( const b2Polygon* polygonA, b2Transform xfA, const 
 		}
 	}
 
-	b2Manifold manifold = { 0 };
+	b2LocalManifold manifold = { 0 };
 
-	// Using slop here to ensure vertex-vertex normal vectors can be safely normalized
-	// todo this means edge clipping needs to handle slightly non-overlapping edges.
 	if ( separationA > 0.1f * linearSlop || separationB > 0.1f * linearSlop )
 	{
 #if 1
-		// Edges are disjoint. Find closest points between reference edge and incident edge
-		// Reference edge on polygon A
+
 		int i11 = edgeA;
 		int i12 = edgeA + 1 < localPolyA.count ? edgeA + 1 : 0;
 		int i21 = edgeB;
@@ -844,18 +796,17 @@ b2Manifold b2CollidePolygons( const b2Polygon* polygonA, b2Transform xfA, const 
 		b2Vec2 v21 = localPolyB.vertices[i21];
 		b2Vec2 v22 = localPolyB.vertices[i22];
 
-		b2SegmentDistanceResult result = b2SegmentDistance( v11, v12, v21, v22 );
+		b2SegmentDistanceResult result = b2ComputeSegmentDistance( v11, v12, v21, v22 );
 		B2_ASSERT( result.distanceSquared > 0.0f );
 		float distance = sqrtf( result.distanceSquared );
 		float separation = distance - radius;
 
 		if ( distance - radius > speculativeDistance )
 		{
-			// This can happen in the vertex-vertex case
+
 			return manifold;
 		}
 
-		// Attempt to clip edges
 		manifold = b2ClipPolygons( &localPolyA, &localPolyB, edgeA, edgeB, flip );
 
 		float minSeparation = FLT_MAX;
@@ -864,12 +815,11 @@ b2Manifold b2CollidePolygons( const b2Polygon* polygonA, b2Transform xfA, const 
 			minSeparation = b2MinFloat( minSeparation, manifold.points[i].separation );
 		}
 
-		// Does vertex-vertex have substantially larger separation?
 		if ( separation + 0.1f * linearSlop < minSeparation )
 		{
 			if ( result.fraction1 == 0.0f && result.fraction2 == 0.0f )
 			{
-				// v11 - v21
+
 				b2Vec2 normal = b2Sub( v21, v11 );
 				float invDistance = 1.0f / distance;
 				normal.x *= invDistance;
@@ -879,14 +829,14 @@ b2Manifold b2CollidePolygons( const b2Polygon* polygonA, b2Transform xfA, const 
 				b2Vec2 c2 = b2MulAdd( v21, -localPolyB.radius, normal );
 
 				manifold.normal = normal;
-				manifold.points[0].anchorA = b2Lerp( c1, c2, 0.5f );
+				manifold.points[0].point = b2Lerp( c1, c2, 0.5f );
 				manifold.points[0].separation = distance - radius;
 				manifold.points[0].id = B2_MAKE_ID( i11, i21 );
 				manifold.pointCount = 1;
 			}
 			else if ( result.fraction1 == 0.0f && result.fraction2 == 1.0f )
 			{
-				// v11 - v22
+
 				b2Vec2 normal = b2Sub( v22, v11 );
 				float invDistance = 1.0f / distance;
 				normal.x *= invDistance;
@@ -896,14 +846,14 @@ b2Manifold b2CollidePolygons( const b2Polygon* polygonA, b2Transform xfA, const 
 				b2Vec2 c2 = b2MulAdd( v22, -localPolyB.radius, normal );
 
 				manifold.normal = normal;
-				manifold.points[0].anchorA = b2Lerp( c1, c2, 0.5f );
+				manifold.points[0].point = b2Lerp( c1, c2, 0.5f );
 				manifold.points[0].separation = distance - radius;
 				manifold.points[0].id = B2_MAKE_ID( i11, i22 );
 				manifold.pointCount = 1;
 			}
 			else if ( result.fraction1 == 1.0f && result.fraction2 == 0.0f )
 			{
-				// v12 - v21
+
 				b2Vec2 normal = b2Sub( v21, v12 );
 				float invDistance = 1.0f / distance;
 				normal.x *= invDistance;
@@ -913,14 +863,14 @@ b2Manifold b2CollidePolygons( const b2Polygon* polygonA, b2Transform xfA, const 
 				b2Vec2 c2 = b2MulAdd( v21, -localPolyB.radius, normal );
 
 				manifold.normal = normal;
-				manifold.points[0].anchorA = b2Lerp( c1, c2, 0.5f );
+				manifold.points[0].point = b2Lerp( c1, c2, 0.5f );
 				manifold.points[0].separation = distance - radius;
 				manifold.points[0].id = B2_MAKE_ID( i12, i21 );
 				manifold.pointCount = 1;
 			}
 			else if ( result.fraction1 == 1.0f && result.fraction2 == 1.0f )
 			{
-				// v12 - v22
+
 				b2Vec2 normal = b2Sub( v22, v12 );
 				float invDistance = 1.0f / distance;
 				normal.x *= invDistance;
@@ -930,15 +880,14 @@ b2Manifold b2CollidePolygons( const b2Polygon* polygonA, b2Transform xfA, const 
 				b2Vec2 c2 = b2MulAdd( v22, -localPolyB.radius, normal );
 
 				manifold.normal = normal;
-				manifold.points[0].anchorA = b2Lerp( c1, c2, 0.5f );
+				manifold.points[0].point = b2Lerp( c1, c2, 0.5f );
 				manifold.points[0].separation = distance - radius;
 				manifold.points[0].id = B2_MAKE_ID( i12, i22 );
 				manifold.pointCount = 1;
 			}
 		}
 #else
-		// Polygons are disjoint. Find closest points between reference edge and incident edge
-		// Reference edge on polygon A
+
 		int i11 = edgeA;
 		int i12 = edgeA + 1 < localPolyA.count ? edgeA + 1 : 0;
 		int i21 = edgeB;
@@ -949,11 +898,11 @@ b2Manifold b2CollidePolygons( const b2Polygon* polygonA, b2Transform xfA, const 
 		b2Vec2 v21 = localPolyB.vertices[i21];
 		b2Vec2 v22 = localPolyB.vertices[i22];
 
-		b2SegmentDistanceResult result = b2SegmentDistance( v11, v12, v21, v22 );
+		b2SegmentDistanceResult result = b2ComputeSegmentDistance( v11, v12, v21, v22 );
 
 		if ( result.fraction1 == 0.0f && result.fraction2 == 0.0f )
 		{
-			// v11 - v21
+
 			b2Vec2 normal = b2Sub( v21, v11 );
 			B2_ASSERT( result.distanceSquared > 0.0f );
 			float distance = sqrtf( result.distanceSquared );
@@ -969,14 +918,14 @@ b2Manifold b2CollidePolygons( const b2Polygon* polygonA, b2Transform xfA, const 
 			b2Vec2 c2 = b2MulAdd( v21, -localPolyB.radius, normal );
 
 			manifold.normal = normal;
-			manifold.points[0].anchorA = b2Lerp( c1, c2, 0.5f );
+			manifold.points[0].point = b2Lerp( c1, c2, 0.5f );
 			manifold.points[0].separation = distance - radius;
 			manifold.points[0].id = B2_MAKE_ID( i11, i21 );
 			manifold.pointCount = 1;
 		}
 		else if ( result.fraction1 == 0.0f && result.fraction2 == 1.0f )
 		{
-			// v11 - v22
+
 			b2Vec2 normal = b2Sub( v22, v11 );
 			B2_ASSERT( result.distanceSquared > 0.0f );
 			float distance = sqrtf( result.distanceSquared );
@@ -992,14 +941,14 @@ b2Manifold b2CollidePolygons( const b2Polygon* polygonA, b2Transform xfA, const 
 			b2Vec2 c2 = b2MulAdd( v22, -localPolyB.radius, normal );
 
 			manifold.normal = normal;
-			manifold.points[0].anchorA = b2Lerp( c1, c2, 0.5f );
+			manifold.points[0].point = b2Lerp( c1, c2, 0.5f );
 			manifold.points[0].separation = distance - radius;
 			manifold.points[0].id = B2_MAKE_ID( i11, i22 );
 			manifold.pointCount = 1;
 		}
 		else if ( result.fraction1 == 1.0f && result.fraction2 == 0.0f )
 		{
-			// v12 - v21
+
 			b2Vec2 normal = b2Sub( v21, v12 );
 			B2_ASSERT( result.distanceSquared > 0.0f );
 			float distance = sqrtf( result.distanceSquared );
@@ -1015,14 +964,14 @@ b2Manifold b2CollidePolygons( const b2Polygon* polygonA, b2Transform xfA, const 
 			b2Vec2 c2 = b2MulAdd( v21, -localPolyB.radius, normal );
 
 			manifold.normal = normal;
-			manifold.points[0].anchorA = b2Lerp( c1, c2, 0.5f );
+			manifold.points[0].point = b2Lerp( c1, c2, 0.5f );
 			manifold.points[0].separation = distance - radius;
 			manifold.points[0].id = B2_MAKE_ID( i12, i21 );
 			manifold.pointCount = 1;
 		}
 		else if ( result.fraction1 == 1.0f && result.fraction2 == 1.0f )
 		{
-			// v12 - v22
+
 			b2Vec2 normal = b2Sub( v22, v12 );
 			B2_ASSERT( result.distanceSquared > 0.0f );
 			float distance = sqrtf( result.distanceSquared );
@@ -1038,77 +987,61 @@ b2Manifold b2CollidePolygons( const b2Polygon* polygonA, b2Transform xfA, const 
 			b2Vec2 c2 = b2MulAdd( v22, -localPolyB.radius, normal );
 
 			manifold.normal = normal;
-			manifold.points[0].anchorA = b2Lerp( c1, c2, 0.5f );
+			manifold.points[0].point = b2Lerp( c1, c2, 0.5f );
 			manifold.points[0].separation = distance - radius;
 			manifold.points[0].id = B2_MAKE_ID( i12, i22 );
 			manifold.pointCount = 1;
 		}
 		else
 		{
-			// Edge region
+
 			manifold = b2ClipPolygons( &localPolyA, &localPolyB, edgeA, edgeB, flip );
 		}
 #endif
 	}
 	else
 	{
-		// Polygons overlap
+
 		manifold = b2ClipPolygons( &localPolyA, &localPolyB, edgeA, edgeB, flip );
 	}
 
-	// Convert manifold to world space
-	if ( manifold.pointCount > 0 )
+	for ( int i = 0; i < manifold.pointCount; ++i )
 	{
-		manifold.normal = b2RotateVector( xfA.q, manifold.normal );
-		for ( int i = 0; i < manifold.pointCount; ++i )
-		{
-			b2ManifoldPoint* mp = manifold.points + i;
-
-			// anchor points relative to shape origin in world space
-			mp->anchorA = b2RotateVector( xfA.q, b2Add( mp->anchorA, origin ) );
-			mp->anchorB = b2Add( mp->anchorA, b2Sub( xfA.p, xfB.p ) );
-			mp->point = b2Add( xfA.p, mp->anchorA );
-		}
+		manifold.points[i].point = b2Add( manifold.points[i].point, origin );
 	}
 
 	return manifold;
 }
 
-b2Manifold b2CollideSegmentAndCircle( const b2Segment* segmentA, b2Transform xfA, const b2Circle* circleB, b2Transform xfB )
+b2LocalManifold b2CollideSegmentAndCircle( const b2Segment* segmentA, const b2Circle* circleB, b2Transform xf )
 {
 	b2Capsule capsuleA = { segmentA->point1, segmentA->point2, 0.0f };
-	return b2CollideCapsuleAndCircle( &capsuleA, xfA, circleB, xfB );
+	return b2CollideCapsuleAndCircle( &capsuleA, circleB, xf );
 }
 
-b2Manifold b2CollideSegmentAndPolygon( const b2Segment* segmentA, b2Transform xfA, const b2Polygon* polygonB, b2Transform xfB )
+b2LocalManifold b2CollideSegmentAndPolygon( const b2Segment* segmentA, const b2Polygon* polygonB, b2Transform xf )
 {
 	b2Polygon polygonA = b2MakeCapsule( segmentA->point1, segmentA->point2, 0.0f );
-	return b2CollidePolygons( &polygonA, xfA, polygonB, xfB );
+	return b2CollidePolygons( &polygonA, polygonB, xf );
 }
 
-b2Manifold b2CollideChainSegmentAndCircle( const b2ChainSegment* segmentA, b2Transform xfA, const b2Circle* circleB,
-										   b2Transform xfB )
+b2LocalManifold b2CollideChainSegmentAndCircle( const b2ChainSegment* segmentA, const b2Circle* circleB, b2Transform xf )
 {
-	b2Manifold manifold = { 0 };
+	b2LocalManifold manifold = { 0 };
 
-	b2Transform xf = b2InvMulTransforms( xfA, xfB );
-
-	// Compute circle in frame of segment
 	b2Vec2 pB = b2TransformPoint( xf, circleB->center );
 
 	b2Vec2 p1 = segmentA->segment.point1;
 	b2Vec2 p2 = segmentA->segment.point2;
 	b2Vec2 e = b2Sub( p2, p1 );
 
-	// Normal points to the right
 	float offset = b2Dot( b2RightPerp( e ), b2Sub( pB, p1 ) );
 	if ( offset < 0.0f )
 	{
-		// collision is one-sided
+
 		return manifold;
 	}
 
-	// Barycentric coordinates
 	float u = b2Dot( e, b2Sub( p2, pB ) );
 	float v = b2Dot( e, b2Sub( pB, p1 ) );
 
@@ -1116,8 +1049,7 @@ b2Manifold b2CollideChainSegmentAndCircle( const b2ChainSegment* segmentA, b2Tra
 
 	if ( v <= 0.0f )
 	{
-		// Behind point1?
-		// Is pB in the Voronoi region of the previous edge?
+
 		b2Vec2 prevEdge = b2Sub( p1, segmentA->ghost1 );
 		float uPrev = b2Dot( prevEdge, b2Sub( pB, p1 ) );
 		if ( uPrev <= 0.0f )
@@ -1129,11 +1061,10 @@ b2Manifold b2CollideChainSegmentAndCircle( const b2ChainSegment* segmentA, b2Tra
 	}
 	else if ( u <= 0.0f )
 	{
-		// Ahead of point2?
+
 		b2Vec2 nextEdge = b2Sub( segmentA->ghost2, p2 );
 		float vNext = b2Dot( nextEdge, b2Sub( pB, p2 ) );
 
-		// Is pB in the Voronoi region of the next edge?
 		if ( vNext > 0.0f )
 		{
 			return manifold;
@@ -1160,43 +1091,37 @@ b2Manifold b2CollideChainSegmentAndCircle( const b2ChainSegment* segmentA, b2Tra
 
 	b2Vec2 cA = pA;
 	b2Vec2 cB = b2MulAdd( pB, -radius, normal );
-	b2Vec2 contactPointA = b2Lerp( cA, cB, 0.5f );
 
-	manifold.normal = b2RotateVector( xfA.q, normal );
+	manifold.normal = normal;
 
-	b2ManifoldPoint* mp = manifold.points + 0;
-	mp->anchorA = b2RotateVector( xfA.q, contactPointA );
-	mp->anchorB = b2Add( mp->anchorA, b2Sub( xfA.p, xfB.p ) );
-	mp->point = b2Add( xfA.p, mp->anchorA );
+	b2LocalManifoldPoint* mp = manifold.points + 0;
+	mp->point = b2Lerp( cA, cB, 0.5f );
 	mp->separation = separation;
 	mp->id = 0;
 	manifold.pointCount = 1;
 	return manifold;
 }
 
-b2Manifold b2CollideChainSegmentAndCapsule( const b2ChainSegment* segmentA, b2Transform xfA, const b2Capsule* capsuleB,
-											b2Transform xfB, b2SimplexCache* cache )
+b2LocalManifold b2CollideChainSegmentAndCapsule( const b2ChainSegment* segmentA, const b2Capsule* capsuleB, b2Transform xf,
+												 b2SimplexCache* cache )
 {
 	b2Polygon polyB = b2MakeCapsule( capsuleB->center1, capsuleB->center2, capsuleB->radius );
-	return b2CollideChainSegmentAndPolygon( segmentA, xfA, &polyB, xfB, cache );
+	return b2CollideChainSegmentAndPolygon( segmentA, &polyB, xf, cache );
 }
 
-static b2Manifold b2ClipSegments( b2Vec2 a1, b2Vec2 a2, b2Vec2 b1, b2Vec2 b2, b2Vec2 normal, float ra, float rb, uint16_t id1,
-								  uint16_t id2 )
+static b2LocalManifold b2ClipSegments( b2Vec2 a1, b2Vec2 a2, b2Vec2 b1, b2Vec2 b2, b2Vec2 normal, float ra, float rb, uint16_t id1,
+									   uint16_t id2 )
 {
-	b2Manifold manifold = { 0 };
+	b2LocalManifold manifold = { 0 };
 
 	b2Vec2 tangent = b2LeftPerp( normal );
 
-	// Barycentric coordinates of each point relative to a1 along tangent
 	float lower1 = 0.0f;
 	float upper1 = b2Dot( b2Sub( a2, a1 ), tangent );
 
-	// Incident edge points opposite of tangent due to CCW winding
 	float upper2 = b2Dot( b2Sub( b1, a1 ), tangent );
 	float lower2 = b2Dot( b2Sub( b2, a1 ), tangent );
 
-	// Do segments overlap?
 	if ( upper2 < lower1 || upper1 < lower2 )
 	{
 		return manifold;
@@ -1222,12 +1147,9 @@ static b2Manifold b2ClipSegments( b2Vec2 a1, b2Vec2 a2, b2Vec2 b1, b2Vec2 b2, b2
 		vUpper = b1;
 	}
 
-	// todo vLower can be very close to vUpper, reduce to one point?
-
 	float separationLower = b2Dot( b2Sub( vLower, a1 ), normal );
 	float separationUpper = b2Dot( b2Sub( vUpper, a1 ), normal );
 
-	// Put contact points at midpoint, accounting for radii
 	vLower = b2MulAdd( vLower, 0.5f * ( ra - rb - separationLower ), normal );
 	vUpper = b2MulAdd( vUpper, 0.5f * ( ra - rb - separationUpper ), normal );
 
@@ -1235,15 +1157,15 @@ static b2Manifold b2ClipSegments( b2Vec2 a1, b2Vec2 a2, b2Vec2 b1, b2Vec2 b2, b2
 
 	manifold.normal = normal;
 	{
-		b2ManifoldPoint* cp = manifold.points + 0;
-		cp->anchorA = vLower;
+		b2LocalManifoldPoint* cp = manifold.points + 0;
+		cp->point = vLower;
 		cp->separation = separationLower - radius;
 		cp->id = id1;
 	}
 
 	{
-		b2ManifoldPoint* cp = manifold.points + 1;
-		cp->anchorA = vUpper;
+		b2LocalManifoldPoint* cp = manifold.points + 1;
+		cp->point = vUpper;
 		cp->separation = separationUpper - radius;
 		cp->id = id2;
 	}
@@ -1255,13 +1177,11 @@ static b2Manifold b2ClipSegments( b2Vec2 a1, b2Vec2 a2, b2Vec2 b1, b2Vec2 b2, b2
 
 enum b2NormalType
 {
-	// This means the normal points in a direction that is non-smooth relative to a convex vertex and should be skipped
+
 	b2_normalSkip,
 
-	// This means the normal points in a direction that is smooth relative to a convex vertex and should be used for collision
 	b2_normalAdmit,
 
-	// This means the normal is in a region of a concave vertex and should be snapped to the segment normal
 	b2_normalSnap
 };
 
@@ -1274,15 +1194,13 @@ struct b2ChainSegmentParams
 	bool convex2;
 };
 
-// Evaluate Gauss map
-// See https://box2d.org/posts/2020/06/ghost-collisions/
 static enum b2NormalType b2ClassifyNormal( struct b2ChainSegmentParams params, b2Vec2 normal )
 {
 	const float sinTol = 0.01f;
 
 	if ( b2Dot( normal, params.edge1 ) <= 0.0f )
 	{
-		// Normal points towards the segment tail
+
 		if ( params.convex1 )
 		{
 			if ( b2Cross( normal, params.normal0 ) > sinTol )
@@ -1299,7 +1217,7 @@ static enum b2NormalType b2ClassifyNormal( struct b2ChainSegmentParams params, b
 	}
 	else
 	{
-		// Normal points towards segment head
+
 		if ( params.convex2 )
 		{
 			if ( b2Cross( params.normal2, normal ) > sinTol )
@@ -1316,12 +1234,10 @@ static enum b2NormalType b2ClassifyNormal( struct b2ChainSegmentParams params, b
 	}
 }
 
-b2Manifold b2CollideChainSegmentAndPolygon( const b2ChainSegment* segmentA, b2Transform xfA, const b2Polygon* polygonB,
-											b2Transform xfB, b2SimplexCache* cache )
+b2LocalManifold b2CollideChainSegmentAndPolygon( const b2ChainSegment* segmentA, const b2Polygon* polygonB, b2Transform xf,
+												 b2SimplexCache* cache )
 {
-	b2Manifold manifold = { 0 };
-
-	b2Transform xf = b2InvMulTransforms( xfA, xfB );
+	b2LocalManifold manifold = { 0 };
 
 	b2Vec2 centroidB = b2TransformPoint( xf, polygonB->centroid );
 	float radiusB = polygonB->radius;
@@ -1343,7 +1259,6 @@ b2Manifold b2CollideChainSegmentAndPolygon( const b2ChainSegment* segmentA, b2Tr
 	smoothParams.normal2 = b2RightPerp( edge2 );
 	smoothParams.convex2 = b2Cross( edge1, edge2 ) >= convexTol;
 
-	// Normal points to the right
 	b2Vec2 normal1 = b2RightPerp( edge1 );
 	bool behind1 = b2Dot( normal1, b2Sub( centroidB, p1 ) ) < 0.0f;
 	bool behind0 = true;
@@ -1360,11 +1275,10 @@ b2Manifold b2CollideChainSegmentAndPolygon( const b2ChainSegment* segmentA, b2Tr
 
 	if ( behind1 && behind0 && behind2 )
 	{
-		// one-sided collision
+
 		return manifold;
 	}
 
-	// Get polygonB in frameA
 	int count = polygonB->count;
 	b2Vec2 vertices[B2_MAX_POLYGON_VERTICES];
 	b2Vec2 normals[B2_MAX_POLYGON_VERTICES];
@@ -1374,37 +1288,31 @@ b2Manifold b2CollideChainSegmentAndPolygon( const b2ChainSegment* segmentA, b2Tr
 		normals[i] = b2RotateVector( xf.q, polygonB->normals[i] );
 	}
 
-	// Distance doesn't work correctly with partial polygons
 	b2DistanceInput input;
 	input.proxyA = b2MakeProxy( &segmentA->segment.point1, 2, 0.0f );
 	input.proxyB = b2MakeProxy( vertices, count, 0.0f );
-	input.transformA = b2Transform_identity;
-	input.transformB = b2Transform_identity;
+	input.transform = b2Transform_identity;
 	input.useRadii = false;
 
-	b2DistanceOutput output = b2ShapeDistance( &input, cache, NULL, 0 );
+	b2DistanceOutput output = b2ComputeShapeDistance( &input, cache, NULL, 0 );
 
 	if ( output.distance > radiusB + B2_SPECULATIVE_DISTANCE )
 	{
 		return manifold;
 	}
 
-	// Snap concave normals for partial polygon
 	b2Vec2 n0 = smoothParams.convex1 ? smoothParams.normal0 : normal1;
 	b2Vec2 n2 = smoothParams.convex2 ? smoothParams.normal2 : normal1;
 
-	// Index of incident vertex on polygon
 	int incidentIndex = -1;
 	int incidentNormal = -1;
 
 	if ( behind1 == false && output.distance > 0.1f * B2_LINEAR_SLOP )
 	{
-		// The closest features may be two vertices or an edge and a vertex even when there should
-		// be face contact
 
 		if ( cache->count == 1 )
 		{
-			// vertex-vertex collision
+
 			b2Vec2 pA = output.pointA;
 			b2Vec2 pB = output.pointB;
 
@@ -1418,23 +1326,20 @@ b2Manifold b2CollideChainSegmentAndPolygon( const b2ChainSegment* segmentA, b2Tr
 
 			if ( type == b2_normalAdmit )
 			{
-				manifold.normal = b2RotateVector( xfA.q, normal );
-				b2ManifoldPoint* cp = manifold.points + 0;
-				cp->anchorA = b2RotateVector( xfA.q, pA );
-				cp->anchorB = b2Add( cp->anchorA, b2Sub( xfA.p, xfB.p ) );
-				cp->point = b2Add( xfA.p, cp->anchorA );
+				manifold.normal = normal;
+				b2LocalManifoldPoint* cp = manifold.points + 0;
+				cp->point = pA;
 				cp->separation = output.distance - radiusB;
 				cp->id = B2_MAKE_ID( cache->indexA[0], cache->indexB[0] );
 				manifold.pointCount = 1;
 				return manifold;
 			}
 
-			// fall through b2_normalSnap
 			incidentIndex = cache->indexB[0];
 		}
 		else
 		{
-			// vertex-edge collision
+
 			B2_ASSERT( cache->count == 2 );
 
 			int ia1 = cache->indexA[0];
@@ -1444,17 +1349,14 @@ b2Manifold b2CollideChainSegmentAndPolygon( const b2ChainSegment* segmentA, b2Tr
 
 			if ( ia1 == ia2 )
 			{
-				// 1 point on A, expect 2 points on B
+
 				B2_ASSERT( ib1 != ib2 );
 
-				// Find polygon normal most aligned with vector between closest points.
-				// This effectively sorts ib1 and ib2
 				b2Vec2 normalB = b2Sub( output.pointA, output.pointB );
 				float dot1 = b2Dot( normalB, normals[ib1] );
 				float dot2 = b2Dot( normalB, normals[ib2] );
 				int ib = dot1 > dot2 ? ib1 : ib2;
 
-				// Use accurate normal
 				normalB = normals[ib];
 
 				enum b2NormalType type = b2ClassifyNormal( smoothParams, b2Neg( normalB ) );
@@ -1465,14 +1367,13 @@ b2Manifold b2CollideChainSegmentAndPolygon( const b2ChainSegment* segmentA, b2Tr
 
 				if ( type == b2_normalAdmit )
 				{
-					// Get polygon edge associated with normal
+
 					ib1 = ib;
 					ib2 = ib < count - 1 ? ib + 1 : 0;
 
 					b2Vec2 b1 = vertices[ib1];
 					b2Vec2 b2 = vertices[ib2];
 
-					// Find incident segment vertex
 					dot1 = b2Dot( normalB, b2Sub( p1, b1 ) );
 					dot2 = b2Dot( normalB, b2Sub( p2, b1 ) );
 
@@ -1480,7 +1381,7 @@ b2Manifold b2CollideChainSegmentAndPolygon( const b2ChainSegment* segmentA, b2Tr
 					{
 						if ( b2Dot( n0, normalB ) < b2Dot( normal1, normalB ) )
 						{
-							// Neighbor is incident
+
 							return manifold;
 						}
 					}
@@ -1488,7 +1389,7 @@ b2Manifold b2CollideChainSegmentAndPolygon( const b2ChainSegment* segmentA, b2Tr
 					{
 						if ( b2Dot( n2, normalB ) < b2Dot( normal1, normalB ) )
 						{
-							// Neighbor is incident
+
 							return manifold;
 						}
 					}
@@ -1499,24 +1400,16 @@ b2Manifold b2CollideChainSegmentAndPolygon( const b2ChainSegment* segmentA, b2Tr
 					B2_ASSERT( manifold.pointCount == 0 || manifold.pointCount == 2 );
 					if ( manifold.pointCount == 2 )
 					{
-						manifold.normal = b2RotateVector( xfA.q, b2Neg( normalB ) );
-						manifold.points[0].anchorA = b2RotateVector( xfA.q, manifold.points[0].anchorA );
-						manifold.points[1].anchorA = b2RotateVector( xfA.q, manifold.points[1].anchorA );
-						b2Vec2 pAB = b2Sub( xfA.p, xfB.p );
-						manifold.points[0].anchorB = b2Add( manifold.points[0].anchorA, pAB );
-						manifold.points[1].anchorB = b2Add( manifold.points[1].anchorA, pAB );
-						manifold.points[0].point = b2Add( xfA.p, manifold.points[0].anchorA );
-						manifold.points[1].point = b2Add( xfA.p, manifold.points[1].anchorA );
+						manifold.normal = b2Neg( normalB );
 					}
 					return manifold;
 				}
 
-				// fall through b2_normalSnap
 				incidentNormal = ib;
 			}
 			else
 			{
-				// Get index of incident polygonB vertex
+
 				float dot1 = b2Dot( normal1, b2Sub( vertices[ib1], p1 ) );
 				float dot2 = b2Dot( normal1, b2Sub( vertices[ib2], p2 ) );
 				incidentIndex = dot1 < dot2 ? ib1 : ib2;
@@ -1525,7 +1418,7 @@ b2Manifold b2CollideChainSegmentAndPolygon( const b2ChainSegment* segmentA, b2Tr
 	}
 	else
 	{
-		// SAT edge normal
+
 		float edgeSeparation = FLT_MAX;
 
 		for ( int i = 0; i < count; ++i )
@@ -1538,7 +1431,6 @@ b2Manifold b2CollideChainSegmentAndPolygon( const b2ChainSegment* segmentA, b2Tr
 			}
 		}
 
-		// Check convex neighbor for edge separation
 		if ( smoothParams.convex1 )
 		{
 			float s0 = FLT_MAX;
@@ -1556,12 +1448,10 @@ b2Manifold b2CollideChainSegmentAndPolygon( const b2ChainSegment* segmentA, b2Tr
 			{
 				edgeSeparation = s0;
 
-				// Indicate neighbor owns edge separation
 				incidentIndex = -1;
 			}
 		}
 
-		// Check convex neighbor for edge separation
 		if ( smoothParams.convex2 )
 		{
 			float s2 = FLT_MAX;
@@ -1579,12 +1469,10 @@ b2Manifold b2CollideChainSegmentAndPolygon( const b2ChainSegment* segmentA, b2Tr
 			{
 				edgeSeparation = s2;
 
-				// Indicate neighbor owns edge separation
 				incidentIndex = -1;
 			}
 		}
 
-		// SAT polygon normals
 		float polygonSeparation = -FLT_MAX;
 		int referenceIndex = -1;
 
@@ -1597,12 +1485,6 @@ b2Manifold b2CollideChainSegmentAndPolygon( const b2ChainSegment* segmentA, b2Tr
 			{
 				continue;
 			}
-
-			// Check the infinite sides of the partial polygon
-			// if ((smoothParams.convex1 && b2Cross(n0, n) > 0.0f) || (smoothParams.convex2 && b2Cross(n, n2) > 0.0f))
-			//{
-			//	continue;
-			//}
 
 			b2Vec2 p = vertices[i];
 			float s = b2MinFloat( b2Dot( n, b2Sub( p2, p ) ), b2Dot( n, b2Sub( p1, p ) ) );
@@ -1630,7 +1512,7 @@ b2Manifold b2CollideChainSegmentAndPolygon( const b2ChainSegment* segmentA, b2Tr
 			{
 				if ( b2Dot( n0, n ) < b2Dot( normal1, n ) )
 				{
-					// Neighbor is incident
+
 					return manifold;
 				}
 			}
@@ -1638,7 +1520,7 @@ b2Manifold b2CollideChainSegmentAndPolygon( const b2ChainSegment* segmentA, b2Tr
 			{
 				if ( b2Dot( n2, n ) < b2Dot( normal1, n ) )
 				{
-					// Neighbor is incident
+
 					return manifold;
 				}
 			}
@@ -1648,15 +1530,7 @@ b2Manifold b2CollideChainSegmentAndPolygon( const b2ChainSegment* segmentA, b2Tr
 			B2_ASSERT( manifold.pointCount == 0 || manifold.pointCount == 2 );
 			if ( manifold.pointCount == 2 )
 			{
-
-				manifold.normal = b2RotateVector( xfA.q, b2Neg( normals[ia1] ) );
-				manifold.points[0].anchorA = b2RotateVector( xfA.q, manifold.points[0].anchorA );
-				manifold.points[1].anchorA = b2RotateVector( xfA.q, manifold.points[1].anchorA );
-				b2Vec2 pAB = b2Sub( xfA.p, xfB.p );
-				manifold.points[0].anchorB = b2Add( manifold.points[0].anchorA, pAB );
-				manifold.points[1].anchorB = b2Add( manifold.points[1].anchorA, pAB );
-				manifold.points[0].point = b2Add( xfA.p, manifold.points[0].anchorA );
-				manifold.points[1].point = b2Add( xfA.p, manifold.points[1].anchorA );
+				manifold.normal = b2Neg( normals[ia1] );
 			}
 
 			return manifold;
@@ -1664,18 +1538,14 @@ b2Manifold b2CollideChainSegmentAndPolygon( const b2ChainSegment* segmentA, b2Tr
 
 		if ( incidentIndex == -1 )
 		{
-			// neighboring segment is the separating axis
+
 			return manifold;
 		}
 
-		// fall through segment normal axis
 	}
 
 	B2_ASSERT( incidentNormal != -1 || incidentIndex != -1 );
 
-	// Segment normal
-
-	// Find incident polygon normal: normal adjacent to deepest vertex that is most anti-parallel to segment normal
 	b2Vec2 b1, b2;
 	int ib1, ib2;
 
@@ -1709,18 +1579,6 @@ b2Manifold b2CollideChainSegmentAndPolygon( const b2ChainSegment* segmentA, b2Tr
 	manifold = b2ClipSegments( p1, p2, b1, b2, normal1, 0.0f, radiusB, B2_MAKE_ID( 0, ib2 ), B2_MAKE_ID( 1, ib1 ) );
 
 	B2_ASSERT( manifold.pointCount == 0 || manifold.pointCount == 2 );
-	if ( manifold.pointCount == 2 )
-	{
-		// There may be no points c
-		manifold.normal = b2RotateVector( xfA.q, manifold.normal );
-		manifold.points[0].anchorA = b2RotateVector( xfA.q, manifold.points[0].anchorA );
-		manifold.points[1].anchorA = b2RotateVector( xfA.q, manifold.points[1].anchorA );
-		b2Vec2 pAB = b2Sub( xfA.p, xfB.p );
-		manifold.points[0].anchorB = b2Add( manifold.points[0].anchorA, pAB );
-		manifold.points[1].anchorB = b2Add( manifold.points[1].anchorA, pAB );
-		manifold.points[0].point = b2Add( xfA.p, manifold.points[0].anchorA );
-		manifold.points[1].point = b2Add( xfA.p, manifold.points[1].anchorA );
-	}
 
 	return manifold;
 }

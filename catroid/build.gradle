@@ -172,7 +172,7 @@ def neo3dFlavors = ["danvex", "catroid", "createAtSchool", "embroideryDesigner",
 
 android {
     compileSdk 35
-    //buildToolsVersion = "33.0.2"
+    ndkVersion '27.2.12479018'
 
     namespace 'org.catrobat.catroid'
 
