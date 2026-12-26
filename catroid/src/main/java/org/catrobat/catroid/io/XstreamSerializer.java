@@ -63,6 +63,7 @@ import org.catrobat.catroid.content.WhenNeo3DTouchScript;
 import org.catrobat.catroid.content.WhenAIResponseScript;
 import org.catrobat.catroid.content.WhenTcpMessageScript;
 import org.catrobat.catroid.content.WhenTcpDisconnectedScript;
+import org.catrobat.catroid.content.WhenUdpMessageScript;
 import org.catrobat.catroid.content.WhenClonedScript;
 import org.catrobat.catroid.content.WhenConditionScript;
 import org.catrobat.catroid.content.WhenVariableChangedScript;
@@ -901,6 +902,8 @@ public final class XstreamSerializer {
 		xstream.alias("brick", WhenTcpMessageBrick.class);
 		xstream.alias("script", WhenTcpDisconnectedScript.class);
 		xstream.alias("brick", WhenTcpDisconnectedBrick.class);
+		xstream.alias("script", WhenUdpMessageScript.class);
+		xstream.alias("brick", WhenUdpMessageBrick.class);
 
 		xstream.alias("brick", SetBounceBrick.class);
 		xstream.alias("brick", SetFrictionBrick.class);

@@ -29,6 +29,7 @@ import org.catrobat.catroid.content.bricks.WhenNotificationShownBrick
 import org.catrobat.catroid.content.bricks.WhenProjectExitsBrick
 import org.catrobat.catroid.content.bricks.WhenStartedBrick
 import org.catrobat.catroid.content.bricks.WhenTcpMessageBrick
+import org.catrobat.catroid.content.bricks.WhenUdpMessageBrick
 import org.catrobat.catroid.content.bricks.WhenTouchingSpriteBrick
 import org.catrobat.catroid.content.bricks.WhenWindowResizedBrick
 import org.catrobat.catroid.ui.SpriteActivity
@@ -102,6 +103,7 @@ class GroupingV2Test {
         val moved = listOf(
             WhenBackgroundChangesBrick::class.java,
             WhenTcpMessageBrick::class.java,
+            WhenUdpMessageBrick::class.java,
             WhenMqttMessageBrick::class.java,
             WhenHttpRequestFailedBrick::class.java,
             WhenAIResponseBrick::class.java,
@@ -197,5 +199,50 @@ class GroupingV2Test {
         for (clazz in mustSurvive) {
             assertTrue("lost in v2: " + clazz.simpleName, union.contains(clazz))
         }
+    }
+
+    @Test
+    fun defaultMode_udpEventInEventsAndInternet() {
+        CategoryBricksFactory.setGroupingV2(activity, false)
+        assertTrue(classes(category(R.string.category_event)).contains(WhenUdpMessageBrick::class.java))
+        assertTrue(classes(category(R.string.category_internet)).contains(WhenUdpMessageBrick::class.java))
+    }
+
+    @Test
+    fun v2Mode_internetSortedByProtocolSections() {
+        CategoryBricksFactory.setGroupingV2(activity, true)
+        val list = bricks(category(R.string.category_internet))
+        val headers = list.filterIsInstance<SubCategoryHeaderBrick>().map { it.title }
+        assertTrue(headers == listOf("TCP", "UDP", "HTTP", "WebSocket", "MQTT", "Firebase"))
+
+        val sectionOf = mutableMapOf<String, String>()
+        var currentSection = ""
+        for (brick in list) {
+            if (brick is SubCategoryHeaderBrick) {
+                currentSection = brick.title
+            } else {
+                sectionOf[brick.javaClass.simpleName] = currentSection
+            }
+        }
+        val expected = mapOf(
+            "WhenTcpMessageBrick" to "TCP",
+            "WhenTcpDisconnectedBrick" to "TCP",
+            "TcpPingNamedBrick" to "TCP",
+            "WhenUdpMessageBrick" to "UDP",
+            "UdpMeasurePingNamedBrick" to "UDP",
+            "WhenHttpResponseReceivedBrick" to "HTTP",
+            "WhenHttpRequestFailedBrick" to "HTTP",
+            "HttpSendBrick" to "HTTP",
+            "WebSocketReceiveBrick" to "WebSocket",
+            "WhenMqttMessageBrick" to "MQTT",
+            "MqttPublishBrick" to "MQTT",
+            "WhenFirebaseChangedBrick" to "Firebase",
+            "WhenFirebaseChildChangedBrick" to "Firebase",
+            "WriteBaseBrick" to "Firebase"
+        )
+        for ((brickName, section) in expected) {
+            assertTrue(brickName + " must be in " + section, sectionOf[brickName] == section)
+        }
+        assertTrue(list.count { it is WhenUdpMessageBrick } == 1)
     }
 }
