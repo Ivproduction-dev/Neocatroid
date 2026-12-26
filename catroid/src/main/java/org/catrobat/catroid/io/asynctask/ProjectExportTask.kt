@@ -51,6 +51,15 @@ class ProjectExportTask(
             cacheFile.delete()
         }
         try {
+            checkFreeSpaceBeforeExport()
+        } catch (e: IOException) {
+            // Место проверяем до записи, файл назначения ещё не трогали и не удаляем
+            Log.e(TAG, "Not enough disk space for export.", e)
+            abortNotification(context)
+            finishedExportingCallback?.onProjectExportFailed(e.message)
+            return
+        }
+        try {
             progressListener?.onPhaseChanged(ExportPhase.ZIPPING)
             val signatureBytes = AuthorSignature.signProject(context, projectDir)
             if (signatureBytes != null) {
@@ -118,6 +127,46 @@ class ProjectExportTask(
             context, notificationData,
             R.string.save_project_to_external_storage_io_exception_message
         )
+    }
+
+    // Понятная ошибка сразу, а не падение посреди зипования: архив в кэше
+    // не больше суммы файлов проекта плюс накладные расходы zip, при пароле
+    // рядом ляжет ещё зашифрованная копия того же размера.
+    private fun checkFreeSpaceBeforeExport() {
+        val projectSize = directorySize(projectDir)
+        val overhead = 1024L * 1024L
+        val cacheNeeded = if (password.isNullOrEmpty()) {
+            projectSize + overhead
+        } else {
+            projectSize * 2 + overhead
+        }
+        val cacheUsable = Constants.CACHE_DIRECTORY.usableSpace
+        if (cacheUsable > 0 && cacheNeeded > cacheUsable) {
+            throw IOException(
+                "Not enough disk space in cache: need ${cacheNeeded / 1024 / 1024}MB, " +
+                    "have ${cacheUsable / 1024 / 1024}MB"
+            )
+        }
+        if (projectDestination.scheme == "file") {
+            val destDir = projectDestination.path?.let { File(it).parentFile }
+            val destUsable = destDir?.usableSpace ?: 0L
+            val destNeeded = projectSize + overhead
+            if (destUsable > 0 && destNeeded > destUsable) {
+                throw IOException(
+                    "Not enough disk space at destination: need ${destNeeded / 1024 / 1024}MB, " +
+                        "have ${destUsable / 1024 / 1024}MB"
+                )
+            }
+        }
+    }
+
+    private fun directorySize(dir: File): Long {
+        var total = 0L
+        val files = dir.listFiles() ?: return 0L
+        for (file in files) {
+            total += if (file.isDirectory) directorySize(file) else file.length()
+        }
+        return total
     }
 
     private fun deleteUndoFile() {

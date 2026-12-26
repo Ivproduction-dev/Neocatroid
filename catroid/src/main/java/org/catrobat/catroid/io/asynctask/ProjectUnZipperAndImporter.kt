@@ -91,7 +91,8 @@ class ProjectUnZipperAndImporter @JvmOverloads constructor(
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 val dest = importStandardProject(projectDir)
-                StorageOperations.deleteDir(projectDir)
+                // importStandardProject мог переименовать папку, а не скопировать
+                if (projectDir.exists()) StorageOperations.deleteDir(projectDir)
                 if (dest != null) ImportResult.Success else ImportResult.Failure
             }
             withContext(Dispatchers.Main) {
@@ -275,7 +276,8 @@ private fun ProjectUnZipperAndImporter.unzipAndImportProject(projectZipFile: Fil
             reportProgress(75, "import_step_copy")
             if (importStandardProject(cachedProjectDir) != null) {
                 reportProgress(100, "import_step_finish")
-                StorageOperations.deleteDir(cachedProjectDir)
+                // importStandardProject мог переименовать папку, а не скопировать
+                if (cachedProjectDir.exists()) StorageOperations.deleteDir(cachedProjectDir)
                 ImportResult.Success
             } else { ImportResult.Failure }
         } else if (initLunoTxt.exists() || initLunoBin.exists()) {
@@ -554,6 +556,14 @@ private fun importProject(projectDir: File): Boolean {
 }
 
 private fun copyProject(projectDir: File, destinationDirectory: File, projectName: String) {
+    // Сначала переименование внутри code.xml, потом попытка переименовать
+    // саму папку: на одной файловой системе это мгновенно и без второй копии
+    // проекта на диске. Не вышло (другая файловая система) - обычное копирование.
+    XstreamSerializer.renameProject(File(projectDir, Constants.CODE_XML_FILE_NAME), projectName)
+    destinationDirectory.parentFile?.mkdirs()
+    if (!destinationDirectory.exists() && projectDir.renameTo(destinationDirectory)) {
+        return
+    }
     StorageOperations.copyDir(projectDir, destinationDirectory)
     XstreamSerializer.renameProject(File(destinationDirectory, Constants.CODE_XML_FILE_NAME), projectName)
 }

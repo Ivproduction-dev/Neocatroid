@@ -23,8 +23,6 @@
 
 package org.catrobat.catroid.io;
 
-import org.catrobat.catroid.common.Constants;
-
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
@@ -38,11 +36,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.ArrayList;
 import java.util.Map;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipInputStream;
@@ -51,11 +44,11 @@ import java.util.zip.ZipOutputStream;
 public class ZipArchiver {
 
 	private static final String DIRECTORY_LEVEL_UP = "../";
-	private static final int ZIP_SLIP_BUFFER = 8192;
-	private static final int COMPRESSION_LEVEL = 9;
+	private static final int COPY_BUFFER = 128 * 1024;
+	private static final int COMPRESSION_LEVEL = 6;
 
 	private static final String[] ROOT_JUNK_FILES = {
-			"undo_code.xml", "code_undo.xml", "automatic_screenshot.png",
+			"undo_code.xml", "code_undo.xml", "tmp_code.xml", "automatic_screenshot.png",
 			"devicevariables.json", "devicelists.json"
 	};
 	private static final String[] ANYWHERE_JUNK_SUFFIXES = {".tmp"};
@@ -68,9 +61,6 @@ public class ZipArchiver {
 	private static final long MAX_ENTRY_SIZE = 200L * 1024 * 1024;
 	private static final int MAX_COMPRESSION_RATIO = 100;
 	private static final int MAX_ENTRY_COUNT = 10000;
-
-	private static final long UNZIP_TIMEOUT_SECONDS = 600;
-	private static final long ENTRY_TIMEOUT_SECONDS = 120;
 
 	public void zip(File archive, File[] files) throws IOException {
 		archive.createNewFile();
@@ -139,9 +129,54 @@ public class ZipArchiver {
 		}
 	}
 
+	private static class DedupEntry {
+		final File file;
+		final String relativePath;
+
+		DedupEntry(File file, String relativePath) {
+			this.file = file;
+			this.relativePath = relativePath;
+		}
+	}
+
 	private void writeDedupEntriesToStream(ZipOutputStream zipOutputStream, List<File> files, String parentDir,
 			java.security.MessageDigest md5, Map<String, String> seenHashes, List<String[]> duplicates,
 			String skipRootEntryName) throws IOException {
+		List<DedupEntry> entries = new ArrayList<>();
+		collectDedupEntries(files, parentDir, skipRootEntryName, entries);
+
+		// Хешируем только файлы одинакового размера: у файла с уникальным
+		// размером дубля быть не может, читать его ради MD5 незачем.
+		Map<Long, Integer> sizeCounts = new HashMap<>();
+		for (DedupEntry entry : entries) {
+			Long size = entry.file.length();
+			Integer count = sizeCounts.get(size);
+			sizeCounts.put(size, count == null ? 1 : count + 1);
+		}
+
+		for (DedupEntry entry : entries) {
+			File file = entry.file;
+			String relativePath = entry.relativePath;
+			Long crc = null;
+			if (sizeCounts.get(file.length()) > 1) {
+				boolean stored = shouldStoreUncompressed(file);
+				FileHashes hashes = computeHashes(file, md5, stored);
+				if (stored) {
+					crc = hashes.crc;
+				}
+				String existingPath = seenHashes.get(hashes.md5);
+				if (existingPath != null) {
+					duplicates.add(new String[] {relativePath, existingPath});
+					continue;
+				}
+				seenHashes.put(hashes.md5, relativePath);
+			}
+			writeSingleEntry(zipOutputStream, file, relativePath, crc);
+		}
+	}
+
+	private void collectDedupEntries(List<File> files, String parentDir, String skipRootEntryName,
+			List<DedupEntry> entries) throws IOException {
 		for (File file : files) {
 			if (!file.exists()) {
 				throw new FileNotFoundException("File: " + file.getAbsolutePath() + " does NOT exist.");
@@ -150,39 +185,35 @@ public class ZipArchiver {
 				continue;
 			}
 			if (file.isDirectory()) {
-				writeDedupEntriesToStream(zipOutputStream, Arrays.asList(file.listFiles()), parentDir
-						+ file.getName() + "/", md5, seenHashes, duplicates, skipRootEntryName);
+				collectDedupEntries(Arrays.asList(file.listFiles()), parentDir + file.getName() + "/",
+						skipRootEntryName, entries);
 				continue;
 			}
-
 			String relativePath = parentDir + file.getName();
 			if (skipRootEntryName != null && relativePath.equals(skipRootEntryName)) {
 				continue;
 			}
-			String hash = computeMd5(file, md5);
-			String existingPath = seenHashes.get(hash);
-			if (existingPath != null) {
-				duplicates.add(new String[] {relativePath, existingPath});
-				continue;
-			}
-			seenHashes.put(hash, relativePath);
-
-			writeSingleEntry(zipOutputStream, file, relativePath);
+			entries.add(new DedupEntry(file, relativePath));
 		}
 	}
 
 	private void writeSingleEntry(ZipOutputStream zipOutputStream, File file, String entryName) throws IOException {
+		writeSingleEntry(zipOutputStream, file, entryName, null);
+	}
+
+	private void writeSingleEntry(ZipOutputStream zipOutputStream, File file, String entryName, Long crc)
+			throws IOException {
 		ZipEntry zipEntry = new ZipEntry(entryName);
 		boolean stored = shouldStoreUncompressed(file);
 		if (stored) {
 			zipEntry.setMethod(ZipEntry.STORED);
 			zipEntry.setSize(file.length());
-			zipEntry.setCrc(computeCrc32(file));
+			zipEntry.setCrc(crc != null ? crc : computeCrc32(file));
 		}
 		zipOutputStream.putNextEntry(zipEntry);
 
 		try (FileInputStream fileInputStream = new FileInputStream(file)) {
-			byte[] b = new byte[Constants.BUFFER_8K];
+			byte[] b = new byte[COPY_BUFFER];
 			int len;
 			while ((len = fileInputStream.read(b)) != -1) {
 				zipOutputStream.write(b, 0, len);
@@ -192,20 +223,36 @@ public class ZipArchiver {
 		}
 	}
 
-	private String computeMd5(File file, java.security.MessageDigest md5) throws IOException {
+	private static class FileHashes {
+		final String md5;
+		final long crc;
+
+		FileHashes(String md5, long crc) {
+			this.md5 = md5;
+			this.crc = crc;
+		}
+	}
+
+	// MD5 и, если нужен, CRC32 считаются за одно чтение файла.
+	private FileHashes computeHashes(File file, java.security.MessageDigest md5, boolean needCrc)
+			throws IOException {
 		md5.reset();
+		java.util.zip.CRC32 crc = needCrc ? new java.util.zip.CRC32() : null;
 		try (FileInputStream in = new FileInputStream(file)) {
-			byte[] b = new byte[Constants.BUFFER_8K];
+			byte[] b = new byte[COPY_BUFFER];
 			int len;
 			while ((len = in.read(b)) != -1) {
 				md5.update(b, 0, len);
+				if (crc != null) {
+					crc.update(b, 0, len);
+				}
 			}
 		}
 		StringBuilder sb = new StringBuilder(32);
 		for (byte x : md5.digest()) {
 			sb.append(String.format("%02x", x));
 		}
-		return sb.toString();
+		return new FileHashes(sb.toString(), crc != null ? crc.getValue() : 0L);
 	}
 
 	private void writeZipEntriesToStream(ZipOutputStream zipOutputStream, List<File> files, String parentDir) throws IOException {
@@ -271,7 +318,7 @@ public class ZipArchiver {
 	private long computeCrc32(File file) throws IOException {
 		java.util.zip.CRC32 crc = new java.util.zip.CRC32();
 		try (FileInputStream in = new FileInputStream(file)) {
-			byte[] b = new byte[Constants.BUFFER_8K];
+			byte[] b = new byte[COPY_BUFFER];
 			int len;
 			while ((len = in.read(b)) != -1) {
 				crc.update(b, 0, len);
@@ -328,7 +375,7 @@ public class ZipArchiver {
 				ByteArrayOutputStream memoryOut = keepInMemory ? new ByteArrayOutputStream() : null;
 				try (OutputStream entryOut = keepInMemory ? memoryOut
 						: new FileOutputStream(zipEntryFile)) {
-					byte[] b = new byte[ZIP_SLIP_BUFFER];
+					byte[] b = new byte[COPY_BUFFER];
 					int len;
 					while ((len = zipInputStream.read(b)) != -1) {
 						entryOut.write(b, 0, len);
@@ -369,127 +416,74 @@ public class ZipArchiver {
 		try (ZipFile zipFile = new ZipFile(archive)) {
 			List<ZipEntry> allEntries = new ArrayList<>();
 			java.util.Enumeration<? extends ZipEntry> e = zipFile.entries();
-			while (e.hasMoreElements()) allEntries.add(e.nextElement());
+			while (e.hasMoreElements()) {
+				allEntries.add(e.nextElement());
+			}
+
+			if (allEntries.size() > MAX_ENTRY_COUNT) {
+				throw new IOException("Zip bomb detected: too many entries (" + allEntries.size() + " > " + MAX_ENTRY_COUNT + ")");
+			}
+
+			String dstCanonical = dstDir.getCanonicalPath();
 			List<ZipEntry> fileEntries = new ArrayList<>();
-
-		if (allEntries.size() > MAX_ENTRY_COUNT) {
-			throw new IOException("Zip bomb detected: too many entries (" + allEntries.size() + " > " + MAX_ENTRY_COUNT + ")");
-		}
-
-		String dstCanonical = dstDir.getCanonicalPath();
-		for (ZipEntry entry : allEntries) {
-			File entryFile = new File(dstDir, entry.getName());
-			if (!entryFile.getCanonicalPath().startsWith(dstCanonical + File.separator)) {
-				continue;
+			for (ZipEntry entry : allEntries) {
+				File entryFile = new File(dstDir, entry.getName());
+				if (!entryFile.getCanonicalPath().startsWith(dstCanonical + File.separator)) {
+					continue;
+				}
+				if (entry.isDirectory()) {
+					createDirIfNecessary(entryFile);
+					continue;
+				}
+				fileEntries.add(entry);
 			}
-			if (entry.isDirectory()) {
-				createDirIfNecessary(entryFile);
-				continue;
-			}
-			fileEntries.add(entry);
-		}
 
 			int totalFiles = fileEntries.size();
-			if (totalFiles == 0) return;
+			if (totalFiles == 0) {
+				return;
+			}
 
-			int threads = Math.max(2, Runtime.getRuntime().availableProcessors());
-			ExecutorService executor = Executors.newFixedThreadPool(threads, r -> {
-				Thread t = new Thread(r, "unzip-worker");
-				t.setDaemon(true);
-				return t;
-			});
-
-			AtomicInteger processed = new AtomicInteger(0);
-			java.util.concurrent.atomic.AtomicLong totalUncompressed = new java.util.concurrent.atomic.AtomicLong(0);
-
-			List<Future<?>> futures = new ArrayList<>();
+			// Один поток: ZipFile всё равно не даёт читать записи параллельно
+			// без отдельного ZipFile на поток, а очередь на synchronized только
+			// добавляла накладные расходы.
+			long totalUncompressed = 0;
+			int done = 0;
+			byte[] buffer = new byte[COPY_BUFFER];
 			for (ZipEntry entry : fileEntries) {
-				futures.add(executor.submit(() -> {
-					File zipEntryFile = new File(dstDir, entry.getName());
-					try {
-						if (!zipEntryFile.getCanonicalPath().startsWith(dstCanonical + File.separator)) {
-							return;
+				File zipEntryFile = new File(dstDir, entry.getName());
+				zipEntryFile.getParentFile().mkdirs();
+
+				long entrySize = 0;
+				try (InputStream in = zipFile.getInputStream(entry);
+						FileOutputStream out = new FileOutputStream(zipEntryFile)) {
+					int len;
+					while ((len = in.read(buffer)) != -1) {
+						out.write(buffer, 0, len);
+						entrySize += len;
+						if (entrySize > MAX_ENTRY_SIZE) {
+							throw new IOException("Entry too large: " + entry.getName()
+									+ " (" + entrySize + " bytes exceeds " + MAX_ENTRY_SIZE + ")");
 						}
-					} catch (IOException ioe) {
-						return;
-					}
-					zipEntryFile.getParentFile().mkdirs();
-
-					long entrySize = 0;
-					try {
-						synchronized (zipFile) {
-							try (InputStream in = zipFile.getInputStream(entry);
-								 FileOutputStream out = new FileOutputStream(zipEntryFile)) {
-								byte[] b = new byte[Constants.BUFFER_8K];
-								int len;
-								while ((len = in.read(b)) != -1) {
-									out.write(b, 0, len);
-									entrySize += len;
-									if (entrySize > MAX_ENTRY_SIZE) {
-										throw new IOException("Entry too large: " + entry.getName()
-												+ " (" + entrySize + " bytes exceeds " + MAX_ENTRY_SIZE + ")");
-									}
-								}
-							}
-						}
-					} catch (IOException ioEx) {
-						throw new RuntimeException("Failed to extract: " + entry.getName(), ioEx);
-					}
-
-					long compressedSize = entry.getCompressedSize();
-					if (compressedSize > 0 && entrySize > compressedSize * MAX_COMPRESSION_RATIO) {
-						throw new RuntimeException("Zip bomb detected: compression ratio "
-								+ (entrySize / compressedSize) + ":1 exceeds limit for entry: " + entry.getName());
-					}
-
-					long totalSoFar = totalUncompressed.addAndGet(entrySize);
-					if (totalSoFar > MAX_UNCOMPRESSED_SIZE) {
-						throw new RuntimeException("Zip bomb detected: total uncompressed size exceeds " + MAX_UNCOMPRESSED_SIZE + " bytes");
-					}
-
-					int done = processed.incrementAndGet();
-					if (listener != null) {
-						int pct = done * 100 / totalFiles;
-						listener.onProgress(pct, done, totalFiles, entry.getName());
-					}
-				}));
-			}
-
-			executor.shutdown();
-			try {
-				if (!executor.awaitTermination(UNZIP_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-					executor.shutdownNow();
-					if (!executor.awaitTermination(10, TimeUnit.SECONDS)) {
-						throw new IOException("Unzip timed out after " + UNZIP_TIMEOUT_SECONDS + "s");
 					}
 				}
-			} catch (InterruptedException intEx) {
-				executor.shutdownNow();
-				Thread.currentThread().interrupt();
-				throw new IOException("Unzip was interrupted", intEx);
-			}
 
-			IOException firstError = null;
-			for (Future<?> future : futures) {
-				try {
-					future.get();
-				} catch (InterruptedException ie) {
-					Thread.currentThread().interrupt();
-				} catch (java.util.concurrent.CancellationException ce) {
-					if (firstError == null) {
-						firstError = new IOException("Unzip timed out on one or more entries");
-					}
-				} catch (java.util.concurrent.ExecutionException ee) {
-					Throwable cause = ee.getCause();
-					if (firstError == null) {
-						firstError = (cause instanceof IOException)
-							? (IOException) cause
-							: new IOException("Unzip failed: " + cause.getMessage(), cause);
-					}
+				long compressedSize = entry.getCompressedSize();
+				if (compressedSize > 0 && entrySize > compressedSize * MAX_COMPRESSION_RATIO) {
+					throw new IOException("Zip bomb detected: compression ratio "
+							+ (entrySize / compressedSize) + ":1 exceeds limit for entry: " + entry.getName());
 				}
-			}
-			if (firstError != null) {
-				throw firstError;
+
+				totalUncompressed += entrySize;
+				if (totalUncompressed > MAX_UNCOMPRESSED_SIZE) {
+					throw new IOException("Zip bomb detected: total uncompressed size exceeds "
+							+ MAX_UNCOMPRESSED_SIZE + " bytes");
+				}
+
+				done++;
+				if (listener != null) {
+					int pct = done * 100 / totalFiles;
+					listener.onProgress(pct, done, totalFiles, entry.getName());
+				}
 			}
 		}
 	}
