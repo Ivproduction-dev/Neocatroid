@@ -7,7 +7,6 @@ import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import org.catrobat.catroid.common.LookData.AlphaMask;
 
 final class LookSpanGeometry {
-	// Each span stores the two local corners, UVs, and the center and half-extents for clipping.
 	private static final int STRIDE = 12;
 	private static final int QUAD = 20;
 	private int[] spans;
@@ -22,7 +21,6 @@ final class LookSpanGeometry {
 		int ry = region.getRegionY();
 		int tw = texture.getWidth();
 		int th = texture.getHeight();
-		// The span array belongs to one immutable AlphaMask and is replaced with it.
 		if (spans == rectangles && imageX == state.imageX && imageY == state.imageY
 				&& imageWidth == state.imageWidth && imageHeight == state.imageHeight
 				&& originX == state.originX && originY == state.originY
@@ -72,7 +70,6 @@ final class LookSpanGeometry {
 			local[p + 6] = (rx + (flipX ? x0 : x1)) * invWidth;
 			local[p + 7] = (ry + (flipY ? y1 : y0)) * invHeight;
 
-			// Preserve the original rounding at the camera edges: clipping divides before multiplying.
 			float l = imageX + left * pixelX;
 			float r = imageX + right * pixelX;
 			float b = imageY + bottom * pixelY;

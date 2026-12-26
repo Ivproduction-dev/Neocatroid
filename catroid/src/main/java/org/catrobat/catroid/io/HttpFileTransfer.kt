@@ -20,7 +20,6 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 internal suspend fun <T> Call.readResponse(read: (Response) -> T): T = suspendCancellableCoroutine { continuation ->
-    // Disconnection can close a socket on the caller of Job.cancel(), often the GL thread.
     continuation.invokeOnCancellation { Dispatchers.IO.dispatch(EmptyCoroutineContext) { cancel() } }
     if (!continuation.isActive) return@suspendCancellableCoroutine
     try {

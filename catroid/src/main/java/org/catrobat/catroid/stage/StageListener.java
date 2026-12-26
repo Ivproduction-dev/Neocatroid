@@ -1111,7 +1111,6 @@ public class StageListener implements ApplicationListener {
 			limitedGraphics = Gdx.graphics;
 			limitedGraphics.setContinuousRendering(false);
 		}
-		// Input and screenshots can request a frame immediately. Keep a low-rate refresh for HUD changes.
 		redrawHandler.removeCallbacks(redrawPausedFrame);
 		redrawHandler.postDelayed(redrawPausedFrame, 100L);
 	}
@@ -1998,7 +1997,6 @@ public class StageListener implements ApplicationListener {
 	}
 
 	private void releaseRetiredWorlds() {
-		// A scene switch can run inside an action; finish that snapshot before freeing native bodies.
 		if (retiredWorlds.isEmpty()) return;
 		java.util.Iterator<IPhysicsWorld> it = retiredWorlds.iterator();
 		while (it.hasNext()) {
@@ -3027,7 +3025,6 @@ public class StageListener implements ApplicationListener {
                     }
                     if (prof) mThreeDEnd = System.nanoTime();
                     if (pathfindingManager != null && !paused) {
-                        // PathfindingManager has internal early-exit when no followers/obstacles
                         pathfindingManager.update(deltaTime);
                     }
                     if (prof) mPathEnd = System.nanoTime();

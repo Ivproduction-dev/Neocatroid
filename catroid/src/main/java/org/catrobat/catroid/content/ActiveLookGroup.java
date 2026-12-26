@@ -6,7 +6,6 @@ import com.badlogic.gdx.utils.SnapshotArray;
 
 import java.util.BitSet;
 
-/** The stage still processes input and draws every layer. Only the act traversal is sparse. */
 public final class ActiveLookGroup extends Group {
 	private final BitSet active = new BitSet();
 	private final Thread owner = Thread.currentThread();
@@ -52,7 +51,6 @@ public final class ActiveLookGroup extends Group {
 					active.set(i);
 				}
 			}
-			// A broadcast can wake a later actor in this same snapshot, in layer order.
 			for (int i = active.nextSetBit(0); i >= 0 && i < size; i = active.nextSetBit(i + 1)) {
 				Actor actor = actors[i];
 				actor.act(delta);

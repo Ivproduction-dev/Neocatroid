@@ -15,7 +15,6 @@ import java.util.ListIterator;
 import java.util.Map;
 import java.util.RandomAccess;
 
-/** Append clones in place. Publish one ordered snapshot on demand for readers across threads. */
 public final class StageSprites extends AbstractList<Sprite> implements RandomAccess {
 	private final ArrayList<Sprite> sprites;
 	private List<Sprite> snapshot;

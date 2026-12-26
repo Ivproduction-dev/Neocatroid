@@ -6,7 +6,6 @@ import com.badlogic.gdx.utils.LongMap;
 import java.util.ArrayDeque;
 import java.util.Arrays;
 
-/** Broad phase only. The caller holds its grid lock through the entire query. */
 final class CollisionCells {
 	private static final int MAX_CELLS = 64;
 	private static final int MAX_COORDINATE = 1_000_000_000;

@@ -1161,8 +1161,6 @@ public final class XstreamSerializer {
 		return loadProjectInternal(projectDir, null, context);
 	}
 
-	// code.xml только в памяти: собранное приложение не пишет его на диск.
-	// projectDir при этом папка с ресурсами проекта.
 	public Project loadProjectFromXmlBytes(File projectDir, byte[] xmlBytes, Context context)
 			throws IOException, LoadingProjectException {
 		if (xmlBytes == null || xmlBytes.length == 0) {

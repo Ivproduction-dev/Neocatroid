@@ -33,7 +33,6 @@ class ProjectPreload private constructor(
     )
 
     init {
-        // Collect references on the stage thread. A sprite may already own a live or backed-up Look.
         val seen = Collections.newSetFromMap(IdentityHashMap<LookData, Boolean>())
         for (sprite in sprites) {
             for (look in sprite.lookList) {

@@ -644,7 +644,6 @@ public final class ProjectManager {
 		currentlyPlayingScene = currentlyEditedScene;
 	}
 
-	// Brick views read the editor selection. A preview must not select a scene for playback.
 	private static final class BrickPreview {
 		final Project project;
 		final Scene scene;

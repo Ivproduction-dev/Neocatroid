@@ -34,7 +34,6 @@ internal object ProjectSaveQueue {
 
     @JvmStatic
     fun save(operation: BooleanSupplier): Boolean {
-        // ProjectSaver calls the synchronous serializer from inside its own queue entry.
         if (Thread.currentThread() === writer) return perform(operation)
         return CompletableFuture.supplyAsync({ perform(operation) }, executor).join()
     }

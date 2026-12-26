@@ -4,7 +4,6 @@ import com.badlogic.gdx.math.Polygon;
 
 import java.util.Arrays;
 
-/** JNI reads the entire outer array, so every row must be a live polygon. */
 final class CollisionPolygons {
 	private static final float[][] EMPTY = new float[0][];
 	private static final int LARGE_POLYGON_COUNT = 16;

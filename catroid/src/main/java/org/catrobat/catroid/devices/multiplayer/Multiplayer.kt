@@ -146,7 +146,6 @@ class Multiplayer : MultiplayerInterface {
     }
 
     private inner class Sender(val output: OutputStream) {
-        // Every variable change matters, including consecutive writes to the same name.
         private val messages = Channel<MultiplayerVariableMessage>(Channel.UNLIMITED)
 
         init {

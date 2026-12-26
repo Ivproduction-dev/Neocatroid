@@ -12,7 +12,6 @@ internal class NetworkScene(
     val scene: Scene,
     private val app: Application
 ) {
-    // Messages keep only this token, never the stage or a saved scene.
     val id = Any()
     private val drain: Runnable = WeakReference(this).let { ref -> Runnable { ref.get()?.drainFrame() } }
     private val pending = ArrayDeque<(StageListener) -> Unit>()
@@ -43,7 +42,6 @@ internal class NetworkScene(
             close()
             return
         }
-        // Leave a busy socket's remaining work for the next frame.
         repeat(MAX_PER_FRAME) {
             val deliver = synchronized(this) {
                 if (pending.isEmpty()) {

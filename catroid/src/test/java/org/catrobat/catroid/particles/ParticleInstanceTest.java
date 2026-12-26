@@ -38,7 +38,6 @@ public class ParticleInstanceTest {
 
 		region.setTexture(mock(Texture.class));
 		doAnswer(call -> {
-			// Opposite vertices give the center regardless of randomized size and spin.
 			float[] vertices = call.getArgument(1);
 			centers.add(Math.round((vertices[0] + vertices[10]) / 2f));
 			return null;

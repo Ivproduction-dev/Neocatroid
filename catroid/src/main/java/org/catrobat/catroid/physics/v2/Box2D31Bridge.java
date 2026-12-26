@@ -74,7 +74,6 @@ final class Box2D31Bridge {
 
     static native void nGetAABB(long bodyHandle, float[] output);
 
-    // Keep these capacities in sync with neo2d_box2d.cpp.
     static final int MAX_CONTACT_PAIRS = 1024;
     static final int MAX_RAY_HITS = 32;
     static final int RAY_HIT_STRIDE = 6;

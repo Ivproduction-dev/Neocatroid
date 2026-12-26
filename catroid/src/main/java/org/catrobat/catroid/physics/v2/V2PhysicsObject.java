@@ -304,7 +304,6 @@ public class V2PhysicsObject implements IPhysicsObject {
         }
     }
 
-    // Borrowed until the next transform write or native world step.
     float[] readTransform() {
         long step = world.stepVersion();
         if (transformStep != step && alive()) {
@@ -317,7 +316,6 @@ public class V2PhysicsObject implements IPhysicsObject {
     private void setTransform(float x, float y, float radians) {
         if (alive()) {
             Box2D31Bridge.nSetTransform(bodyHandle, x, y, radians);
-            // The backend normalizes rotation and sanitizes non-finite inputs.
             transformStep = -1;
             if (sprite.look instanceof PhysicsLook) {
                 sprite.look.markCollisionDirty();

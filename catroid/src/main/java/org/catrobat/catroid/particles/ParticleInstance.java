@@ -52,7 +52,6 @@ public class ParticleInstance {
 
         @Override
         protected void reset(SingleParticle p) {
-            // A burst can be drawn before its first update, possibly by a different emitter.
             p.active = false;
             p.currentColor.set(0f, 0f, 0f, 0f);
             p.currentSize = 10f;
@@ -242,8 +241,6 @@ public class ParticleInstance {
         int startIndex = firstFreeIndex;
         fillFreeSlots(toSpawn);
 
-        // Slots below firstFreeIndex are now contiguous. Move the sorted tail only once
-        // per burst so overlapping translucent particles retain the original slot order.
         int newCount = activeCount + toSpawn;
         int tailLength = newCount - firstFreeIndex;
         if (tailLength > 0) {

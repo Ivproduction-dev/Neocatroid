@@ -23,7 +23,6 @@ internal class NetworkPing(private val target: UserVariable?, measure: Boolean, 
             if (scene == null) {
                 complete(value)
             } else if (!scene.offer { complete(value) }) {
-                // A full event queue must not leave a waiting script suspended.
                 deferred = value
             }
         }

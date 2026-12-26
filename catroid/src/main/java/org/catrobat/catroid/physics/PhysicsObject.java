@@ -63,7 +63,6 @@ public class PhysicsObject implements IPhysicsObject {
 	}
 
 	void detachBody() {
-		// libGDX pools Body instances. A stale action must never operate on the next clone.
 		body = null;
 		sprite = null;
 		disposeShapes();
@@ -303,7 +302,6 @@ public class PhysicsObject implements IPhysicsObject {
 	}
 
 	private float readAngle() {
-		// Transform.getRotation() wraps at +/- pi. getAngle() preserves whole turns.
 		if (body != null && (owner == null || angleStep != owner.stepVersion())) {
 			radians = body.getAngle();
 			if (owner != null) {

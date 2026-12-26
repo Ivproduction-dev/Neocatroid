@@ -31,7 +31,6 @@ class InstantAction : Action() {
     }
 
     companion object {
-        // Every enclosing instant block must yield, including nested ones.
         internal var fileWaitCount = 0L
     }
 }

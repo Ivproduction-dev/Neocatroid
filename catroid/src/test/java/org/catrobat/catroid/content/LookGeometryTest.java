@@ -48,7 +48,7 @@ public class LookGeometryTest extends LookRenderFixture {
 		look.setOrigin(4f, 2f);
 		look.setScale(-2f, -2f);
 		drawing = true;
-		look.setPosition(72f, 0f); // left edge is at 52, including the two-pixel margin
+		look.setPosition(72f, 0f);
 		look.draw(batch, 1f);
 		assertEquals(1, quads.size());
 		look.setX(72.125f);
@@ -248,7 +248,6 @@ public class LookGeometryTest extends LookRenderFixture {
 		expected.setRotation(look.getRotation());
 		expected.setScale(look.getScaleX(), look.getScaleY());
 		expected.setPackedColor(tint(look));
-		// libGDX Sprite computes corner four after translation, SpriteBatch computes it before.
 		float[] reference = expected.getVertices();
 		assertEquals(reference.length, actual.length);
 		for (int i = 0; i < actual.length; i++) {

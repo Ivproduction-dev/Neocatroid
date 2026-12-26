@@ -54,7 +54,6 @@ public class CollidingSprites {
 
 	@Override
 	public int hashCode() {
-		// Preserve the two Objects.hash(singleton) seeds without allocating varargs arrays.
 		return 62 + Objects.hashCode(sprite1) + Objects.hashCode(sprite2);
 	}
 }

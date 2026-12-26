@@ -42,7 +42,6 @@ abstract class SceneFileAction(private val reportProgress: Boolean = false) : Ac
     private var pending: SceneFileTask? = null
     private var finished = false
 
-    // Evaluate formulas on the script thread. Only captured arguments go to the worker.
     internal abstract fun prepare(task: SceneFileTask): FileOperation?
 
     final override fun act(delta: Float): Boolean {

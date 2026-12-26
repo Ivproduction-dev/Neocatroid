@@ -50,7 +50,6 @@ class AndroidTextService : TextService {
         alignment: Int
     ): RasterizedText = rasterize(text, textSizePx, color, typefaceName, isWrapped, alignment, false)
 
-    // The HUD uploads the bytes synchronously. Other callers keep an independent result.
     fun rasterizeHud(text: String, size: Float, color: String?, font: String?, wrapped: Boolean, alignment: Int) =
         rasterize(text, size, color, font, wrapped, alignment, true)
 

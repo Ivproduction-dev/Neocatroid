@@ -48,7 +48,7 @@ import org.catrobat.catroid.content.XmlHeader;
 public class PenActor extends Actor {
 
     private static class PenCommand {
-        int type; // 0=Line, 1=Tri, 2=Circle, 3=Rect, 4=Arc, 5=Clear
+        int type;
         float[] p = new float[7];
         Color color = new Color();
         boolean fill;
@@ -148,13 +148,13 @@ public class PenActor extends Actor {
     public static void applyBlendMode(int mode) {
         Gdx.gl.glEnable(GL20.GL_BLEND);
         switch (mode) {
-            case 1: // Glow
+            case 1:
                 Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE);
                 break;
-            case 2: // Eraser
+            case 2:
                 Gdx.gl.glBlendFunc(GL20.GL_ZERO, GL20.GL_ONE_MINUS_SRC_ALPHA);
                 break;
-            case 0: // Normal
+            case 0:
             default:
                 Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
                 break;
@@ -276,22 +276,22 @@ public class PenActor extends Actor {
                     shapeRenderer.setColor(cmd.color.r, cmd.color.g, cmd.color.b, cmd.color.a * cmd.alpha);
 
                     switch (cmd.type) {
-                        case 0: // Line
+                        case 0:
                             float size = cmd.p[4] * screenRatio;
                             shapeRenderer.circle(cmd.p[0], cmd.p[1], size / 2f);
                             shapeRenderer.rectLine(cmd.p[0], cmd.p[1], cmd.p[2], cmd.p[3], size);
                             shapeRenderer.circle(cmd.p[2], cmd.p[3], size / 2f);
                             break;
-                        case 1: // Triangle
+                        case 1:
                             shapeRenderer.triangle(cmd.p[0], cmd.p[1], cmd.p[2], cmd.p[3], cmd.p[4], cmd.p[5]);
                             break;
-                        case 2: // Circle
+                        case 2:
                             shapeRenderer.circle(cmd.p[0], cmd.p[1], cmd.p[2]);
                             break;
-                        case 3: // Rect
+                        case 3:
                             shapeRenderer.rect(cmd.p[0] - cmd.p[2]/2f, cmd.p[1] - cmd.p[3]/2f, cmd.p[2], cmd.p[3]);
                             break;
-                        case 4: // Arc
+                        case 4:
                             if (cmd.p[4] >= 360f) shapeRenderer.circle(cmd.p[0], cmd.p[1], cmd.p[2]);
                             else shapeRenderer.arc(cmd.p[0], cmd.p[1], cmd.p[2], cmd.p[3], cmd.p[4]);
                             break;

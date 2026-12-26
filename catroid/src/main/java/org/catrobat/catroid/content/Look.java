@@ -664,8 +664,6 @@ public class Look extends Image {
 		if (batch == stageBatch || !(batch instanceof SpriteBatch) || batch.isDrawing()) {
 			return;
 		}
-		// SpriteBatch.getShader() returns the built-in program even after setShader(null).
-		// Resolve it once outside begin/end, preserving any program installed by the caller.
 		ShaderProgram previous = batch.getShader();
 		batch.setShader(null);
 		stageDefaultShader = batch.getShader();
@@ -685,7 +683,6 @@ public class Look extends Image {
 				|| getParent() != stage.getRoot() || getParent().getCullingArea() != null) {
 			return false;
 		}
-		// Scene2D draws the root in order. A cursor avoids a linear getZIndex() for every clone.
 		Array<Actor> actors = getParent().getChildren();
 		int index = nextActorIndex;
 		while (index < actors.size && actors.get(index) != this) {
@@ -742,7 +739,6 @@ public class Look extends Image {
 			batch.setShader(sharedShader);
 		}
 		if (switching || !sharedUniformsValid || sharedBrightness != brightness || sharedHue != hue) {
-			// setShader has already flushed the previous program. A uniform change alone hasn't.
 			if (!switching && batch.isDrawing()) {
 				batch.flush();
 			}
@@ -2134,7 +2130,6 @@ public class Look extends Image {
         float pivotX = x + w / 2f;
         float pivotY = y + h / 2f;
         if (rotation == 0f && Float.isFinite(pivotX) && Float.isFinite(pivotY)) {
-            // Keep Polygon's subtract/add round trip even at zero rotation.
             float x0 = (x - pivotX) + pivotX;
             float y0 = (y - pivotY) + pivotY;
             float x1 = (x + w - pivotX) + pivotX;
@@ -2528,7 +2523,6 @@ public class Look extends Image {
 		private BrightnessContrastHueShader(boolean initializeDefaults) {
 			super(VERTEX_SHADER, FRAGMENT_SHADER);
 			ShaderProgram.pedantic = false;
-			// Binding the shared program here would change GL state before SpriteBatch flushes.
 			if (initializeDefaults && isCompiled()) {
 				begin();
 				setUniformf(BRIGHTNESS_STRING_IN_SHADER, 0.0f);

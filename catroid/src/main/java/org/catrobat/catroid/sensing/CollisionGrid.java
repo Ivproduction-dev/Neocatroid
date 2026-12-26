@@ -12,7 +12,6 @@ import java.util.Arrays;
 import java.util.IdentityHashMap;
 import java.util.List;
 
-/** Each kind of collision has its own dirty queue and its own coordinate convention. */
 public final class CollisionGrid {
 	public static final int MIN_SPRITES = 32;
 	public enum Bounds { HITBOX, TOUCH }
@@ -69,8 +68,6 @@ public final class CollisionGrid {
 		this.bounds = bounds;
 	}
 
-	// Simulation moves bodies without calling Look setters. Refresh before the next query,
-	// including queries made before draw() or for actors outside the camera.
 	public static void physicsStepped() {
 		physicsStep++;
 	}

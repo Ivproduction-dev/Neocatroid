@@ -8,7 +8,6 @@ import java.util.IdentityHashMap;
 import java.util.Set;
 import java.util.TreeSet;
 
-/** Keep stage insertion order, even when a later script starts drawing first. */
 final class DrawingParticipants {
 	private final IdentityHashMap<Sprite, Long> order = new IdentityHashMap<>();
 	private final Comparator<Sprite> byOrder = Comparator.comparingLong(order::get);

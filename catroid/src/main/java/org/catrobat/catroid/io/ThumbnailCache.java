@@ -38,7 +38,6 @@ public final class ThumbnailCache {
 	}
 
 	public void remove(String key) {
-		// A view may still own the bitmap after eviction.
 		thumbnails.remove(key);
 	}
 

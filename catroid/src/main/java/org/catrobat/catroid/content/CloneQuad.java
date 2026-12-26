@@ -6,7 +6,6 @@ import com.badlogic.gdx.graphics.g2d.TextureRegion;
 
 import org.catrobat.catroid.common.LookData.AlphaMask;
 
-// One prepared quad per ordinary clone. Position and tint can change independently of its shape.
 final class CloneQuad {
 	private final float[] vertices = new float[20];
 	private final float[] corners = new float[8];
@@ -63,7 +62,6 @@ final class CloneQuad {
 					state.flipX ? left : right, state.flipY ? bottom : top);
 		}
 
-		// Image.draw skips the pivot for untransformed full regions. Crops always use it.
 		boolean simple = mask == null && scaleX == 1f && scaleY == 1f && rotation == 0f;
 		pivotX = simple ? 0f : originX - imageX - cropX;
 		pivotY = simple ? 0f : originY - imageY - cropY;
@@ -85,7 +83,6 @@ final class CloneQuad {
 			corners[3] = sin * x1 + cos * y2;
 			corners[4] = cos * x2 - sin * y2;
 			corners[5] = sin * x2 + cos * y2;
-			// Match SpriteBatch's fourth corner, including its rounding for rotated quads.
 			corners[6] = corners[0] + (corners[4] - corners[2]);
 			corners[7] = corners[5] - (corners[3] - corners[1]);
 		}

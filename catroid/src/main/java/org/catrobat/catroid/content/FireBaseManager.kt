@@ -31,7 +31,6 @@ object FireBaseManager {
         }
     }
 
-    // Keep the actual listener so an unfinished read can also be detached on stage exit.
     private fun Query.readOnce(callback: ValueEventListener) {
         val subscription = FirebaseSubscription()
         val listener = object : ValueEventListener {

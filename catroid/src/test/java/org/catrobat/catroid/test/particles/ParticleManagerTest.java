@@ -90,7 +90,6 @@ public class ParticleManagerTest {
 	@Test
 	public void spawnedModelsHaveIndependentParametersCurvesAndKeyframes() {
 		template.sizeCurve.addKeyframe(new ParticleCurve.Keyframe(0.5f, 11f, 2f, EasingFunctions.EasingType.SINE_IN));
-		// Serializing a non-finite value used to make the copy fall back to the original template.
 		template.fadeInTime = Float.NaN;
 		template.speed = 42f;
 		manager.spawnInstance("fire.particle", "a", 0f, 0f);

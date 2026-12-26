@@ -276,7 +276,6 @@ public class LookData implements Cloneable, Nameable, Serializable {
 		return width <= 0 || height <= 0 || (long) width * height <= remainingPixels;
 	}
 
-	// Stage initialization, the atlas and background preload can all request the same look.
 	private synchronized Pixmap loadPixmap() {
 		if (pixmap != null || file == null || Gdx.files == null) return pixmap;
 		readImageBounds();

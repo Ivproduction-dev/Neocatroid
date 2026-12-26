@@ -8,7 +8,6 @@ import com.badlogic.gdx.math.Matrix4;
 
 import org.catrobat.catroid.common.LookData.AlphaMask;
 
-// Reused by one Look. PhysicsLook getters can synchronize the actor with the body.
 final class LookDrawState {
 	float x, y, width, height;
 	float originX, originY, scaleX, scaleY, rotation;

@@ -83,7 +83,6 @@ internal class NetworkListener(
         val text = batch.text
         if (text != null) {
             if (target == null) {
-                // Standalone callers do not have a libGDX render loop.
                 deliver(text)
             } else if (scene == null || (scene === target.scene && batch.sceneId === target.id)) {
                 if (!target.offer { deliver(text) }) return

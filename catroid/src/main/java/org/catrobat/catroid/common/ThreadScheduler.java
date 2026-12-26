@@ -106,7 +106,6 @@ public class ThreadScheduler {
 		} else if (stopQueue.size < 8 || actions.size < 8) {
 			actions.removeAll(stopQueue, true);
 		} else {
-			// Match Array.removeAll(identity=true): each stop removes one occurrence.
 			if (stopCounts == null) stopCounts = new java.util.IdentityHashMap<>();
 			for (int i = 0; i < stopQueue.size; i++) {
 				Action action = stopQueue.get(i);

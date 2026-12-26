@@ -75,7 +75,6 @@ final class FirebaseSubscription {
 		return owner == generation;
 	}
 
-	// A discarded scene backup or clone may no longer be reachable from the stage.
 	static void stopAll() {
 		FirebaseSubscription[] subscriptions;
 		synchronized (ACTIVE) {

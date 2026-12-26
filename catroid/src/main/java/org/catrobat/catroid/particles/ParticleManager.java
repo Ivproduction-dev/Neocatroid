@@ -59,7 +59,6 @@ public class ParticleManager {
             template.load(Gdx.files.internal("particles"), Gdx.files.internal(""));
             lookEffectTemplate = template;
         }
-        // libGDX copies the emitter but only shallow-copies its array of mutable sprites.
         ParticleEffect effect = new ParticleEffect(lookEffectTemplate);
         for (int i = 0; i < effect.getEmitters().size; i++) {
             Array<Sprite> sprites = effect.getEmitters().get(i).getSprites();
@@ -77,7 +76,6 @@ public class ParticleManager {
             defaultPixmap = new Pixmap(16, 16, Pixmap.Format.RGBA8888);
             defaultPixmap.setColor(Color.WHITE);
             defaultPixmap.fillCircle(8, 8, 7);
-            // Keep the pixels for libGDX to re-upload on GL context loss.
             Texture texture = new Texture(new PixmapTextureData(defaultPixmap, null, false, false, true));
             defaultTextureRegion = new TextureRegion(texture);
         } catch (Exception e) {

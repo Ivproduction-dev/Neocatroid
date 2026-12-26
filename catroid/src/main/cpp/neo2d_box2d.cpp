@@ -117,7 +117,7 @@ float RayCollectFcn(b2ShapeId shapeId, b2Vec2 point, b2Vec2 normal, float fracti
     return 1.0f;
 }
 
-}  // namespace
+}
 
 extern "C" JNIEXPORT jlong JNICALL
 Java_org_catrobat_catroid_physics_v2_Box2D31Bridge_nCreateWorld(

@@ -163,7 +163,6 @@ class UdpEndpoint(val name: String) {
 
     fun shutdown() {
         destroyed = true
-        // DNS lookups in the sender may be blocking. Invalidate them without waiting on the render thread.
         scope.cancel()
         stopTransport(true)
         synchronized(drainLock) {

@@ -216,7 +216,6 @@ public class PhysicsWorld implements IPhysicsWorld {
 		world.setContactListener(null);
 		collisionListener.clear();
 		rayCastResults.clear();
-		// World.dispose owns all remaining native bodies and joints.
 		joints.clear();
 		for (PhysicsObject obj : physicsObjects.values()) {
 			obj.detachBody();
@@ -619,7 +618,6 @@ public class PhysicsWorld implements IPhysicsWorld {
 		}
 		Body body = object.body;
 		if (!joints.isEmpty() && body.getJointList().size > 0) {
-			// Gear joints can reference this body only through the shared anchor.
 			for (Map.Entry<String, Joint> entry : joints.entrySet()) {
 				if (entry.getValue() instanceof GearJoint) {
 					GearJoint gear = (GearJoint) entry.getValue();
