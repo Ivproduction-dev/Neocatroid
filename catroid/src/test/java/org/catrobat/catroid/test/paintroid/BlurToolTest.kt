@@ -99,8 +99,17 @@ class BlurToolTest {
     }
 
     @Test
-    fun restoredSelectionKeepsRadiusAndDoesNotReapplyWhenSwitchingTools() {
+    fun blurOnBlankLayerDoesNotAddUndoStep() {
         history.setInitialStateCommand(DefaultCommandFactory().createInitCommand(bitmap()))
+        history.reset()
+        newTool().onClickOnButton()
+        assertFalse(history.isUndoAvailable)
+    }
+
+    @Test
+    fun restoredSelectionKeepsRadiusAndDoesNotReapplyWhenSwitchingTools() {
+        val drawing = bitmap().apply { setPixel(10, 20, Color.BLUE) }
+        history.setInitialStateCommand(DefaultCommandFactory().createInitCommand(drawing))
         history.reset()
         val tool = newTool().apply {
             toolPosition.set(10f, 20f)

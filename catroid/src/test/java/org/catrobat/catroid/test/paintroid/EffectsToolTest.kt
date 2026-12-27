@@ -71,6 +71,52 @@ class EffectsToolTest {
     }
 
     @Test
+    fun blankLayerEffectsProduceTranslucentPixelsAndMatchReplay() {
+        for (effects in listOf(setOf(Effect.VIGNETTE), setOf(Effect.NOISE), setOf(Effect.GLITCH), Effect.values().toSet())) {
+            val source = bitmap()
+            val area = Rect(6, 5, 46, 56)
+            val command = EffectsCommand(EffectSettings(effects), area)
+            val preview = EffectsPreview()
+            preview.prepare(source, command, false)
+            val shown = bitmap()
+            preview.drawLayer(Canvas(shown), source, Paint())
+            layers.currentLayer = Layer(source)
+            command.run(Canvas(source), layers)
+            assertTrue(effects.toString(), shown.sameAs(source))
+            assertEquals(Color.TRANSPARENT, source.getPixel(0, 0))
+            assertTrue(effects.toString(), (area.left until area.right).any { x ->
+                (area.top until area.bottom).any { y -> Color.alpha(source.getPixel(x, y)) in 1..254 }
+            })
+        }
+    }
+
+    @Test
+    fun emptyCropOfDrawingStaysTransparentEvenAfterBlankPreview() {
+        val source = bitmap()
+        val command = EffectsCommand(EffectSettings(Effect.values().toSet()), Rect(0, 0, 32, 32))
+        val preview = EffectsPreview()
+        preview.prepare(source, command, false)
+        source.setPixel(63, 63, Color.RED)
+        preview.prepare(source, command, false)
+        val shown = bitmap()
+        preview.drawLayer(Canvas(shown), source, Paint())
+        assertTrue(shown.sameAs(source))
+        layers.currentLayer = Layer(source)
+        command.run(Canvas(source), layers)
+        assertTrue(shown.sameAs(source))
+    }
+
+    @Test
+    fun monochromeOnBlankLayerDoesNotAddUndoStep() {
+        history.setInitialStateCommand(factory.createInitCommand(bitmap()))
+        history.reset()
+        val tool = tool()
+        tool.update(EffectsState().select(Effect.MONO))
+        tool.onClickOnButton()
+        assertFalse(history.isUndoAvailable)
+    }
+
+    @Test
     fun selectionClipsToLayerAndKeepsAlpha() {
         val source = bitmap(Color.RED).apply {
             setPixel(3, 4, Color.TRANSPARENT)

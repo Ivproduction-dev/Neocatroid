@@ -7,6 +7,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.os.Bundle
 import androidx.test.espresso.idling.CountingIdlingResource
+import org.catrobat.catroid.R
 import org.catrobat.catroid.paintroid.command.CommandManager
 import org.catrobat.catroid.paintroid.command.implementation.BlurCommand
 import org.catrobat.catroid.paintroid.tools.ContextCallback
@@ -16,6 +17,7 @@ import org.catrobat.catroid.paintroid.tools.Workspace
 import org.catrobat.catroid.paintroid.tools.drawable.DrawableFactory
 import org.catrobat.catroid.paintroid.tools.drawable.DrawableShape
 import org.catrobat.catroid.paintroid.tools.effects.BlurPreview
+import org.catrobat.catroid.paintroid.tools.effects.LayerContent
 import org.catrobat.catroid.paintroid.tools.options.ShapeToolOptionsView
 import org.catrobat.catroid.paintroid.tools.options.ToolOptionsViewController
 
@@ -36,6 +38,17 @@ class BlurTool(
 ) {
     @Volatile private var inactiveSelection: BlurCommand? = null
     private val preview = BlurPreview(workspace.layerModel, workspace::invalidate)
+    private val content = LayerContent()
+
+    init {
+        workspace.bitmapOfCurrentLayer?.let { showHintIfEmpty(it) }
+    }
+
+    private fun showHintIfEmpty(source: Bitmap): Boolean {
+        if (!synchronized(workspace.layerModel) { content.isEmpty(source) }) return false
+        contextCallback.showNotification(R.string.pocketpaint_empty_layer_hint)
+        return true
+    }
 
     private fun selection() = BlurCommand(
         getBaseShape(), toolPosition.x, toolPosition.y, boxWidth, boxHeight, boxRotation, shapeOutlineWidth
@@ -73,7 +86,7 @@ class BlurTool(
     override fun onClickOnButton() {
         val layer = workspace.layerModel.currentLayer ?: return
         val command = selection()
-        if (!layer.isVisible) return
+        if (!layer.isVisible || showHintIfEmpty(layer.bitmap)) return
         val bounds = command.bounds(layer.bitmap) ?: return
         command.prepared = preview.take(layer.bitmap, command, bounds)
         preview.clear()

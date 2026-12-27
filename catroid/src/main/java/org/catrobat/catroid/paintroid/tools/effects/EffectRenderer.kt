@@ -3,6 +3,7 @@ package org.catrobat.catroid.paintroid.tools.effects
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
+import androidx.core.graphics.ColorUtils
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -37,6 +38,7 @@ class EffectRenderer(settings: EffectSettings, private val area: Rect) {
     fun overlay(bitmap: Bitmap) = render(null, bitmap, bitmap, true)
 
     internal fun render(source: Bitmap?, target: Bitmap, lock: Any, overlay: Boolean) {
+        val emptyLayer = source != null && synchronized(lock) { source.isEmptyLayer() }
         val block = IntArray(width * min(batch, height))
         val local = target.width == width && target.height == height
         for (y in 0 until height step batch) {
@@ -44,13 +46,31 @@ class EffectRenderer(settings: EffectSettings, private val area: Rect) {
             if (source != null) synchronized(lock) {
                 source.getPixels(block, 0, width, area.left, area.top + y, width, rows)
             }
-            process(block, 0, y, rows, overlay)
+            process(block, 0, y, rows, overlay, emptyLayer)
             target.setPixels(block, 0, width, if (local) 0 else area.left, if (local) y else area.top + y, width, rows)
         }
     }
 
-    internal fun process(pixels: IntArray, start: Int, top: Int, rows: Int, overlay: Boolean = false) {
+    internal fun process(pixels: IntArray, start: Int, top: Int, rows: Int, overlay: Boolean = false,
+                         emptyLayer: Boolean = false) {
         val tint = vignette?.takeIf { it.separateLayer == overlay }
+        if (emptyLayer && !overlay) {
+            for (y in top until top + rows) {
+                val base = start + (y - top) * width
+                val dy = abs(y + 0.5f - centerY) * 2f
+                for (x in 0 until width) {
+                    var pixel = pixels[base + x]
+                    if (noise != null) pixel = noise.grainAt(x, y)
+                    if (glitch != null) pixel = ColorUtils.compositeColors(glitch.stripeAt(x, y), pixel)
+                    if (tint != null) {
+                        val color = ColorUtils.setAlphaComponent(tint.color, tint.alphaAt(x, dy))
+                        pixel = ColorUtils.compositeColors(color, pixel)
+                    }
+                    pixels[base + x] = pixel
+                }
+            }
+            return
+        }
         if (NativeFilters.available) {
             parameters[10] = tint?.shape?.ordinal ?: -1
             parameters[18] = if (overlay) 1 else 0
@@ -120,6 +140,30 @@ class EffectRenderer(settings: EffectSettings, private val area: Rect) {
             Tone.Mode.THRESHOLD -> if (gray < threshold) Color.BLACK else Color.WHITE
             Tone.Mode.SEPIA -> Color.rgb((gray * 120 / 100).channel(), gray, gray * 76 / 100)
         }
+    }
+
+    private fun Noise.grainAt(x: Int, y: Int): Int {
+        val bits = sample(x / size, y / size, seed)
+        if ((bits ushr 24) * 100 >= density * 256) return Color.TRANSPARENT
+        val r = bits and 255
+        val g = (bits ushr 8) and 255
+        val b = (bits ushr 16) and 255
+        val alpha = amount * 2
+        if (mode == Noise.Mode.COLOR) return Color.argb(alpha, r, g, b)
+        val gray = if (mode == Noise.Mode.FILM) (r + g + b) / 3 else r
+        return Color.argb(alpha, gray, gray, gray)
+    }
+
+    private fun Glitch.stripeAt(x: Int, y: Int): Int {
+        val shift = shifts[y]
+        val grain = sample(x, y, seed) and 255
+        val line = if (y % 2 == 0) 0 else scanlines
+        val alpha = min(230, line + grain * interference / 255 + abs(shift) * 4 + rgbShift * 3)
+        val center = x + shift
+        val band = sample(y / thickness, 0, seed) ushr 2
+        val span = max(1, width / 6)
+        fun channel(dx: Int) = if (((center + dx + band) / span) % 2 == 0) 32 else 240
+        return Color.argb(alpha, channel(rgbShift), channel(0), channel(-rgbShift))
     }
 
     private fun Noise.addNoise(pixel: Int, x: Int, y: Int): Int {

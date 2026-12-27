@@ -7,12 +7,14 @@ import android.graphics.Rect
 import org.catrobat.catroid.paintroid.command.implementation.EffectsCommand
 import kotlin.math.roundToInt
 
-class EffectsPreview(lock: Any = Any(), invalidate: (() -> Unit)? = null) {
+class EffectsPreview(private val lock: Any = Any(), invalidate: (() -> Unit)? = null) {
     private val input = PreviewInput(lock)
     private val queue = PreviewQueue<EffectsCommand>(invalidate, ::render)
     private val stages = Array(4) { Stage() }
     private var original = IntArray(0)
     private var generation = 0
+    private val content = LayerContent()
+    private var emptyLayer = false
     private var overlayKey: Pair<Rect, Vignette>? = null
     private var overlayPixels = IntArray(0)
     internal var pixelCount = 0
@@ -21,6 +23,10 @@ class EffectsPreview(lock: Any = Any(), invalidate: (() -> Unit)? = null) {
     private class Stage {
         var parameters: Any? = null
         var pixels = IntArray(0)
+    }
+
+    internal fun isEmpty(source: Bitmap) = synchronized(lock) {
+        !source.isRecycled && content.isEmpty(source)
     }
 
     fun prepare(source: Bitmap, command: EffectsCommand, adjusting: Boolean) {
@@ -40,6 +46,7 @@ class EffectsPreview(lock: Any = Any(), invalidate: (() -> Unit)? = null) {
                 stages.forEach { it.parameters = null }
                 if (original.size < size) original = IntArray(size)
                 source.getPixels(original, 0, key.width, 0, 0, key.width, key.height)
+                emptyLayer = (0 until size).none { original[it] ushr 24 != 0 } && isEmpty(key.source)
                 generation = source.generationId
             }
             var pixels = original
@@ -90,10 +97,10 @@ class EffectsPreview(lock: Any = Any(), invalidate: (() -> Unit)? = null) {
 
     private fun renderRows(renderer: EffectRenderer, bounds: Rect, pixels: IntArray, overlay: Boolean,
                            cancelled: () -> Boolean): Boolean {
-        val batch = if (NativeFilters.available) bounds.height() else 32
+        val batch = if (NativeFilters.available && (overlay || !emptyLayer)) bounds.height() else 32
         for (y in 0 until bounds.height() step batch) {
             if (cancelled()) return false
-            renderer.process(pixels, y * bounds.width(), y, minOf(batch, bounds.height() - y), overlay)
+            renderer.process(pixels, y * bounds.width(), y, minOf(batch, bounds.height() - y), overlay, emptyLayer)
         }
         return true
     }

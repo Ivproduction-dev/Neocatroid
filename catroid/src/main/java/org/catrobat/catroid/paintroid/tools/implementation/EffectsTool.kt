@@ -71,6 +71,10 @@ class EffectsTool(
     }
 
     override fun update(next: EffectsState, rebuildControls: Boolean) {
+        if (Effect.MONO in next.settings.enabled && Effect.MONO !in state.settings.enabled &&
+            workspace.bitmapOfCurrentLayer?.let(preview::isEmpty) == true) {
+            contextCallback.showNotification(R.string.pocketpaint_empty_layer_hint)
+        }
         comparing = false
         state = next
         refresh(rebuildControls)
@@ -129,6 +133,11 @@ class EffectsTool(
         val command = command() ?: return
         val layer = workspace.layerModel.currentLayer ?: return
         if (!layer.isVisible || comparing) return
+        val withoutTone = command.settings.copy(enabled = command.settings.enabled - Effect.MONO)
+        if (!withoutTone.editsLayer && !withoutTone.addsLayer && preview.isEmpty(layer.bitmap)) {
+            contextCallback.showNotification(R.string.pocketpaint_empty_layer_hint)
+            return
+        }
         if (command.settings.addsLayer && workspace.layerModel.layerCount >= MAX_LAYERS) {
             contextCallback.showNotification(R.string.layer_too_many_layers)
             return
