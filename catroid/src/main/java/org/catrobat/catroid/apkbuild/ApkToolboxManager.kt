@@ -482,7 +482,7 @@ object ApkToolboxManager {
                         }
 
 
-                        val shouldDelete = toDeleteNormalized.any { pattern ->
+                        val shouldDelete = isApkSignatureEntry(name) || toDeleteNormalized.any { pattern ->
                             name == pattern || name.startsWith("$pattern/")
                         }
 

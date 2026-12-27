@@ -235,8 +235,7 @@ object BakedApkBuilder {
             )
             val pathsToDelete = listOf(
                 "assets/project",
-                "assets/project.zip",
-                "META-INF/"
+                "assets/project.zip"
             )
             val filesToAdd = buildList {
                 add(encryptedProject to "assets/${ProtectedProjectPayload.ENCRYPTED_ASSET_NAME}")

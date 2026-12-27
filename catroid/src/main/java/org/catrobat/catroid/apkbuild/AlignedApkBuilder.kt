@@ -351,7 +351,7 @@ object AlignedApkBuilder {
             for (ze in zf.entries().asSequence()) {
                 val name = ze.name
                 when {
-                    name.startsWith("META-INF/") || name == "META-INF" -> continue
+                    isApkSignatureEntry(name) -> continue
                     name == "resources.arsc" -> {
                         val raw = zf.getInputStream(ze).readBytes()
                         val crc32 = java.util.zip.CRC32().apply { update(raw) }

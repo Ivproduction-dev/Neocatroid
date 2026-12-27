@@ -10,6 +10,7 @@ import com.reandroid.arsc.container.SpecTypePair
 import com.reandroid.arsc.model.ResourceEntry
 import com.reandroid.arsc.value.Entry
 import com.reandroid.arsc.value.ResValue
+import org.catrobat.catroid.apkbuild.isApkSignatureEntry
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -115,7 +116,7 @@ object ApkBuilder {
 
             val entriesToRemove = ArrayList<String>()
             for (entry in apk.zipEntryMap.listInputSources()) {
-                if (entry.name.startsWith("META-INF/")) {
+                if (isApkSignatureEntry(entry.name)) {
                     entriesToRemove.add(entry.name)
                 }
             }

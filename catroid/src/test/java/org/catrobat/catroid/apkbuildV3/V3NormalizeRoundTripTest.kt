@@ -1,6 +1,7 @@
 package org.catrobat.catroid.apkbuildV3
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -37,6 +38,35 @@ class V3NormalizeRoundTripTest {
     }
 
     @Test
+    fun normalize_keepsServiceProvidersAndRemovesOnlyOldSignatures() {
+        val signatures = listOf("MANIFEST.MF", "CERT.SF", "CERT.RSA", "SIGNER.EC", "other.sf")
+        val resources = mapOf(
+            "META-INF/services/kotlinx.coroutines.internal.MainDispatcherFactory" to
+                "kotlinx.coroutines.android.AndroidDispatcherFactory\n",
+            "META-INF/services/example.EC" to "example.Provider",
+            "META-INF/kotlinx_coroutines_core.version" to "1.9.0",
+            "assets/key.RSA" to "asset"
+        )
+        val input = tmp.newFile("template.apk")
+        ZipOutputStream(input.outputStream()).use { zip ->
+            storedEntry(zip, "AndroidManifest.xml", "<manifest/>".toByteArray())
+            deflatedEntry(zip, "classes.dex", ByteArray(100))
+            signatures.forEach { storedEntry(zip, "META-INF/$it", byteArrayOf(1)) }
+            resources.forEach { (name, contents) -> deflatedEntry(zip, name, contents.toByteArray()) }
+        }
+
+        val output = File(tmp.root, "normalized.apk")
+        V3ApkAssembler.normalizeApkForInstall(input, output, tmp.newFolder())
+        ZipFile(output).use { zip ->
+            signatures.forEach { assertNull(it, zip.getEntry("META-INF/$it")) }
+            resources.forEach { (name, contents) ->
+                val entry = zip.getEntry(name) ?: throw AssertionError("Missing $name")
+                assertArrayEquals(name, contents.toByteArray(), zip.getInputStream(entry).use { it.readBytes() })
+            }
+        }
+    }
+
+    @Test
     fun normalize_preservesAllContentByteForByte() {
         val random = SecureRandom()
         val manifest = "<manifest package=\"org.test\"/>".toByteArray()
@@ -61,7 +91,7 @@ class V3NormalizeRoundTripTest {
         V3ApkAssembler.assertNoDataDescriptors(output)
 
         ZipFile(output).use { zf ->
-            assertNull("META-INF must be stripped", zf.getEntry("META-INF/MANIFEST.MF"))
+            assertNull(zf.getEntry("META-INF/MANIFEST.MF"))
             assertEquals(manifest.toList(), zf.getInputStream(zf.getEntry("AndroidManifest.xml")).readBytes().toList())
             assertEquals(dex.toList(), zf.getInputStream(zf.getEntry("classes.dex")).readBytes().toList())
             assertEquals(payload.toList(), zf.getInputStream(zf.getEntry("assets/project.ncv3")).readBytes().toList())

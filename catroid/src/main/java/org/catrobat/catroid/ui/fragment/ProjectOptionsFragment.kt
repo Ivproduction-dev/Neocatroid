@@ -1108,7 +1108,7 @@ class ProjectOptionsFragment : Fragment() {
         val configured = ApkToolboxManager.configureApk(
             templateApk.absolutePath,
             ApkToolboxManager.ManifestConfig(debuggable = false),
-            pathsToDelete = listOf("assets/project", "assets/project.zip", "META-INF/"),
+            pathsToDelete = listOf("assets/project", "assets/project.zip"),
             filesToAdd = listOf(projectZipFile to "assets/project.zip"),
             workDir = tempDir
         )

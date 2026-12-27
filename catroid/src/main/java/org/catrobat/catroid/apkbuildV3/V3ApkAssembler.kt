@@ -33,6 +33,7 @@ import java.util.zip.ZipFile
 import com.android.apksig.ApkSigner
 import com.android.apksig.ApkSigner.SignerConfig
 import com.android.apksig.ApkVerifier
+import org.catrobat.catroid.apkbuild.isApkSignatureEntry
 
 object V3ApkAssembler {
     private const val TAG = "V3ApkAssembler"
@@ -721,15 +722,11 @@ object V3ApkAssembler {
                         while (entries.hasMoreElements()) {
                             val ze = entries.nextElement()
                             val name = ze.name
-                            if (ze.isDirectory) continue
-                            if (name.startsWith("META-INF/") || name == "META-INF") continue
+                            if (ze.isDirectory || isApkSignatureEntry(name)) continue
                             if (!seenNames.add(name)) {
                                 Log.d(TAG, "normalize: skip duplicate: $name")
                                 continue
                             }
-                            if (name == "META-INF/MANIFEST.MF" || name.endsWith(".SF") ||
-                                name.endsWith(".RSA") || name.endsWith(".EC")
-                            ) continue
 
                             val patchedLib: ByteArray? = if (nativePepper != null &&
                                 NativePepperSlot.PEPPER_LIB_REGEX.matches(name)) {
