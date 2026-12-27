@@ -45,6 +45,11 @@ public class SetWidthBrick extends FormulaBrick {
 	}
 
 	@Override
+	protected FormulaField legacyFormulaFieldFor(FormulaField formulaField) {
+		return formulaField == BrickField.WIDTH ? BrickField.SIZE : null;
+	}
+
+	@Override
 	public int getViewResource() {
 		return R.layout.brick_set_width;
 	}

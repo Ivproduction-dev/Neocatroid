@@ -56,6 +56,21 @@ public class ReadBaseBrickTest {
         brick.addActionToSequence(sprite, new ScriptSequenceAction(Mockito.mock(Script.class)));
 
         verify(actionFactory).createReadBaseAction(eq(sprite),
-                any(SequenceAction.class), any(Formula.class), any(Formula.class), any(UserVariable.class));
+                any(SequenceAction.class), any(Formula.class), any(Formula.class), any(UserVariable.class),
+                eq(true));
+    }
+
+    @Test
+    public void testReadBaseBrickDoNotWaitCreatesActionWithWaitForResponseFalse() {
+        ActionFactory actionFactory = Mockito.mock(ActionFactory.class);
+        sprite.setActionFactory(actionFactory);
+        ReadBaseBrick brick = new ReadBaseBrick(new Formula("https://test.firebaseio.com"),
+                new Formula("myKey"), new UserVariable("result"), 1);
+
+        brick.addActionToSequence(sprite, new ScriptSequenceAction(Mockito.mock(Script.class)));
+
+        verify(actionFactory).createReadBaseAction(eq(sprite),
+                any(SequenceAction.class), any(Formula.class), any(Formula.class), any(UserVariable.class),
+                eq(false));
     }
 }

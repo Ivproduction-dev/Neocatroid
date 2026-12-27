@@ -70,15 +70,33 @@ public abstract class FormulaBrick extends BrickBaseType implements View.OnClick
 
 	public transient BiMap<FormulaField, Integer> brickFieldToTextViewIdMap = HashBiMap.create(2);
 
-	/**
-	 * Snapshot of the values the constructor registered for every brick field. The formula list of a project
-	 * file only contains the fields the brick had when the project got saved, therefore projects saved by an
-	 * older version of the app can miss fields that were added later (e.g. the server name of the TCP bricks).
-	 * Transient on purpose: it only exists for freshly created and for restored bricks, never in a project file.
-	 */
 	private transient Map<FormulaField, Formula> defaultFormulaMap = new java.util.concurrent.ConcurrentHashMap<>();
 
+	protected FormulaField legacyFormulaFieldFor(FormulaField formulaField) {
+		return null;
+	}
+
+	private void migrateLegacyFormulaField(FormulaField formulaField) {
+		if (formulaMap == null || formulaMap.containsKey(formulaField)) {
+			return;
+		}
+		FormulaField legacyFormulaField = legacyFormulaFieldFor(formulaField);
+		if (legacyFormulaField != null && formulaMap.containsKey(legacyFormulaField)) {
+			replaceFormulaBrickField(legacyFormulaField, formulaField);
+		}
+	}
+
+	private void migrateAllLegacyFormulaFields() {
+		if (brickFieldToTextViewIdMap == null) {
+			return;
+		}
+		for (FormulaField formulaField : brickFieldToTextViewIdMap.keySet()) {
+			migrateLegacyFormulaField(formulaField);
+		}
+	}
+
 	public Formula getFormulaWithBrickField(FormulaField formulaField) throws IllegalArgumentException {
+		migrateLegacyFormulaField(formulaField);
 		Formula formula = formulaMap == null ? null : formulaMap.get(formulaField);
 		if (formula != null) {
 			return formula;
@@ -93,6 +111,7 @@ public abstract class FormulaBrick extends BrickBaseType implements View.OnClick
 	}
 
 	public Formula getFormulaWithBrickField(FormulaField formulaField, Boolean ret) {
+		migrateLegacyFormulaField(formulaField);
 		if (formulaMap.containsKey(formulaField)) {
 			return formulaMap.get(formulaField);
 		} else {
@@ -116,6 +135,7 @@ public abstract class FormulaBrick extends BrickBaseType implements View.OnClick
 	}
 
 	public Map<BrickField, Formula> getAllFormulaFieldsWithFormulas() {
+		migrateAllLegacyFormulaFields();
 		Map<BrickField, Formula> standardMap = new java.util.HashMap<>();
 
 		if (formulaMap == null) {
@@ -137,6 +157,7 @@ public abstract class FormulaBrick extends BrickBaseType implements View.OnClick
 	}
 
 	public Map<FormulaField, Formula> getAllFormulasMap() {
+		migrateAllLegacyFormulaFields();
 		Map<FormulaField, Formula> map = new java.util.HashMap<>();
 
 		if (formulaMap == null) {
@@ -156,9 +177,12 @@ public abstract class FormulaBrick extends BrickBaseType implements View.OnClick
 	}
 
 	public void setFormulaWithBrickField(FormulaField formulaField, Formula formula) throws IllegalArgumentException {
+		migrateLegacyFormulaField(formulaField);
 		if (formulaMap.containsKey(formulaField)) {
 			formulaMap.replace(formulaField, formula);
-			defaultFormulaMap.put(formulaField, formula);
+			if (defaultFormulaMap != null) {
+				defaultFormulaMap.put(formulaField, formula);
+			}
 		} else {
 			throw new IllegalArgumentException("Incompatible Brick Field: Cannot set BrickField."
 					+ formulaField.toString() + " for " + this.getClass().getSimpleName());
@@ -176,10 +200,6 @@ public abstract class FormulaBrick extends BrickBaseType implements View.OnClick
 		return defaultFormula != null ? defaultFormula.clone() : new Formula(0);
 	}
 
-	/**
-	 * Restores the default value of a brick field that an older project file does not contain. Returns null
-	 * if the brick does not know this field at all, so programming errors are still reported.
-	 */
 	private Formula restoreMissingFormulaField(FormulaField formulaField) {
 		if (formulaMap == null || brickFieldToTextViewIdMap == null
 				|| !brickFieldToTextViewIdMap.containsKey(formulaField)) {
@@ -210,6 +230,7 @@ public abstract class FormulaBrick extends BrickBaseType implements View.OnClick
 	public Brick clone() throws CloneNotSupportedException {
 		FormulaBrick clone = (FormulaBrick) super.clone();
 		clone.formulaMap = formulaMap.clone();
+		clone.migrateAllLegacyFormulaFields();
 		return clone;
 	}
 
@@ -230,6 +251,7 @@ public abstract class FormulaBrick extends BrickBaseType implements View.OnClick
 			if (formulaFieldView == null) {
 				continue;
 			}
+			migrateLegacyFormulaField(entry.getKey());
 			if (!formulaMap.containsKey(entry.getKey())) {
 				formulaMap.put(entry.getKey(), defaultFormulaFor(entry.getKey()));
 			}
@@ -350,6 +372,7 @@ public abstract class FormulaBrick extends BrickBaseType implements View.OnClick
 	}
 
 	public FormulaField getDefaultBrickField() {
+		migrateAllLegacyFormulaFields();
 		return formulaMap.keys().nextElement();
 	}
 

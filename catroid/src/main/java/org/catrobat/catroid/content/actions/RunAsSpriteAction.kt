@@ -3,7 +3,7 @@ package org.catrobat.catroid.content.actions
 import com.badlogic.gdx.scenes.scene2d.Action
 import org.catrobat.catroid.content.Scope
 import org.catrobat.catroid.content.Script
-import org.catrobat.catroid.content.Sprite
+import org.catrobat.catroid.content.StartScript
 import org.catrobat.catroid.content.bricks.Brick
 import org.catrobat.catroid.formulaeditor.Formula
 import org.catrobat.catroid.stage.StageActivity
@@ -17,11 +17,6 @@ class RunAsSpriteAction(
     var spriteName: Formula? = null
 
     private var executed = false
-    
-    companion object {
-        private val recursionDepth = ThreadLocal.withInitial { 0 }
-        private const val MAX_RECURSION_DEPTH = 10
-    }
 
     override fun act(delta: Float): Boolean {
         if (executed) {
@@ -35,29 +30,18 @@ class RunAsSpriteAction(
         val targetSprites = stageListener.spritesFromStage.filter { sprite ->
             sprite.name == targetName
         }
-        
-        val currentDepth = recursionDepth.get()
-        if (currentDepth >= MAX_RECURSION_DEPTH) {
-            android.util.Log.w("RunAsSpriteAction", "Max recursion depth ($MAX_RECURSION_DEPTH) exceeded, stopping")
-            return true
-        }
 
-        try {
-            recursionDepth.set(currentDepth + 1)
-            
-            for (targetSprite in targetSprites) {
-                val targetSequence = targetSprite.createSequenceAction(script)
+        for (targetSprite in targetSprites) {
+            val dummyScript = StartScript()
+            val targetSequence = targetSprite.createSequenceAction(dummyScript)
 
-                for (brick in nestedBricks) {
-                    if (!brick.isCommentedOut) {
-                        brick.addActionToSequence(targetSprite, targetSequence)
-                    }
+            for (brick in nestedBricks) {
+                if (!brick.isCommentedOut) {
+                    brick.addActionToSequence(targetSprite, targetSequence)
                 }
-
-                targetSprite.look.addAction(targetSequence)
             }
-        } finally {
-            recursionDepth.set(currentDepth)
+
+            targetSprite.look.addAction(targetSequence)
         }
 
         return true

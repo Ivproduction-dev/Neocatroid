@@ -26,29 +26,25 @@ package org.catrobat.catroid.test.content.actions;
 import com.badlogic.gdx.scenes.scene2d.actions.SequenceAction;
 
 import org.catrobat.catroid.ProjectManager;
+import org.catrobat.catroid.audio.AudioService;
+import org.catrobat.catroid.audio.AudioServiceHolder;
 import org.catrobat.catroid.content.ActionFactory;
 import org.catrobat.catroid.content.Project;
-import org.catrobat.catroid.content.SoundFilePathWithSprite;
-import org.catrobat.catroid.content.Sprite;
 import org.catrobat.catroid.content.actions.WaitForSoundAction;
 import org.catrobat.catroid.formulaeditor.Formula;
-import org.catrobat.catroid.io.SoundManager;
+import org.junit.After;
 import org.junit.Before;
 import org.junit.BeforeClass;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
-import org.mockito.Mockito;
-
-import java.util.HashSet;
-import java.util.Set;
 
 import androidx.test.core.app.ApplicationProvider;
 
 import static junit.framework.TestCase.assertEquals;
 
 import static org.junit.Assert.assertNotEquals;
-import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -58,9 +54,11 @@ public class WaitForSoundActionTest {
 	private static ProjectManager projectManager;
 	private static Project project;
 	private WaitForSoundAction action;
+	private AudioService audioService;
+	private AudioService previousAudioService;
+	private String spriteName;
 	private static final float SOUND_DURATION = 2.0f;
 	private static final String PATH_TO_SOUND_FILE = "soundFilePath";
-	private Set<SoundFilePathWithSprite> pathSet;
 
 	@BeforeClass
 	public static void setUpProjectManager() {
@@ -71,36 +69,64 @@ public class WaitForSoundActionTest {
 	@Before
 	public void setUp() {
 		createProject(this.getClass().getSimpleName());
+		previousAudioService = AudioServiceHolder.audioService;
+		audioService = mock(AudioService.class);
+		AudioServiceHolder.audioService = audioService;
+		spriteName = project.getDefaultScene().getBackgroundSprite().getName();
+	}
+
+	@After
+	public void tearDown() {
+		AudioServiceHolder.audioService = previousAudioService;
 	}
 
 	@Test
 	public void testWaitDurationSameAsSoundDuration() {
-		createActionWithStoppedSoundFilePath(PATH_TO_SOUND_FILE);
+		createAction();
 		action.act(0.1f);
 		assertEquals(SOUND_DURATION, action.getDuration());
 	}
 
 	@Test
-	public void testStopWaitWhenSameSoundStartsPlaying() {
-		createActionWithStoppedSoundFilePath(PATH_TO_SOUND_FILE);
+	public void testStopWaitWhenSoundStopsPlaying() {
+		createAction();
+		when(audioService.isSoundPlaying(eq(PATH_TO_SOUND_FILE), eq(spriteName))).thenReturn(true);
+		action.act(0.1f);
+		assertNotEquals(action.getTime(), action.getDuration(), 0.0);
+		when(audioService.isSoundPlaying(eq(PATH_TO_SOUND_FILE), eq(spriteName))).thenReturn(false);
 		action.act(0.1f);
 		assertEquals(action.getTime(), action.getDuration());
 	}
 
 	@Test
-	public void testWaitWhenDifferentSoundsStartsPlaying() {
-		createActionWithStoppedSoundFilePath(PATH_TO_SOUND_FILE + "test");
+	public void testWaitWhenDifferentSoundStartsPlaying() {
+		createAction();
+		when(audioService.isSoundPlaying(eq(PATH_TO_SOUND_FILE + "test"), eq(spriteName)))
+				.thenReturn(true);
 		action.act(0.1f);
 		assertNotEquals(action.getTime(), action.getDuration(), 0.0);
 	}
 
 	@Test
-	public void testWaitWhenOtherSpriteStoppedSameSound() {
-		createActionWithStoppedSoundFilePath(PATH_TO_SOUND_FILE);
-		pathSet.clear();
-		pathSet.add(new SoundFilePathWithSprite(PATH_TO_SOUND_FILE, mock(Sprite.class)));
+	public void testWaitWhenOtherSpritePlayingSameSound() {
+		createAction();
+		when(audioService.isSoundPlaying(eq(PATH_TO_SOUND_FILE), eq("otherSprite")))
+				.thenReturn(true);
 		action.act(0.1f);
 		assertNotEquals(action.getTime(), action.getDuration(), 0.0);
+	}
+
+	@Test
+	public void testTimerFrozenWhileSoundPreparing() {
+		createAction();
+		when(audioService.isSoundPreparing(eq(PATH_TO_SOUND_FILE), eq(spriteName)))
+				.thenReturn(true);
+		action.act(0.5f);
+		assertEquals(0.0f, action.getTime(), 0.0f);
+		when(audioService.isSoundPreparing(eq(PATH_TO_SOUND_FILE), eq(spriteName)))
+				.thenReturn(false);
+		action.act(0.5f);
+		assertEquals(0.5f, action.getTime(), 0.001f);
 	}
 
 	private void createProject(String projectName) {
@@ -109,16 +135,10 @@ public class WaitForSoundActionTest {
 		projectManager.setCurrentSprite(project.getDefaultScene().getBackgroundSprite());
 	}
 
-	private void createActionWithStoppedSoundFilePath(String soundPath) {
-		SoundManager soundManager = Mockito.mock(SoundManager.class);
-		pathSet = new HashSet<>();
-		pathSet.add(new SoundFilePathWithSprite(soundPath, project.getDefaultScene().getBackgroundSprite()));
-		when(soundManager.getRecentlyStoppedSoundfilePaths()).thenReturn(pathSet);
-		when(soundManager.getDurationOfSoundFile(anyString())).thenReturn(SOUND_DURATION * 1000);
+	private void createAction() {
 		action = (WaitForSoundAction) (new ActionFactory()).createWaitForSoundAction(
 				project.getDefaultScene().getBackgroundSprite(), new SequenceAction(),
 				new Formula(SOUND_DURATION),
 				PATH_TO_SOUND_FILE);
-		action.setSoundManager(soundManager);
 	}
 }

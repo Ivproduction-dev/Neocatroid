@@ -8245,7 +8245,10 @@ public Action createSetBufferEffectsAction(Sprite sprite, SequenceAction sequenc
     public Action createDownloadDependencyAction(Sprite sprite, ScriptSequenceAction sequence, Formula v1, Formula v2, Object userVariable, boolean recursive) {
         DownloadDependencyAction a = action(DownloadDependencyAction.class);
         a.setScope(new Scope(ProjectManager.getInstance().getCurrentProject(), sprite, sequence));
-        a.setUrl(v1); a.setDestinationPath(v2);
+        a.setLibraryId(v1); a.setRepositories(v2); a.setRecursive(recursive);
+        if (userVariable instanceof org.catrobat.catroid.formulaeditor.UserVariable) {
+            a.setResultVariable((org.catrobat.catroid.formulaeditor.UserVariable) userVariable);
+        }
         return a;
     }
 

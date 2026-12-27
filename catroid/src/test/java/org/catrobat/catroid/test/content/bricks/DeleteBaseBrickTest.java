@@ -54,6 +54,18 @@ public class DeleteBaseBrickTest {
         brick.addActionToSequence(sprite, new ScriptSequenceAction(Mockito.mock(Script.class)));
 
         verify(actionFactory).createDeleteBaseAction(eq(sprite),
-                any(SequenceAction.class), any(Formula.class), any(Formula.class));
+                any(SequenceAction.class), any(Formula.class), any(Formula.class), eq(true));
+    }
+
+    @Test
+    public void testDeleteBaseBrickDoNotWaitCreatesActionWithWaitForResponseFalse() {
+        ActionFactory actionFactory = Mockito.mock(ActionFactory.class);
+        sprite.setActionFactory(actionFactory);
+        DeleteBaseBrick brick = new DeleteBaseBrick("https://test.firebaseio.com", "myKey", 1);
+
+        brick.addActionToSequence(sprite, new ScriptSequenceAction(Mockito.mock(Script.class)));
+
+        verify(actionFactory).createDeleteBaseAction(eq(sprite),
+                any(SequenceAction.class), any(Formula.class), any(Formula.class), eq(false));
     }
 }

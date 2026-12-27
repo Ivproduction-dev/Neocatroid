@@ -18,7 +18,7 @@
  * GNU Affero General Public License for more details.
  *
  * You should have received a copy of the GNU Affero General Public License
- * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>
  */
 package org.catrobat.catroid.content.actions
 
@@ -39,10 +39,6 @@ class ExportProjectFileAction : Action() {
     private var started = false
     @Volatile private var finished = false
 
-    companion object {
-        private const val REQUEST_CODE_EXPORT_FILE = 2014
-    }
-
     override fun act(delta: Float): Boolean {
         if (!started) {
             started = true
@@ -57,37 +53,43 @@ class ExportProjectFileAction : Action() {
             finished = true
             return
         }
+
         val context = CatroidApplication.getAppContext()
         val activity = StageActivity.activeStageActivity?.get()
+
         if (activity == null) {
             Toast.makeText(context, "Ошибка: не удалось получить доступ к Activity", Toast.LENGTH_SHORT).show()
             finished = true
             return
         }
+
         val fileName = projectFileName?.interpretString(scope)
         if (fileName.isNullOrEmpty()) {
             finished = true
             return
         }
+
         val sourceFile: File = project.getFile(fileName)
         if (!sourceFile.exists()) {
             finished = true
             return
         }
+
         activity.runOnUiThread {
             val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = "*/*"
                 putExtra(Intent.EXTRA_TITLE, fileName)
             }
-            StageActivity.addIntentListener(object : StageActivity.IntentListener {
+
+            activity.queueIntent(object : StageActivity.IntentListener {
+                override fun getTargetIntent(): Intent = intent
+
                 override fun onIntentResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
-                    if (requestCode != REQUEST_CODE_EXPORT_FILE) {
-                        return false
-                    }
-                    if (resultCode == Activity.RESULT_OK && data?.data != null) {
+                    if (resultCode == Activity.RESULT_OK && data != null && data.data != null) {
+                        val destinationUri = data.data!!
                         try {
-                            activity.contentResolver.openOutputStream(data.data!!)?.use { out ->
+                            activity.contentResolver.openOutputStream(destinationUri)?.use { out ->
                                 sourceFile.inputStream().use { input ->
                                     input.copyTo(out)
                                 }
@@ -99,12 +101,7 @@ class ExportProjectFileAction : Action() {
                     finished = true
                     return true
                 }
-
-                override fun getTargetIntent(): Intent {
-                    return Intent()
-                }
             })
-            activity.startActivityForResult(intent, REQUEST_CODE_EXPORT_FILE)
         }
     }
 

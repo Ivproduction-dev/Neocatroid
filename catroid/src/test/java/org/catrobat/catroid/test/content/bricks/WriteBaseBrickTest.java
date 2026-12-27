@@ -54,6 +54,20 @@ public class WriteBaseBrickTest {
         brick.addActionToSequence(sprite, new ScriptSequenceAction(Mockito.mock(Script.class)));
 
         verify(actionFactory).createWriteBaseAction(eq(sprite),
-                any(SequenceAction.class), any(Formula.class), any(Formula.class), any(Formula.class));
+                any(SequenceAction.class), any(Formula.class), any(Formula.class), any(Formula.class),
+                eq(true));
+    }
+
+    @Test
+    public void testWriteBaseBrickDoNotWaitCreatesActionWithWaitForResponseFalse() {
+        ActionFactory actionFactory = Mockito.mock(ActionFactory.class);
+        sprite.setActionFactory(actionFactory);
+        WriteBaseBrick brick = new WriteBaseBrick("https://test.firebaseio.com", "myKey", "myValue", 1);
+
+        brick.addActionToSequence(sprite, new ScriptSequenceAction(Mockito.mock(Script.class)));
+
+        verify(actionFactory).createWriteBaseAction(eq(sprite),
+                any(SequenceAction.class), any(Formula.class), any(Formula.class), any(Formula.class),
+                eq(false));
     }
 }

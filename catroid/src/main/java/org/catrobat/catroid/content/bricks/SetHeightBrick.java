@@ -45,6 +45,11 @@ public class SetHeightBrick extends FormulaBrick {
 	}
 
 	@Override
+	protected FormulaField legacyFormulaFieldFor(FormulaField formulaField) {
+		return formulaField == BrickField.HEIGHT ? BrickField.SIZE : null;
+	}
+
+	@Override
 	public int getViewResource() {
 		return R.layout.brick_set_height;
 	}
