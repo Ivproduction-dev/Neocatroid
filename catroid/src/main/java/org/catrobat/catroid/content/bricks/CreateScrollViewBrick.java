@@ -30,7 +30,7 @@ public class CreateScrollViewBrick extends FormulaBrick {
         this();
         setFormulaWithBrickField(BrickField.VALUE_1, new Formula(viewId));
         setFormulaWithBrickField(BrickField.VALUE_2, new Formula(bg));
-        setFormulaWithBrickField(BrickField.VALUE_3, new Formula(showBars ? "true" : "false"));
+        setFormulaWithBrickField(BrickField.VALUE_3, new Formula(showBars));
         setFormulaWithBrickField(BrickField.VALUE_4, new Formula(padding));
         setFormulaWithBrickField(BrickField.X_POSITION, new Formula(x));
         setFormulaWithBrickField(BrickField.Y_POSITION, new Formula(y));

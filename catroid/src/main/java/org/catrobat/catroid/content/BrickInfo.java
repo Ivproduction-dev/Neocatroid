@@ -1693,12 +1693,12 @@ public final class BrickInfo {
         addEn(JsonParseBrick.class, "Parses a JSON text and stores it under the given name.");
         add(Base64ToFileBrick.class, "Декодирует Base64-строку и сохраняет результат в указанный файл проекта.");
         addEn(Base64ToFileBrick.class, "Decodes a Base64 string and saves the result to the given project file.");
-        add(JavaCompileBrick.class, "Компилирует Java-исходники из указанной папки в dex-файл. ВАЖНО: в текущей версии компиляция не реализована — только пишет в лог.");
-        addEn(JavaCompileBrick.class, "Compiles Java sources from the given folder into a dex file. IMPORTANT: compilation is not implemented yet - only a log is written.");
+        add(JavaCompileBrick.class, "Компилирует Java-файлы проекта (список через запятую, пусто значит все .java в корне проекта) в dex-файл проекта. Скрипт ждёт конца компиляции, ошибка пишется в выбранную переменную, при успехе переменная пустая.");
+        addEn(JavaCompileBrick.class, "Compiles Java files of the project (comma-separated list, empty means all .java in the project root) into a dex file in the project. The script waits for compilation, an error is written to the selected variable, on success the variable is empty.");
         add(JavaDownloadDepBrick.class, "Скачивает Java-зависимость из указанного репозитория и сохраняет её на устройство.");
         addEn(JavaDownloadDepBrick.class, "Downloads a Java dependency from the given repository and saves it to the device.");
-        add(JavaLoadAndRunBrick.class, "Загружает dex-файл и выполняет его класс Main. ВАЖНО: имя класса, метода и аргумент игнорируются — всегда вызывается Main.main.");
-        addEn(JavaLoadAndRunBrick.class, "Loads a dex file and runs its Main class. IMPORTANT: class name, method and argument are ignored - Main.main is always invoked.");
+        add(JavaLoadAndRunBrick.class, "Загружает dex/jar из папки проекта (список через запятую) и вызывает указанный метод указанного класса с аргументом. Скрипт ждёт конца загрузки и вызова.");
+        addEn(JavaLoadAndRunBrick.class, "Loads dex/jar files from the project folder (comma-separated list) and invokes the given method of the given class with the argument. The script waits for loading and invocation.");
         add(SetGameVolumeBrick.class, "Задаёт общую громкость игры (0–100 %).");
         addEn(SetGameVolumeBrick.class, "Sets the overall game volume (0-100%).");
         add(CrossFadeSoundBrick.class, "Плавно переключает звук с одного файла на другой за указанное время (кросс-фейд).");
@@ -1755,8 +1755,8 @@ public final class BrickInfo {
         addEn(ConfigureLightBrick.class, "Sets the selected property of a 3D light (intensity, range, color, position, direction, cone angle, softness) by ID.");
         add(ConfigureMaterialBrick.class, "Настраивает выбранное PBR-свойство материала 3D-объекта (базовый цвет, металличность, шероховатость, масштаб текстуры, свечение) по ID.");
         addEn(ConfigureMaterialBrick.class, "Sets the selected PBR property of a 3D object material (base color, metallic, roughness, texture scale, emissive) by ID.");
-        add(ConfigureParticlesBrick.class, "Настраивает свойство системы частиц (время жизни, скорость, размер и др.) по ID. ВАЖНО: сейчас реализована только скорость эмиссии.");
-        addEn(ConfigureParticlesBrick.class, "Sets the selected property of a particle system (lifetime, speed, size, etc.) by ID. NOTE: only the emission rate is currently implemented.");
+        add(ConfigureParticlesBrick.class, "Настраивает свойство системы частиц по ID: скорость эмиссии, масштаб частиц, угол конуса скорости и максимальное число частиц. Режимы цвета и гравитации в спиннере ничего не делают, так было и в NewCatroid.");
+        addEn(ConfigureParticlesBrick.class, "Sets a particle system property by ID: emission rate, particle scale, velocity cone angle and maximum particle count. The color and gravity spinner modes do nothing, as in NewCatroid.");
         add(Ease3DPropertyBrick.class, "Плавно анимирует выбранное свойство 3D-объекта (позиция, поворот, масштаб) от начального до конечного значения с функцией сглаживания.");
         addEn(Ease3DPropertyBrick.class, "Smoothly eases the selected 3D object property (position, rotation, scale) from a start to an end value using an easing function.");
         add(EasePropertyBrick.class, "Плавно анимирует выбранное свойство спрайта (позиция, размер, прозрачность, цвет, яркость и др.) от начального до конечного значения с функцией сглаживания.");
@@ -1793,8 +1793,8 @@ public final class BrickInfo {
         addEn(ZoomOutBrick.class, "Zooms out the sprite at the given speed.");
         add(ApplyForceAtPointBrick.class, "Прикладывает силу к спрайту в указанной точке (сила и точка по X/Y).");
         addEn(ApplyForceAtPointBrick.class, "Applies a force to the sprite at a specified point (force and point by X/Y).");
-        add(CreateSpringConstraintBrick.class, "Создает пружинное соединение между двумя 3D-объектами с точками крепления A и B.");
-        addEn(CreateSpringConstraintBrick.class, "Creates a spring constraint between two 3D objects with anchor points A and B.");
+        add(CreateSpringConstraintBrick.class, "Создает пружинное соединение между двумя 3D-объектами: точки крепления A и B, оси пружины X/Y/Z, min/max лимиты хода по осям, жёсткость и демпфирование.");
+        addEn(CreateSpringConstraintBrick.class, "Creates a spring constraint between two 3D objects: anchor points A and B, spring axes X/Y/Z, min/max travel limits per axis, stiffness and damping.");
         add(SetAngularDampingBrick.class, "Задает угловое затухание вращения объекта (сопротивление вращению).");
         addEn(SetAngularDampingBrick.class, "Sets the object's angular damping (resistance to rotation).");
         add(SetAngularVelocityBrick.class, "Задает скорость вращения объекта (градусы в секунду).");

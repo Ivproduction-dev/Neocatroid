@@ -28,6 +28,7 @@ import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Spinner;
 
+import org.catrobat.catroid.CatroidApplication;
 import org.catrobat.catroid.R;
 import org.catrobat.catroid.content.Sprite;
 import org.catrobat.catroid.content.actions.ScriptSequenceAction;
@@ -103,7 +104,32 @@ public class GlideToBrick extends VisualPlacementBrick {
 				getFormulaWithBrickField(BrickField.X_DESTINATION),
 				getFormulaWithBrickField(BrickField.Y_DESTINATION),
 				getFormulaWithBrickField(BrickField.DURATION_IN_SECONDS),
-				typeSelectionIndex));
+				easingTypeForSelection()));
+	}
+
+	private int easingTypeForSelection() {
+		int selection = typeSelectionIndex;
+		if (selection <= 0) {
+			return selection == 0 && easingArrayLength() == 33 ? 1 : 0;
+		}
+		if (easingArrayLength() == 33) {
+			return Math.min(selection, 32) + 1;
+		}
+		if (selection >= 23 && selection <= 25) {
+			return selection + 3;
+		}
+		if (selection >= 26 && selection <= 28) {
+			return selection - 3;
+		}
+		return Math.min(selection, 31);
+	}
+
+	private int easingArrayLength() {
+		Context context = CatroidApplication.getAppContext();
+		if (context == null) {
+			return 32;
+		}
+		return context.getResources().getStringArray(R.array.brick_easing_types).length;
 	}
 
 	@Override

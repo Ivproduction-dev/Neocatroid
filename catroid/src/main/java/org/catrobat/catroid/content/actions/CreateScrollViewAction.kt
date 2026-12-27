@@ -8,6 +8,7 @@ import android.widget.ScrollView
 import com.badlogic.gdx.scenes.scene2d.actions.TemporalAction
 import org.catrobat.catroid.content.Scope
 import org.catrobat.catroid.formulaeditor.Formula
+import org.catrobat.catroid.formulaeditor.FormulaElement
 import org.catrobat.catroid.stage.StageActivity
 
 class CreateScrollViewAction : TemporalAction() {
@@ -27,7 +28,15 @@ class CreateScrollViewAction : TemporalAction() {
         val stage = StageActivity.activeStageActivity?.get() ?: return
         val id = viewId?.interpretString(scope) ?: return
         val bgHex = bgColor?.interpretString(scope) ?: "#00000000"
-        val showScrollBars = showBars?.interpretBoolean(scope) ?: true
+        val showBarsRoot = showBars?.root
+        val showScrollBars = if (showBarsRoot?.elementType == FormulaElement.ElementType.STRING &&
+            (showBarsRoot.value.equals("true", ignoreCase = true) ||
+                showBarsRoot.value.equals("false", ignoreCase = true))
+        ) {
+            showBarsRoot.value.equals("true", ignoreCase = true)
+        } else {
+            showBars?.interpretBoolean(scope) ?: true
+        }
         val innerPadding = padding?.interpretInteger(scope) ?: 0
         val px = x?.interpretInteger(scope) ?: 0
         val py = y?.interpretInteger(scope) ?: 0

@@ -9,6 +9,7 @@ import org.catrobat.catroid.content.Scope;
 import org.catrobat.catroid.content.Script;
 import org.catrobat.catroid.content.Sprite;
 import org.catrobat.catroid.content.UserDefinedScript;
+import org.catrobat.catroid.content.actions.MoveNStepsAction;
 import org.catrobat.catroid.content.actions.ScriptSequenceAction;
 
 @LunoClass
@@ -67,6 +68,7 @@ public final class UserDataWrapper {
     }
 
     public static void resetAllUserData(Project project) {
+        MoveNStepsAction.resetStepSizeMultiplier();
         project.resetUserData();
         for (Scene scene : project.getSceneList()) {
             scene.resetSceneVariables();

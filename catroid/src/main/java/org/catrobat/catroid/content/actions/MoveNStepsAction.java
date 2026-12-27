@@ -34,6 +34,10 @@ public class MoveNStepsAction extends TemporalAction {
 
 	public static float stepSizeMultiplier = 1f;
 
+	public static void resetStepSizeMultiplier() {
+		stepSizeMultiplier = 1f;
+	}
+
 	private Scope scope;
 	private Formula steps;
 

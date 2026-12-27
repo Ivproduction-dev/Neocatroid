@@ -8235,10 +8235,12 @@ public Action createSetBufferEffectsAction(Sprite sprite, SequenceAction sequenc
         a.setGravityX(gx); a.setGravityY(gy); return a;
     }
 
-    public Action createCompileJavaToDexAction(Sprite sprite, ScriptSequenceAction sequence, Formula v1, Formula v2, Object userVariable) {
+    public Action createCompileJavaToDexAction(Sprite sprite, ScriptSequenceAction sequence, Formula v1, Formula v2, UserVariable userVariable) {
         CompileJavaToDexAction a = action(CompileJavaToDexAction.class);
         a.setScope(new Scope(ProjectManager.getInstance().getCurrentProject(), sprite, sequence));
-        a.setSourcePath(v1); a.setOutputPath(v2);
+        a.setSrcFolder(v1);
+        a.setDestDexFile(v2);
+        a.setErrorVariable(userVariable);
         return a;
     }
 
@@ -8256,6 +8258,9 @@ public Action createSetBufferEffectsAction(Sprite sprite, SequenceAction sequenc
         LoadAndRunDexAction a = action(LoadAndRunDexAction.class);
         a.setScope(new Scope(ProjectManager.getInstance().getCurrentProject(), sprite, sequence));
         a.setDexPath(v1);
+        a.setClassName(v2);
+        a.setMethodName(v3);
+        a.setMethodArg(v4);
         return a;
     }
 

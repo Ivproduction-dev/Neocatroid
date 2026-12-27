@@ -74,6 +74,71 @@
             android:id="@+id/brick_spring_constraint_edit_pbz"
             style="@style/BrickEditText" />
 
+        <TextView
+            style="@style/BrickText.SingleLine"
+            android:text="Spring axes"
+            app:layout_newLine="true" />
+        <CheckBox
+            android:id="@+id/brick_spring_axis_x"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="X"
+            android:textColor="#FFFFFF" />
+        <CheckBox
+            android:id="@+id/brick_spring_axis_y"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Y"
+            android:textColor="#FFFFFF" />
+        <CheckBox
+            android:id="@+id/brick_spring_axis_z"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Z"
+            android:textColor="#FFFFFF" />
+
+        <TextView
+            style="@style/BrickText.SingleLine"
+            android:text="Min limit (X,Y,Z)"
+            app:layout_newLine="true" />
+        <TextView
+            android:id="@+id/brick_spring_constraint_edit_min_x"
+            style="@style/BrickEditText" />
+        <TextView
+            android:id="@+id/brick_spring_constraint_edit_min_y"
+            style="@style/BrickEditText" />
+        <TextView
+            android:id="@+id/brick_spring_constraint_edit_min_z"
+            style="@style/BrickEditText" />
+
+        <TextView
+            style="@style/BrickText.SingleLine"
+            android:text="Max limit (X,Y,Z)"
+            app:layout_newLine="true" />
+        <TextView
+            android:id="@+id/brick_spring_constraint_edit_max_x"
+            style="@style/BrickEditText" />
+        <TextView
+            android:id="@+id/brick_spring_constraint_edit_max_y"
+            style="@style/BrickEditText" />
+        <TextView
+            android:id="@+id/brick_spring_constraint_edit_max_z"
+            style="@style/BrickEditText" />
+
+        <TextView
+            style="@style/BrickText.SingleLine"
+            android:text="Stiffness"
+            app:layout_newLine="true" />
+        <TextView
+            android:id="@+id/brick_spring_constraint_edit_stiffness"
+            style="@style/BrickEditText" />
+        <TextView
+            style="@style/BrickText.SingleLine"
+            android:text="Damping" />
+        <TextView
+            android:id="@+id/brick_spring_constraint_edit_damping"
+            style="@style/BrickEditText" />
+
     </org.catrobat.catroid.ui.BrickLayout>
 
 </LinearLayout>

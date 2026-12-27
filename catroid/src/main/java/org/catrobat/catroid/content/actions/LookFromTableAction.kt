@@ -79,14 +79,16 @@ class LookFromTableAction : TemporalAction() {
 
     private fun setLookFromFile(file: File) {
         val currentSprite = scope?.sprite ?: return
+        var installed = false
         try {
             val newLookData = LookData(file.name, file)
             newLookData.collisionInformation.calculate()
 
             updateLookListIndex()
             currentSprite.look.lookData = newLookData
+            installed = true
         } finally {
-            if (file.exists()) {
+            if (!installed && file.exists()) {
                 file.delete()
             }
         }

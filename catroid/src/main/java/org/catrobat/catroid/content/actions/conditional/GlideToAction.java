@@ -124,6 +124,9 @@ public class GlideToAction extends TemporalAction {
 			} else {
 				EasingFunctions.EasingType[] types = EasingFunctions.EasingType.values();
 				int enumIndex = easingType - 1;
+				if (enumIndex < 0) {
+					enumIndex = 0;
+				}
 				if (enumIndex >= types.length) {
 					enumIndex = types.length - 1;
 				}
@@ -158,5 +161,11 @@ public class GlideToAction extends TemporalAction {
 
 	public void setEasingType(int easingType) {
 		this.easingType = easingType;
+	}
+
+	@Override
+	public void reset() {
+		super.reset();
+		easingType = 0;
 	}
 }
