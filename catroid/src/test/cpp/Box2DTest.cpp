@@ -154,6 +154,26 @@ void continuousCollision() {
     assert(b2World_GetContactEvents(world.id).beginCount == 1);
 }
 
+void sensorPassage() {
+    World world;
+    jlong sensor = world.body(0, 0, 0, 0);
+    jlong mover = world.body(2, -1, 0, 0);
+    BRIDGE(nAddCircle)(nullptr, nullptr, sensor, 1, 0, 0, 1, -1, true, 0, 0, 0.6f);
+    circle(mover, 0.2f);
+    BRIDGE(nSetLinearVelocity)(nullptr, nullptr, mover, 2, 0);
+    int began = 0;
+    int ended = 0;
+    for (int i = 0; i < 60; ++i) {
+        world.step();
+        b2SensorEvents events = b2World_GetSensorEvents(world.id);
+        began += events.beginCount;
+        ended += events.endCount;
+        assert(b2World_GetContactEvents(world.id).beginCount == 0);
+    }
+    assert(b2Body_GetPosition(b2LoadBodyId(mover)).x > 0.9f);
+    assert(began == 1 && ended == 1);
+}
+
 }
 
 int main() {
@@ -164,4 +184,5 @@ int main() {
     rotationLocks();
     materials();
     continuousCollision();
+    sensorPassage();
 }

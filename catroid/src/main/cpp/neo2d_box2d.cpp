@@ -84,6 +84,7 @@ b2ShapeDef DefaultShapeDef(float density, float friction, float restitution,
     def.filter.maskBits = maskBits;
     def.isSensor = isSensor;
     def.enableContactEvents = true;
+    def.enableSensorEvents = true;
     return def;
 }
 
