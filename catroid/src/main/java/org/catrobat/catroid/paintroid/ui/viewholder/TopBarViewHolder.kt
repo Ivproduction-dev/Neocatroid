@@ -37,6 +37,13 @@ class TopBarViewHolder(val layout: ViewGroup) : MainActivityContracts.TopBarView
     override val height: Int
         get() = layout.height
 
+    fun bindSaveAndExit(save: () -> Unit) {
+        layout.findViewById<ImageButton>(R.id.pocketpaint_btn_save_exit).apply {
+            visibility = View.VISIBLE
+            setOnClickListener { save() }
+        }
+    }
+
     override fun enableUndoButton() {
         undoButton.isEnabled = true
     }

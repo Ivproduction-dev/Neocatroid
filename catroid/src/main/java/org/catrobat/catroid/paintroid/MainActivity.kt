@@ -90,6 +90,7 @@ import org.catrobat.catroid.paintroid.tools.ToolReference
 import org.catrobat.catroid.paintroid.tools.ToolType
 import org.catrobat.catroid.paintroid.tools.Workspace
 import org.catrobat.catroid.paintroid.tools.implementation.BaseToolWithShape
+import org.catrobat.catroid.paintroid.tools.implementation.BlurTool
 import org.catrobat.catroid.paintroid.tools.implementation.ClippingTool
 import org.catrobat.catroid.paintroid.tools.implementation.DefaultContextCallback
 import org.catrobat.catroid.paintroid.tools.implementation.TextTool
@@ -97,6 +98,7 @@ import org.catrobat.catroid.paintroid.tools.implementation.DefaultToolFactory
 import org.catrobat.catroid.paintroid.tools.implementation.DefaultToolPaint
 import org.catrobat.catroid.paintroid.tools.implementation.DefaultToolReference
 import org.catrobat.catroid.paintroid.tools.implementation.DefaultWorkspace
+import org.catrobat.catroid.paintroid.tools.implementation.EffectsTool
 import org.catrobat.catroid.paintroid.tools.implementation.LineTool
 import org.catrobat.catroid.paintroid.tools.implementation.TransformTool
 import org.catrobat.catroid.paintroid.tools.options.ToolOptionsViewController
@@ -778,6 +780,14 @@ class MainActivity : AppCompatActivity(), MainView, CommandListener, Ui2Onboardi
     }
 
     private fun setTopBarListeners(topBar: TopBarViewHolder) {
+        topBar.bindSaveAndExit {
+            if (isFinishing || supportFragmentManager.isStateSaved) return@bindSaveAndExit
+            when (val tool = toolReference.tool) {
+                is EffectsTool -> if (!tool.applyPendingEffect()) return@bindSaveAndExit
+                is BlurTool -> if (tool.hasPendingBlur()) tool.onClickOnButton()
+            }
+            presenterMain.saveBeforeFinish()
+        }
         topBar.undoButton.setOnClickListener { presenterMain.undoClicked() }
         topBar.redoButton.setOnClickListener { presenterMain.redoClicked() }
 
@@ -1014,11 +1024,13 @@ class MainActivity : AppCompatActivity(), MainView, CommandListener, Ui2Onboardi
     }
 
     override fun showContentLoadingProgressBar() {
+        findViewById<View>(R.id.pocketpaint_btn_save_exit).isEnabled = false
         progressBar.removeCallbacks(revealProgress)
         progressBar.postDelayed(revealProgress, 180L)
     }
 
     override fun hideContentLoadingProgressBar() {
+        findViewById<View>(R.id.pocketpaint_btn_save_exit).isEnabled = true
         progressBar.removeCallbacks(revealProgress)
         progressBar.visibility = View.GONE
     }

@@ -91,6 +91,40 @@ class EffectsToolTest {
     }
 
     @Test
+    fun saveAppliesThePreviewOnceEvenAfterManualConfirmation() {
+        history.setInitialStateCommand(factory.createInitCommand(bitmap()))
+        history.reset()
+        val tool = tool()
+        val shown = render(tool)
+        assertTrue(tool.applyPendingEffect())
+        assertEquals(1, history.getUndoCommandCount())
+        assertTrue(shown.sameAs(layers.getBitmapOfAllLayers()))
+        tool.update(EffectsState().select(Effect.GLITCH))
+        tool.onClickOnButton()
+        assertTrue(tool.applyPendingEffect())
+        assertEquals(2, history.getUndoCommandCount())
+    }
+
+    @Test
+    fun blankLayerHasDarkVignetteEdgesAndDistinctGlitchBands() {
+        fun render(effect: Effect): Bitmap {
+            val source = bitmap()
+            layers.currentLayer = Layer(source)
+            EffectsCommand(EffectSettings(setOf(effect))).run(Canvas(source), layers)
+            return source
+        }
+        val vignette = render(Effect.VIGNETTE)
+        assertEquals(Color.TRANSPARENT, vignette.getPixel(32, 32))
+        assertTrue(Color.alpha(vignette.getPixel(32, 0)) >= 165)
+        assertTrue(Color.alpha(vignette.getPixel(32, 7)) >= 80)
+        val glitch = render(Effect.GLITCH)
+        val pixels = IntArray(64 * 64)
+        glitch.getPixels(pixels, 0, 64, 0, 0, 64, 64)
+        assertTrue(pixels.any { Color.alpha(it) >= 125 && Color.red(it) != Color.blue(it) })
+        assertTrue(pixels.all { Color.alpha(it) < 255 })
+    }
+
+    @Test
     fun emptyCropOfDrawingStaysTransparentEvenAfterBlankPreview() {
         val source = bitmap()
         val command = EffectsCommand(EffectSettings(Effect.values().toSet()), Rect(0, 0, 32, 32))

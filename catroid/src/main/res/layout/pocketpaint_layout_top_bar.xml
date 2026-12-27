@@ -40,6 +40,16 @@
             android:layout_gravity="end">
 
             <ImageButton
+                android:id="@+id/pocketpaint_btn_save_exit"
+                style="?actionButtonStyle"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:contentDescription="@string/neopaint_save_exit"
+                android:src="@drawable/ic_pocketpaint_save_exit"
+                android:tooltipText="@string/neopaint_save_exit"
+                android:visibility="gone" />
+
+            <ImageButton
                 android:id="@+id/pocketpaint_btn_top_undo"
                 style="?actionButtonStyle"
                 android:layout_width="wrap_content"

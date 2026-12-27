@@ -130,21 +130,27 @@ class EffectsTool(
     }
 
     override fun onClickOnButton() {
-        val command = command() ?: return
-        val layer = workspace.layerModel.currentLayer ?: return
-        if (!layer.isVisible || comparing) return
+        applyPendingEffect()
+    }
+
+    internal fun applyPendingEffect(): Boolean {
+        val command = command() ?: return true
+        val layer = workspace.layerModel.currentLayer ?: return false
+        if (comparing) return false
+        if (!layer.isVisible) return true
         val withoutTone = command.settings.copy(enabled = command.settings.enabled - Effect.MONO)
         if (!withoutTone.editsLayer && !withoutTone.addsLayer && preview.isEmpty(layer.bitmap)) {
             contextCallback.showNotification(R.string.pocketpaint_empty_layer_hint)
-            return
+            return true
         }
         if (command.settings.addsLayer && workspace.layerModel.layerCount >= MAX_LAYERS) {
             contextCallback.showNotification(R.string.layer_too_many_layers)
-            return
+            return false
         }
         command.prepared = preview.take(layer.bitmap, command)
         dismissPreview()
         commandManager.addCommand(command)
+        return true
     }
 
     fun dismissPreview() {

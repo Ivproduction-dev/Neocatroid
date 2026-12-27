@@ -63,7 +63,7 @@ class EffectRenderer(settings: EffectSettings, private val area: Rect) {
                     if (noise != null) pixel = noise.grainAt(x, y)
                     if (glitch != null) pixel = ColorUtils.compositeColors(glitch.stripeAt(x, y), pixel)
                     if (tint != null) {
-                        val color = ColorUtils.setAlphaComponent(tint.color, tint.alphaAt(x, dy))
+                        val color = ColorUtils.setAlphaComponent(tint.color, tint.alphaAt(x, dy, onEmpty = true))
                         pixel = ColorUtils.compositeColors(color, pixel)
                     }
                     pixels[base + x] = pixel
@@ -121,7 +121,7 @@ class EffectRenderer(settings: EffectSettings, private val area: Rect) {
         return if (p ushr 24 == 0) fallback else p
     }
 
-    private fun Vignette.alphaAt(x: Int, dy: Float): Int {
+    private fun Vignette.alphaAt(x: Int, dy: Float, onEmpty: Boolean = false): Int {
         val dx = abs(x + 0.5f - this@EffectRenderer.centerX) * 2f
         val distance = when (shape) {
             Vignette.Shape.CIRCLE -> sqrt(dx * dx + dy * dy) / min(width, height)
@@ -130,7 +130,9 @@ class EffectRenderer(settings: EffectSettings, private val area: Rect) {
         }
         val t = ((distance - this@EffectRenderer.radius) / this@EffectRenderer.softness).coerceIn(0f, 1f)
         val fade = t * t * (3f - 2f * t)
-        return (strength * if (inverted) 1f - fade else fade).roundToInt()
+        val opacity = if (inverted) 1f - fade else fade
+        val coverage = if (onEmpty) 1f - (1f - opacity) * (1f - opacity) * (1f - opacity) else opacity
+        return (strength * coverage).roundToInt()
     }
 
     private fun Tone.tint(luminance: Int): Int {
@@ -158,12 +160,13 @@ class EffectRenderer(settings: EffectSettings, private val area: Rect) {
         val shift = shifts[y]
         val grain = sample(x, y, seed) and 255
         val line = if (y % 2 == 0) 0 else scanlines
-        val alpha = min(230, line + grain * interference / 255 + abs(shift) * 4 + rgbShift * 3)
+        val alpha = min(230, line * 2 + grain * interference / 100 + abs(shift) * 10 + rgbShift * 8)
         val center = x + shift
         val band = sample(y / thickness, 0, seed) ushr 2
-        val span = max(1, width / 6)
-        fun channel(dx: Int) = if (((center + dx + band) / span) % 2 == 0) 32 else 240
-        return Color.argb(alpha, channel(rgbShift), channel(0), channel(-rgbShift))
+        val span = max(1, width / 12)
+        fun channel(dx: Int) = if (((center + dx + band) / span) % 2 == 0) 8 else 255
+        val separation = min(rgbShift * 3, max(1, span / 2))
+        return Color.argb(alpha, channel(separation), channel(0), channel(-separation))
     }
 
     private fun Noise.addNoise(pixel: Int, x: Int, y: Int): Int {
