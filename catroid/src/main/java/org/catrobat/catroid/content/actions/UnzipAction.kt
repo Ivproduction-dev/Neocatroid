@@ -2,7 +2,7 @@ package org.catrobat.catroid.content.actions
 
 import android.os.Environment
 import android.util.Log
-import com.badlogic.gdx.scenes.scene2d.actions.TemporalAction
+import com.badlogic.gdx.scenes.scene2d.Action
 import org.catrobat.catroid.content.Scope
 import org.catrobat.catroid.formulaeditor.Formula
 import org.catrobat.catroid.formulaeditor.InterpretationException
@@ -13,40 +13,61 @@ import java.io.IOException
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 
-open class UnzipAction : TemporalAction() {
+open class UnzipAction : Action() {
     var scope: Scope? = null
     var name: Formula? = null
 
     private var started = false
+    @Volatile private var finished = false
+    @Volatile private var generation = 0
 
     override fun restart() {
         super.restart()
+        generation++
         started = false
+        finished = false
     }
 
-    override fun update(percent: Float) {
-        if (started) return
+    override fun reset() {
+        super.reset()
+        generation++
+        started = false
+        finished = false
+    }
+
+    override fun act(delta: Float): Boolean {
+        if (started) return finished
         started = true
+        val gen = generation
         val fileName: String
         try {
             fileName = name?.interpretString(scope) ?: ""
         } catch (e: InterpretationException) {
             Log.e("UnzipAction", "Formula interpretation error", e)
-            return
+            finished = true
+            return true
         }
 
         val zipName = sanitizeZipName(fileName)
-        if (zipName.isEmpty()) return
+        if (zipName.isEmpty()) {
+            finished = true
+            return true
+        }
 
         Thread({
-            val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-            val file = File(dir, zipName)
-            if (file.exists()) {
-                unzip(file.absolutePath, dir.absolutePath)
-            } else {
-                Log.e("UnzipAction", "File does not exist: $zipName")
+            try {
+                val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                val file = File(dir, zipName)
+                if (file.exists()) {
+                    unzip(file.absolutePath, dir.absolutePath)
+                } else {
+                    Log.e("UnzipAction", "File does not exist: $zipName")
+                }
+            } finally {
+                if (gen == generation) finished = true
             }
         }, "UnzipAction-io").start()
+        return finished
     }
 
     private fun sanitizeZipName(input: String): String {

@@ -37,6 +37,8 @@ import org.catrobat.catroid.stage.ShowTextActor;
 import org.catrobat.catroid.stage.StageActivity;
 import org.catrobat.catroid.utils.ShowTextUtils.AndroidStringProvider;
 
+import java.util.Objects;
+
 public class ShowText3Action extends TemporalAction {
 
     public static final String TAG = ShowText3Action.class.getSimpleName();
@@ -59,32 +61,53 @@ public class ShowText3Action extends TemporalAction {
     @Override
     protected void begin() {
         try {
-            String namestr = (name.interpretString(scope) != null) ? name.interpretString(scope) : "dummyActor";
-            String textstr = (text.interpretString(scope) != null) ? text.interpretString(scope) : "NaN";
-            variableToShow = new UserVariable(namestr, textstr);
-            int xPosition = this.xPosition.interpretInteger(scope);
-            int yPosition = this.yPosition.interpretInteger(scope);
-            float relativeTextSize = this.relativeTextSize.interpretFloat(scope) / 100;
-            String color = this.color.interpretString(scope);
-            if (StageActivity.getActiveStageListener() != null) {
-                Array<Actor> stageActors = StageActivity.getActiveStageListener().getStage().getActors();
-                ShowTextActor dummyActor = new ShowTextActor(true, new UserVariable("dummyActor"), 0,
-                        0, relativeTextSize, color, scope.getSprite(), alignment, androidStringProvider);
-                dummyActor.setWrap(true);
-                for (Actor actor : stageActors) {
-                    if (actor.getClass().equals(dummyActor.getClass())) {
-                        ShowTextActor showTextActor = (ShowTextActor) actor;
-                        if (showTextActor.getVariableNameToCompare().equals(variableToShow.getName())
-                                && showTextActor.getSprite().equals(scope.getSprite())) {
-                            actor.remove();
+            if (scope == null || name == null || text == null || xPosition == null || yPosition == null
+                    || relativeTextSize == null || color == null) {
+                return;
+            }
+            String nameStr = name.interpretString(scope);
+            String textStr = text.interpretString(scope);
+            if (nameStr == null) {
+                nameStr = "dummyActor";
+            }
+            if (textStr == null) {
+                textStr = "NaN";
+            }
+            variableToShow = new UserVariable(nameStr, textStr);
+            float xPos = xPosition.interpretFloat(scope);
+            float yPos = yPosition.interpretFloat(scope);
+            float relSize = relativeTextSize.interpretFloat(scope) / 100f;
+            String colStr = color.interpretString(scope);
+            var stageListener = StageActivity.getActiveStageListener();
+            if (stageListener == null || stageListener.getStage() == null) {
+                return;
+            }
+            ShowTextActor targetActor = null;
+            for (Actor stageActor : new Array<>(stageListener.getStage().getActors())) {
+                if (stageActor instanceof ShowTextActor) {
+                    ShowTextActor showTextActor = (ShowTextActor) stageActor;
+                    if (Objects.equals(showTextActor.getVariableNameToCompare(), nameStr)
+                            && Objects.equals(showTextActor.getSprite(), scope.getSprite())) {
+                        if (targetActor == null) {
+                            targetActor = showTextActor;
+                        } else {
+                            showTextActor.remove();
                         }
                     }
                 }
-                actor = new ShowTextActor(true, variableToShow, xPosition, yPosition, relativeTextSize,
-                        color, scope.getSprite(), alignment, androidStringProvider);
-                actor.setWrap(true);
             }
-            StageActivity.getActiveStageListener().addActor(actor);
+            if (targetActor == null) {
+                targetActor = new ShowTextActor(true, variableToShow, xPos, yPos, relSize,
+                        colStr, scope.getSprite(), alignment, androidStringProvider);
+                targetActor.setRawText(textStr);
+                targetActor.setWrap(true);
+                stageListener.addActor(targetActor);
+            } else {
+                targetActor.updateProperties(true, variableToShow, textStr, xPos, yPos, relSize, colStr, null);
+                targetActor.setAlignment(alignment);
+                targetActor.setWrap(true);
+            }
+            actor = targetActor;
             variableToShow.setVisible(true);
         } catch (InterpretationException e) {
             Log.d(TAG, "InterpretationException: " + e);
@@ -93,15 +116,10 @@ public class ShowText3Action extends TemporalAction {
 
     @Override
     protected void update(float percent) {
-        if (scope == null) return;
+        if (scope == null || actor == null || xPosition == null || yPosition == null) return;
         try {
-            int xPosition = this.xPosition.interpretInteger(scope);
-            int yPosition = this.yPosition.interpretInteger(scope);
-
-            if (actor != null) {
-                actor.setPositionX(xPosition);
-                actor.setPositionY(yPosition);
-            }
+            actor.setPositionX(xPosition.interpretFloat(scope));
+            actor.setPositionY(yPosition.interpretFloat(scope));
         } catch (InterpretationException e) {
             Log.d(TAG, "InterpretationException");
         }

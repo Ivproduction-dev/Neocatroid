@@ -24,13 +24,13 @@
 package org.catrobat.catroid.content.actions
 
 import android.util.Log
-import com.badlogic.gdx.scenes.scene2d.actions.TemporalAction
+import com.badlogic.gdx.scenes.scene2d.Action
 import org.catrobat.catroid.content.Scope
 import org.catrobat.catroid.formulaeditor.Formula
 import org.catrobat.catroid.stage.StageActivity
 import java.io.File
 
-class CreateVideoAction() : TemporalAction() {
+class CreateVideoAction() : Action() {
     var scope: Scope? = null
     var name: Formula? = null
     var file: Formula? = null
@@ -44,14 +44,42 @@ class CreateVideoAction() : TemporalAction() {
     var keyColor: Formula? = null
     var keyTolerance: Formula? = null
 
-    override fun update(percent: Float) {
+    private var started = false
+    @Volatile private var finished = false
+    @Volatile private var generation = 0
+
+    override fun act(delta: Float): Boolean {
+        if (!started) {
+            started = true
+            runCreate(generation)
+        }
+        return finished
+    }
+
+    override fun restart() {
+        super.restart()
+        generation++
+        started = false
+        finished = false
+    }
+
+    override fun reset() {
+        super.reset()
+        generation++
+        started = false
+        finished = false
+    }
+
+    private fun runCreate(gen: Int) {
         if (scope == null) {
             Log.d("VideoPlayerAction", "scope is null")
+            finished = true
             return
         }
         val activity: StageActivity? = StageActivity.activeStageActivity.get();
         if (activity == null) {
             Log.d("VideoPlayerAction", "activity is null")
+            finished = true
             return
         }
 
@@ -70,17 +98,21 @@ class CreateVideoAction() : TemporalAction() {
         val projFile: File? = scope?.project?.getFile(fileT)
         if (projFile == null) {
             Log.d("VideoPlayerAction", "project file is null")
+            finished = true
             return
         }
 
         activity.runOnUiThread {
-            activity.createVideoPlayer(
-                nameT,
-                projFile.absolutePath,
-                posXT, posYT, widthT, heightT,
-                controlsT, loopT, true, layerT, keyColorT, keyToleranceT
-            )
+            try {
+                activity.createVideoPlayer(
+                    nameT,
+                    projFile.absolutePath,
+                    posXT, posYT, widthT, heightT,
+                    controlsT, loopT, true, layerT, keyColorT, keyToleranceT
+                )
+            } finally {
+                if (gen == generation) finished = true
+            }
         }
-        Log.d("VideoPlayerAction", "showed")
     }
 }

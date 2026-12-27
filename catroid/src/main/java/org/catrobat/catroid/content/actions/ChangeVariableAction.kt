@@ -39,30 +39,24 @@ class ChangeVariableAction : Action() {
     var userVariable: UserVariable? = null
 
     override fun act(delta: Float): Boolean {
-        val variable = userVariable ?: return true
-        val originalValue: Double = when (val v = variable.value) {
-            is Double -> v
-            is Boolean -> if (v) 1.0 else 0.0
-            is String -> v.toDoubleOrNull() ?: 0.0
-            else -> 0.0
+        val originalValue = userVariable?.value as? Double ?: return true
+        val value = changeVariable?.interpretObject(scope) ?: 0.0
+        (value as? Double ?: (value as? String)?.toDoubleOrNull())?.run {
+            updateUserVariable(originalValue, this)
         }
-        val change = changeVariable?.interpretObject(scope)
-        val changeValue: Double = when (change) {
-            is Double -> change
-            is Boolean -> if (change) 1.0 else 0.0
-            is String -> change.toDoubleOrNull() ?: 0.0
-            else -> 0.0
-        }
-        updateUserVariable(originalValue, changeValue)
         return true
     }
 
     private fun updateUserVariable(originalValue: Double, value: Double) {
         val original = originalValue.takeUnless { it.isNaN() } ?: 0.0
         val valueToAdd = value.takeUnless { it.isNaN() } ?: 0.0
-        userVariable?.value = original + valueToAdd
+        val newValue = original + valueToAdd
+        val previousValue = userVariable?.value
+        userVariable?.value = newValue
 
-        fireVariableChanged()
+        if (previousValue != newValue) {
+            fireVariableChanged()
+        }
 
         val multiplayerVariable = ProjectManager.getInstance().currentProject?.getMultiplayerVariable(userVariable?.name)
         multiplayerVariable?.let {

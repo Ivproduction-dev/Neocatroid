@@ -38,6 +38,7 @@ import org.catrobat.catroid.stage.StageActivity;
 import org.catrobat.catroid.utils.ShowTextUtils.AndroidStringProvider;
 
 import java.io.File;
+import java.util.Objects;
 
 public class ShowTextFontAction extends TemporalAction {
 
@@ -62,38 +63,61 @@ public class ShowTextFontAction extends TemporalAction {
     @Override
     protected void begin() {
         try {
-            String namestr = (name.interpretString(scope) != null) ? name.interpretString(scope) : "dummyActor";
-            String textstr = (text.interpretString(scope) != null) ? text.interpretString(scope) : "NaN";
-            String file_font = (file != null && file.interpretString(scope) != null) ? file.interpretString(scope) : "font.ttf";
-            File fontFile = (scope != null && scope.getProject() != null) ? scope.getProject().getFile(file_font) : null;
-            String fontPath = (fontFile != null && fontFile.exists()) ? fontFile.getAbsolutePath() : null;
-
-            variableToShow = new UserVariable(namestr, textstr);
-            int xPosition = this.xPosition != null ? this.xPosition.interpretInteger(scope) : 0;
-            int yPosition = this.yPosition != null ? this.yPosition.interpretInteger(scope) : 0;
-            float relativeTextSize = this.relativeTextSize != null ? (this.relativeTextSize.interpretFloat(scope) / 100f) : 1f;
-            String color = this.color != null ? this.color.interpretString(scope) : "#FFFFFF";
-
+            if (scope == null) {
+                return;
+            }
+            String nameStr = name != null ? name.interpretString(scope) : null;
+            String textStr = text != null ? text.interpretString(scope) : null;
+            String fileFont = file != null ? file.interpretString(scope) : null;
+            if (nameStr == null) {
+                nameStr = "dummyActor";
+            }
+            if (textStr == null) {
+                textStr = "NaN";
+            }
+            if (fileFont == null) {
+                fileFont = "font.ttf";
+            }
+            File fontFile = scope.getProject() != null ? scope.getProject().getFile(fileFont) : null;
+            String fontPath = fontFile != null && fontFile.exists() ? fontFile.getAbsolutePath() : null;
+            variableToShow = new UserVariable(nameStr, textStr);
+            float xPos = xPosition != null ? xPosition.interpretFloat(scope) : 0f;
+            float yPos = yPosition != null ? yPosition.interpretFloat(scope) : 0f;
+            float relSize = relativeTextSize != null ? relativeTextSize.interpretFloat(scope) / 100f : 1f;
+            String colStr = color != null ? color.interpretString(scope) : "#FFFFFF";
             var stageListener = StageActivity.getActiveStageListener();
-            if (stageListener != null && stageListener.getStage() != null) {
-                Array<Actor> stageActors = stageListener.getStage().getActors();
-                for (Actor a : stageActors) {
-                    if (a instanceof ShowTextActor) {
-                        ShowTextActor showTextActor = (ShowTextActor) a;
-                        if (showTextActor.getVariableNameToCompare().equals(variableToShow.getName())
-                                && showTextActor.getSprite().equals(scope.getSprite())) {
-                            a.remove();
+            if (stageListener == null || stageListener.getStage() == null) {
+                return;
+            }
+            ShowTextActor targetActor = null;
+            for (Actor stageActor : new Array<>(stageListener.getStage().getActors())) {
+                if (stageActor instanceof ShowTextActor) {
+                    ShowTextActor showTextActor = (ShowTextActor) stageActor;
+                    if (Objects.equals(showTextActor.getVariableNameToCompare(), nameStr)
+                            && Objects.equals(showTextActor.getSprite(), scope.getSprite())) {
+                        if (targetActor == null) {
+                            targetActor = showTextActor;
+                        } else {
+                            showTextActor.remove();
                         }
                     }
                 }
-                actor = new ShowTextActor(true, variableToShow, xPosition, yPosition, relativeTextSize,
-                        color, scope.getSprite(), alignment, androidStringProvider);
-                if (fontPath != null) {
-                    actor.setFont(fontPath);
-                }
-                actor.setWrap(true);
-                stageListener.addActor(actor);
             }
+            if (targetActor == null) {
+                targetActor = new ShowTextActor(true, variableToShow, xPos, yPos, relSize,
+                        colStr, scope.getSprite(), alignment, androidStringProvider);
+                targetActor.setRawText(textStr);
+                if (fontPath != null) {
+                    targetActor.setFont(fontPath);
+                }
+                targetActor.setWrap(true);
+                stageListener.addActor(targetActor);
+            } else {
+                targetActor.updateProperties(true, variableToShow, textStr, xPos, yPos, relSize, colStr, fontPath);
+                targetActor.setAlignment(alignment);
+                targetActor.setWrap(true);
+            }
+            actor = targetActor;
             variableToShow.setVisible(true);
         } catch (Exception e) {
             Log.d(TAG, "Exception in ShowTextFontAction: " + e);
@@ -102,15 +126,10 @@ public class ShowTextFontAction extends TemporalAction {
 
     @Override
     protected void update(float percent) {
-        if (scope == null) return;
+        if (scope == null || actor == null || xPosition == null || yPosition == null) return;
         try {
-            int xPosition = this.xPosition.interpretInteger(scope);
-            int yPosition = this.yPosition.interpretInteger(scope);
-
-            if (actor != null) {
-                actor.setPositionX(xPosition);
-                actor.setPositionY(yPosition);
-            }
+            actor.setPositionX(xPosition.interpretFloat(scope));
+            actor.setPositionY(yPosition.interpretFloat(scope));
         } catch (InterpretationException e) {
             Log.d(TAG, "InterpretationException");
         }

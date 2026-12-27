@@ -96,10 +96,10 @@ public class ShowTextActor extends Actor {
 	private float lastRenderedDrawX;
 	private float lastRenderedDrawY;
 
-	public ShowTextActor(Boolean text, UserVariable userVariable, int xPosition, int yPosition, float relativeSize,
+	public ShowTextActor(Boolean text, UserVariable userVariable, float xPosition, float yPosition, float relativeSize,
 			String color, Sprite sprite, int alignment, AndroidStringProvider androidStringProvider) {
 		this.variableToShow = userVariable;
-		this.variableNameToCompare = variableToShow.getName();
+		this.variableNameToCompare = userVariable != null ? userVariable.getName() : null;
 		this.xPosition = xPosition;
 		this.yPosition = yPosition;
 		this.textSize = DEFAULT_TEXT_SIZE * relativeSize;
@@ -116,7 +116,28 @@ public class ShowTextActor extends Actor {
 	}
 
 	public void setWrap(boolean wrap) {
-		this.isTextWrapped = wrap;
+		if (this.isTextWrapped != wrap) {
+			this.isTextWrapped = wrap;
+			lastRenderedText = null;
+		}
+	}
+
+	public void updateProperties(boolean text, UserVariable userVariable, String newText, float x, float y,
+			float relativeSize, String newColor, String newFontPath) {
+		this.isText = text;
+		this.variableToShow = userVariable;
+		this.variableNameToCompare = userVariable != null ? userVariable.getName() : null;
+		this.rawText = newText;
+		this.xPosition = x;
+		this.yPosition = y;
+		this.textSize = DEFAULT_TEXT_SIZE * relativeSize;
+		this.color = newColor;
+		if (newFontPath != null) {
+			this.typefaceName = newFontPath;
+		}
+		this.cachedRawValueString = null;
+		this.cachedFormattedValueString = null;
+		lastRenderedText = null;
 	}
 
 	public void setRotation(float angle) {
@@ -181,7 +202,7 @@ public class ShowTextActor extends Actor {
 		}
 	}
 
-	public ShowTextActor(Boolean text, String name, int xPosition, int yPosition, float relativeSize,
+	public ShowTextActor(Boolean text, String name, float xPosition, float yPosition, float relativeSize,
 						 String color, Sprite sprite, int alignment, AndroidStringProvider androidStringProvider) {
 		this.variableToShow = null;
 		this.variableNameToCompare = name;
@@ -195,10 +216,10 @@ public class ShowTextActor extends Actor {
 		this.isText = text;
 	}
 
-	public ShowTextActor(Boolean text, UserVariable userVariable, int xPosition, int yPosition, float relativeSize,
+	public ShowTextActor(Boolean text, UserVariable userVariable, float xPosition, float yPosition, float relativeSize,
 			String color, Sprite sprite, AndroidStringProvider androidStringProvider) {
 		this.variableToShow = userVariable;
-		this.variableNameToCompare = variableToShow.getName();
+		this.variableNameToCompare = userVariable != null ? userVariable.getName() : null;
 		this.xPosition = xPosition;
 		this.yPosition = yPosition;
 		this.textSize = DEFAULT_TEXT_SIZE * relativeSize;
@@ -212,16 +233,25 @@ public class ShowTextActor extends Actor {
 	@Override
 	public void draw(Batch batch, float parentAlpha) {
 		Look.clearEffectShader(batch);
-		if (isText) {
-			String text = rawText != null ? rawText : String.valueOf(variableToShow.getValue());
+		if (Boolean.TRUE.equals(isText)) {
+			String text = rawText != null ? rawText
+					: variableToShow != null ? String.valueOf(variableToShow.getValue()) : "";
 			drawText(batch, text, xPosition, yPosition, color);
+			return;
+		}
+		if (variableToShow == null) {
 			return;
 		}
 		ProjectManager projectManager = ProjectManager.getInstance();
 		Project currentProject = projectManager.getCurrentProject();
+		if (currentProject == null) {
+			return;
+		}
 		drawVariables(currentProject.getUserVariables(), batch);
 		drawVariables(currentProject.getMultiplayerVariables(), batch);
-		drawVariables(sprite.getUserVariables(), batch);
+		if (sprite != null) {
+			drawVariables(sprite.getUserVariables(), batch);
+		}
 		Scene currentScene = projectManager.getCurrentlyPlayingScene();
 		if (currentScene != null) {
 			drawVariables(currentScene.getSceneVariables(), batch);
@@ -229,7 +259,7 @@ public class ShowTextActor extends Actor {
 	}
 
 	private void drawVariables(List<UserVariable> variableList, Batch batch) {
-		if (variableList == null) {
+		if (variableList == null || variableToShow == null) {
 			return;
 		}
 
@@ -240,13 +270,13 @@ public class ShowTextActor extends Actor {
 		} else {
 			String variableName = variableToShow.getName();
 			for (UserVariable variable : variableList) {
-				if (variable.getName().equals(variableName)) {
+				if (variableName != null && variableName.equals(variable.getName())) {
 					String variableValueString;
 					Object value = variable.getValue();
-					if (value instanceof Boolean) {
+					if (value instanceof Boolean && androidStringProvider != null) {
 						variableValueString = androidStringProvider.getTrueOrFalse((Boolean) value);
 					} else {
-						variableValueString = value.toString();
+						variableValueString = String.valueOf(value);
 					}
 					if (variableValueString.isEmpty()) {
 						continue;

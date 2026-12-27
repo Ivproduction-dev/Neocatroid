@@ -22,56 +22,77 @@ class UpdateManifestAction : Action() {
     var permsRemoveFormula: Formula? = null
 
     private var executed = false
+    @Volatile private var finished = false
+    @Volatile private var generation = 0
     private var job: Job? = null
 
     override fun restart() {
         super.restart()
+        generation++
         job?.cancel()
         executed = false
+        finished = false
+    }
+
+    override fun reset() {
+        super.reset()
+        generation++
+        job?.cancel()
+        executed = false
+        finished = false
     }
 
     override fun act(delta: Float): Boolean {
         if (!executed) {
             executed = true
+            val gen = generation
             job = CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
-                val project = scope?.project ?: return@launch
+                try {
+                    val project = scope?.project ?: return@launch
 
-                val apkPathStr = apkPathFormula?.interpretString(scope) ?: ""
-                val apkFile = project.getFile(apkPathStr)
+                    val apkPathStr = apkPathFormula?.interpretString(scope) ?: ""
+                    val apkFile = project.getFile(apkPathStr)
 
-                if (apkFile == null || !apkFile.exists()) {
-                    Log.e("ManifestAction", "APK not found: $apkPathStr")
-                    return@launch
+                    if (apkFile == null || !apkFile.exists()) {
+                        Log.e("ManifestAction", "APK not found: $apkPathStr")
+                        return@launch
+                    }
+
+                    fun getStr(f: Formula?): String? {
+                        val s = f?.interpretString(scope)
+                        return if (s.isNullOrEmpty()) null else s
+                    }
+
+                    fun getInt(f: Formula?): Int? = getStr(f)?.toIntOrNull()
+                    fun getBool(f: Formula?): Boolean? = getStr(f)?.toBooleanStrictOrNull()
+
+                    fun getList(f: Formula?): List<String>? {
+                        val raw = getStr(f) ?: return null
+                        return raw.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
+                    }
+
+                    val config = ApkToolboxManager.ManifestConfig(
+                        packageName = getStr(packageNameFormula),
+                        appName = getStr(appNameFormula),
+                        versionCode = getInt(versionCodeFormula),
+                        versionName = getStr(versionNameFormula),
+                        minSdkVersion = getInt(minSdkFormula),
+                        targetSdkVersion = getInt(targetSdkFormula),
+                        debuggable = getBool(debuggableFormula),
+                        permissionsToAdd = getList(permsAddFormula),
+                        permissionsToRemove = getList(permsRemoveFormula)
+                    )
+
+                    ApkToolboxManager.updateManifest(apkFile.absolutePath, config)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e("ManifestAction", "Action failed", e)
+                } finally {
+                    if (gen == generation) finished = true
                 }
-
-                fun getStr(f: Formula?): String? {
-                    val s = f?.interpretString(scope)
-                    return if (s.isNullOrEmpty()) null else s
-                }
-
-                fun getInt(f: Formula?): Int? = getStr(f)?.toIntOrNull()
-                fun getBool(f: Formula?): Boolean? = getStr(f)?.toBooleanStrictOrNull()
-
-                fun getList(f: Formula?): List<String>? {
-                    val raw = getStr(f) ?: return null
-                    return raw.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
-                }
-
-                val config = ApkToolboxManager.ManifestConfig(
-                    packageName = getStr(packageNameFormula),
-                    appName = getStr(appNameFormula),
-                    versionCode = getInt(versionCodeFormula),
-                    versionName = getStr(versionNameFormula),
-                    minSdkVersion = getInt(minSdkFormula),
-                    targetSdkVersion = getInt(targetSdkFormula),
-                    debuggable = getBool(debuggableFormula),
-                    permissionsToAdd = getList(permsAddFormula),
-                    permissionsToRemove = getList(permsRemoveFormula)
-                )
-
-                ApkToolboxManager.updateManifest(apkFile.absolutePath, config)
             }
         }
-        return true
+        return finished
     }
 }

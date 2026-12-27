@@ -1,19 +1,49 @@
 package org.catrobat.catroid.content.actions
 
 import android.util.Log
-import com.badlogic.gdx.scenes.scene2d.actions.TemporalAction
+import com.badlogic.gdx.scenes.scene2d.Action
 import org.catrobat.catroid.content.Scope
 import org.catrobat.catroid.formulaeditor.Formula
 import org.catrobat.catroid.stage.StageActivity
 import java.io.File
 
 
-class Create3dObjectAction : TemporalAction() {
+class Create3dObjectAction : Action() {
     var scope: Scope? = null
     var objectId: Formula? = null
     var modelPath: Formula? = null
 
-    override fun update(percent: Float) {
+    private var started = false
+    private var finished = false
+
+    override fun act(delta: Float): Boolean {
+        if (!started) {
+            started = true
+            try {
+                create()
+            } finally {
+                finished = true
+            }
+        }
+        return finished
+    }
+
+    override fun restart() {
+        super.restart()
+        started = false
+        finished = false
+    }
+
+    override fun reset() {
+        super.reset()
+        scope = null
+        objectId = null
+        modelPath = null
+        started = false
+        finished = false
+    }
+
+    private fun create() {
         val threeDManager = StageActivity.activeStageActivity.get()?.stageListener?.threeDManager ?: return
 
         val id = objectId?.interpretString(scope) ?: return

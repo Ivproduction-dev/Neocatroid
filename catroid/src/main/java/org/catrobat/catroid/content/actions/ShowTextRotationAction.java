@@ -38,10 +38,11 @@ import org.catrobat.catroid.stage.StageActivity;
 import org.catrobat.catroid.utils.ShowTextUtils.AndroidStringProvider;
 
 import java.io.File;
+import java.util.Objects;
 
 public class ShowTextRotationAction extends TemporalAction {
 
-    public static final String TAG = ShowTextColorSizeAlignmentAction.class.getSimpleName();
+    public static final String TAG = ShowTextRotationAction.class.getSimpleName();
 
     private Formula xPosition;
     private Formula yPosition;
@@ -64,45 +65,66 @@ public class ShowTextRotationAction extends TemporalAction {
     @Override
     protected void begin() {
         try {
-            String namestr = (name.interpretString(scope) != null) ? name.interpretString(scope) : "dummyActor";
-            String textstr = (text.interpretString(scope) != null) ? text.interpretString(scope) : "NaN";
-            String file_font = (file.interpretString(scope) != null) ? file.interpretString(scope) : "font.tff";
-            float rotation_fl = (rotation.interpretFloat(scope) != null) ? rotation.interpretFloat(scope) : 0f;
-            Log.d("fontShow", "rotation: " + rotation_fl);
-            File file = scope.getProject().getFile(file_font);
-            if(file == null) {
-                Log.e("fontShow", "file " + file_font + " not exsists");
+            if (scope == null || name == null || text == null || file == null || rotation == null
+                    || xPosition == null || yPosition == null || relativeTextSize == null || color == null) {
                 return;
             }
-
-            variableToShow = new UserVariable(namestr, textstr);
-            int xPosition = this.xPosition.interpretInteger(scope);
-            int yPosition = this.yPosition.interpretInteger(scope);
-            float relativeTextSize = this.relativeTextSize.interpretFloat(scope) / 100;
-            String color = this.color.interpretString(scope);
-            if (StageActivity.getActiveStageListener() != null) {
-                Array<Actor> stageActors = StageActivity.getActiveStageListener().getStage().getActors();
-                ShowTextActor dummyActor = new ShowTextActor(true, new UserVariable("dummyActor"), 0,
-                        0, relativeTextSize, color, scope.getSprite(), alignment, androidStringProvider);
-                dummyActor.setFont(file.getAbsolutePath());
-                dummyActor.setWrap(true);
-                dummyActor.setRotation(rotation_fl);
-                for (Actor actor : stageActors) {
-                    if (actor.getClass().equals(dummyActor.getClass())) {
-                        ShowTextActor showTextActor = (ShowTextActor) actor;
-                        if (showTextActor.getVariableNameToCompare().equals(variableToShow.getName())
-                                && showTextActor.getSprite().equals(scope.getSprite())) {
-                            actor.remove();
+            String nameStr = name.interpretString(scope);
+            String textStr = text.interpretString(scope);
+            String fileFont = file.interpretString(scope);
+            Float rotationValue = rotation.interpretFloat(scope);
+            if (nameStr == null) {
+                nameStr = "dummyActor";
+            }
+            if (textStr == null) {
+                textStr = "NaN";
+            }
+            if (fileFont == null) {
+                fileFont = "font.ttf";
+            }
+            float rotationFl = rotationValue != null ? rotationValue : 0f;
+            File fontFile = scope.getProject() != null ? scope.getProject().getFile(fileFont) : null;
+            String fontPath = fontFile != null && fontFile.exists() ? fontFile.getAbsolutePath() : null;
+            variableToShow = new UserVariable(nameStr, textStr);
+            float xPos = xPosition.interpretFloat(scope);
+            float yPos = yPosition.interpretFloat(scope);
+            float relSize = relativeTextSize.interpretFloat(scope) / 100f;
+            String colStr = color.interpretString(scope);
+            var stageListener = StageActivity.getActiveStageListener();
+            if (stageListener == null || stageListener.getStage() == null) {
+                return;
+            }
+            ShowTextActor targetActor = null;
+            for (Actor stageActor : new Array<>(stageListener.getStage().getActors())) {
+                if (stageActor instanceof ShowTextActor) {
+                    ShowTextActor showTextActor = (ShowTextActor) stageActor;
+                    if (Objects.equals(showTextActor.getVariableNameToCompare(), nameStr)
+                            && Objects.equals(showTextActor.getSprite(), scope.getSprite())) {
+                        if (targetActor == null) {
+                            targetActor = showTextActor;
+                        } else {
+                            showTextActor.remove();
                         }
                     }
                 }
-                actor = new ShowTextActor(true, variableToShow, xPosition, yPosition, relativeTextSize,
-                        color, scope.getSprite(), alignment, androidStringProvider);
-                actor.setFont(file.getAbsolutePath());
-                actor.setWrap(true);
-                actor.setRotation(rotation_fl);
             }
-            StageActivity.getActiveStageListener().addActor(actor);
+            if (targetActor == null) {
+                targetActor = new ShowTextActor(true, variableToShow, xPos, yPos, relSize,
+                        colStr, scope.getSprite(), alignment, androidStringProvider);
+                targetActor.setRawText(textStr);
+                if (fontPath != null) {
+                    targetActor.setFont(fontPath);
+                }
+                targetActor.setWrap(true);
+                targetActor.setRotation(rotationFl);
+                stageListener.addActor(targetActor);
+            } else {
+                targetActor.updateProperties(true, variableToShow, textStr, xPos, yPos, relSize, colStr, fontPath);
+                targetActor.setAlignment(alignment);
+                targetActor.setWrap(true);
+                targetActor.setRotation(rotationFl);
+            }
+            actor = targetActor;
             variableToShow.setVisible(true);
         } catch (InterpretationException e) {
             Log.d(TAG, "InterpretationException: " + e);
@@ -111,15 +133,10 @@ public class ShowTextRotationAction extends TemporalAction {
 
     @Override
     protected void update(float percent) {
-        if (scope == null) return;
+        if (scope == null || actor == null || xPosition == null || yPosition == null) return;
         try {
-            int xPosition = this.xPosition.interpretInteger(scope);
-            int yPosition = this.yPosition.interpretInteger(scope);
-
-            if (actor != null) {
-                actor.setPositionX(xPosition);
-                actor.setPositionY(yPosition);
-            }
+            actor.setPositionX(xPosition.interpretFloat(scope));
+            actor.setPositionY(yPosition.interpretFloat(scope));
         } catch (InterpretationException e) {
             Log.d(TAG, "InterpretationException");
         }

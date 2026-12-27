@@ -47,34 +47,37 @@ class ShowTextAction : TemporalAction() {
 
     override fun begin() {
         try {
-            variableToShow?.visible = true
-            val xPosition = xPosition.interpretInteger(scope)
-            val yPosition = yPosition.interpretInteger(scope)
-            if (StageActivity.activeStageActivity.get()?.stageListener == null) {
-                return
+            val variable = variableToShow ?: return
+            variable.visible = true
+            val xPos = xPosition.interpretFloat(scope)
+            val yPos = yPosition.interpretFloat(scope)
+            val listener = StageActivity.activeStageActivity.get()?.stageListener ?: return
+            val stageActors = listener.stage?.actors ?: return
+            var targetActor: ShowTextActor? = null
+            val existingActors = mutableListOf<ShowTextActor>()
+            for (stageActor in stageActors) {
+                (stageActor as? ShowTextActor)?.let { existingActors.add(it) }
             }
-            val stageActors = StageActivity.activeStageActivity.get()?.stageListener?.stage?.actors
-            val dummyActor = ShowTextActor( false,
-                UserVariable("dummyActor"),
-                0, 0, 0.0f, null, scope?.sprite, androidStringProvider
-            )
-
-            if (stageActors != null) {
-                for (stageActor in stageActors) {
-                    if (stageActor.javaClass != dummyActor.javaClass) {
-                        continue
-                    }
-                    val showTextActor = stageActor as? ShowTextActor ?: continue
-                    if (showTextActor.variableNameToCompare == variableToShow?.name && showTextActor.sprite == scope?.sprite) {
-                        stageActor.remove()
+            for (existingActor in existingActors) {
+                if (existingActor.variableNameToCompare == variable.name && existingActor.sprite == scope?.sprite) {
+                    if (targetActor == null) {
+                        targetActor = existingActor
+                    } else {
+                        existingActor.remove()
                     }
                 }
             }
-            showTextActor = ShowTextActor(
-                false, variableToShow, xPosition, yPosition, 1.0f, null,
-                scope?.sprite, androidStringProvider
-            )
-            StageActivity.activeStageActivity.get()?.stageListener?.addActor(showTextActor)
+            if (targetActor == null) {
+                targetActor = ShowTextActor(
+                    false, variable, xPos, yPos, 1.0f, null,
+                    scope?.sprite, androidStringProvider
+                )
+                listener.addActor(targetActor)
+            } else {
+                targetActor.updateProperties(false, variable, null, xPos, yPos, 1.0f, null, null)
+                targetActor.setWrap(false)
+            }
+            showTextActor = targetActor
         } catch (e: InterpretationException) {
             Log.d(TAG, "InterpretationException: $e")
         }
@@ -82,12 +85,9 @@ class ShowTextAction : TemporalAction() {
 
     override fun update(percent: Float) {
         try {
-            val xPosition = xPosition?.interpretInteger(scope)
-            val yPosition = yPosition?.interpretInteger(scope)
-            if (showTextActor != null) {
-                showTextActor?.setPositionX((xPosition ?: 0).toFloat())
-                showTextActor?.setPositionY((yPosition ?: 0).toFloat())
-            }
+            val actor = showTextActor ?: return
+            actor.setPositionX(xPosition.interpretFloat(scope))
+            actor.setPositionY(yPosition.interpretFloat(scope))
         } catch (e: InterpretationException) {
             Log.d(TAG, "InterpretationException $e")
         }
