@@ -60,7 +60,7 @@ open class DrawingSurface : SurfaceView, SurfaceHolder.Callback {
     private val framePaint = Paint()
     private val checkeredPattern = Paint()
     private var surfaceDirty = false
-    private var surfaceReady = false
+    @Volatile private var surfaceReady = false
     private var bgColor = 0
     private var surfaceLock: Object? = null
     private var drawingThread: DrawingSurfaceThread? = null
@@ -353,15 +353,14 @@ open class DrawingSurface : SurfaceView, SurfaceHolder.Callback {
         override fun run() {
             surfaceLock?.let {
                 synchronized(it) {
-                    if (!surfaceDirty && surfaceReady) {
+                    while (!surfaceDirty && surfaceReady) {
                         try {
                             it.wait()
                         } catch (e: InterruptedException) {
                             return
                         }
-                    } else {
-                        surfaceDirty = false
                     }
+                    surfaceDirty = false
                     if (!surfaceReady) {
                         return
                     }

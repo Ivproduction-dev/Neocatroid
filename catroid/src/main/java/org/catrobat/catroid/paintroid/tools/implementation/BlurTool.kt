@@ -15,12 +15,11 @@ import org.catrobat.catroid.paintroid.tools.ToolType
 import org.catrobat.catroid.paintroid.tools.Workspace
 import org.catrobat.catroid.paintroid.tools.drawable.DrawableFactory
 import org.catrobat.catroid.paintroid.tools.drawable.DrawableShape
-import org.catrobat.catroid.paintroid.tools.helper.BoxBlur
+import org.catrobat.catroid.paintroid.tools.effects.BlurPreview
 import org.catrobat.catroid.paintroid.tools.options.ShapeToolOptionsView
 import org.catrobat.catroid.paintroid.tools.options.ToolOptionsViewController
 
 private const val BUNDLE_BLUR_PREVIEW = "BLUR_PREVIEW"
-private const val PREVIEW_MARGIN = 64
 
 class BlurTool(
     shapeToolOptionsView: ShapeToolOptionsView,
@@ -36,11 +35,7 @@ class BlurTool(
     workspace, idlingResource, commandManager, drawTime, ToolType.BLUR
 ) {
     @Volatile private var inactiveSelection: BlurCommand? = null
-    private var preview: Bitmap? = null
-    private val previewBounds = Rect()
-    private var previewGeneration = 0
-    private var previewRadius = 0
-    private val bitmapPaint = Paint().apply { isFilterBitmap = false }
+    private val preview = BlurPreview(workspace.layerModel, workspace::invalidate)
 
     private fun selection() = BlurCommand(
         getBaseShape(), toolPosition.x, toolPosition.y, boxWidth, boxHeight, boxRotation, shapeOutlineWidth
@@ -50,40 +45,20 @@ class BlurTool(
 
     fun dismissPreview() {
         inactiveSelection = selection()
+        preview.clear()
     }
 
     fun drawLayer(canvas: Canvas, source: Bitmap, layerPaint: Paint) {
         val command = selection()
         val bounds = if (command == inactiveSelection) null else command.bounds(source)
-        if (bounds == null || !bounds.intersect(canvas.clipBounds)) {
-            preview?.recycle()
-            preview = null
+        if (bounds == null || !Rect.intersects(bounds, canvas.clipBounds)) {
             canvas.drawBitmap(source, 0f, 0f, layerPaint)
         } else {
-            val blurred = getPreview(source, bounds, command.radius)
-            val saveCount = canvas.save()
-            canvas.clipRect(0, 0, source.width, source.height)
-            canvas.saveLayer(null, layerPaint)
-            canvas.drawBitmap(source, 0f, 0f, bitmapPaint)
-            command.drawBlur(canvas, blurred, previewBounds)
-            canvas.restoreToCount(saveCount)
+            preview.prepare(source, command, bounds)
+            val shown = preview.draw(canvas, source, layerPaint, command, bounds)
+            if (!shown) canvas.drawBitmap(source, 0f, 0f, layerPaint)
         }
         draw(canvas)
-    }
-
-    private fun getPreview(source: Bitmap, bounds: Rect, radius: Int): Bitmap {
-        val cached = preview
-        if (cached != null && previewGeneration == source.generationId &&
-            previewRadius == radius && previewBounds.contains(bounds)) {
-            return cached
-        }
-        cached?.recycle()
-        previewBounds.set(bounds)
-        previewBounds.inset(-PREVIEW_MARGIN, -PREVIEW_MARGIN)
-        previewBounds.intersect(0, 0, source.width, source.height)
-        previewGeneration = source.generationId
-        previewRadius = radius
-        return BoxBlur(source, previewBounds, radius).render().also { preview = it }
     }
 
     override fun drawBitmap(canvas: Canvas, boxWidth: Float, boxHeight: Float) {
@@ -98,7 +73,10 @@ class BlurTool(
     override fun onClickOnButton() {
         val layer = workspace.layerModel.currentLayer ?: return
         val command = selection()
-        if (!layer.isVisible || command.bounds(layer.bitmap) == null) return
+        if (!layer.isVisible) return
+        val bounds = command.bounds(layer.bitmap) ?: return
+        command.prepared = preview.take(layer.bitmap, command, bounds)
+        preview.clear()
         inactiveSelection = command
         commandManager.addCommand(command)
         highlightBox()

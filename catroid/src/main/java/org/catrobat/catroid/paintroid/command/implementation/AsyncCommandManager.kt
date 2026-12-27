@@ -37,8 +37,8 @@ open class AsyncCommandManager(
     private val layerModel: LayerContracts.Model
 ) : CommandManager {
     private val commandListeners: MutableList<CommandListener> = ArrayList()
-    private var shuttingDown = false
-    private var mutex = Mutex()
+    @Volatile private var shuttingDown = false
+    private val mutex = Mutex()
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
     override val isBusy: Boolean
@@ -65,15 +65,32 @@ open class AsyncCommandManager(
     }
 
     override fun addCommand(command: Command?) {
-        scope.launch {
+        scope.launch(Dispatchers.Main.immediate) {
             mutex.withLock {
-                if (!shuttingDown) {
-                    synchronized(layerModel) { commandManager.addCommand(command) }
+                if (shuttingDown) return@withLock
+                withContext(Dispatchers.Default) {
+                    when (command) {
+                        is BlurCommand -> command.prepare(layerModel)
+                        is EffectsCommand -> command.prepare(layerModel)
+                    }
+                    synchronized(layerModel) {
+                        if (shuttingDown) {
+                            command?.freeResources()
+                        } else {
+                            commandManager.addCommand(command)
+                            commandManager.adjustUndoListForClippingTool()
+                        }
+                    }
                 }
-                withContext(Dispatchers.Main) {
-                    commandManager.adjustUndoListForClippingTool()
-                    notifyCommandPostExecute()
-                }
+                notifyCommandPostExecute()
+            }
+        }
+    }
+
+    override fun afterPendingCommands(action: () -> Unit) {
+        scope.launch(Dispatchers.Main.immediate) {
+            mutex.withLock {
+                if (!shuttingDown) action()
             }
         }
     }

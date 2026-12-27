@@ -50,7 +50,7 @@ class EffectsTool(
     private var movingBox = false
     private val boxAtTouchDown = Bundle()
     private var stateAtTouchDown = state
-    private val preview = EffectsPreview()
+    private val preview = EffectsPreview(workspace.layerModel, workspace::invalidate)
     private val marker = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
 
     init {
@@ -127,16 +127,19 @@ class EffectsTool(
 
     override fun onClickOnButton() {
         val command = command() ?: return
-        if (workspace.layerModel.currentLayer?.isVisible != true || comparing) return
+        val layer = workspace.layerModel.currentLayer ?: return
+        if (!layer.isVisible || comparing) return
         if (command.settings.addsLayer && workspace.layerModel.layerCount >= MAX_LAYERS) {
             contextCallback.showNotification(R.string.layer_too_many_layers)
             return
         }
+        command.prepared = preview.take(layer.bitmap, command)
         dismissPreview()
         commandManager.addCommand(command)
     }
 
     fun dismissPreview() {
+        preview.clear()
         update(state.copy(settings = state.settings.copy(enabled = emptySet())), false)
     }
 

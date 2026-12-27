@@ -583,14 +583,18 @@ open class MainActivityPresenter(
 
     override fun saveImageConfirmClicked(requestCode: Int, uri: Uri?) {
         checkIfClippingToolNeedsAdjustment()
-        view.refreshDrawingSurface()
-        interactor.saveImage(this, requestCode, workspace.layerModel, commandSerializer, uri, context)
+        commandManager.afterPendingCommands {
+            view.refreshDrawingSurface()
+            interactor.saveImage(this, requestCode, workspace.layerModel, commandSerializer, uri, context)
+        }
     }
 
     override fun saveCopyConfirmClicked(requestCode: Int, uri: Uri?) {
         checkIfClippingToolNeedsAdjustment()
-        view.refreshDrawingSurface()
-        interactor.saveCopy(this, requestCode, workspace.layerModel, commandSerializer, uri, context)
+        commandManager.afterPendingCommands {
+            view.refreshDrawingSurface()
+            interactor.saveCopy(this, requestCode, workspace.layerModel, commandSerializer, uri, context)
+        }
     }
 
     override fun undoClicked() {

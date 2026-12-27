@@ -14,6 +14,8 @@ import org.catrobat.catroid.paintroid.command.Command
 import org.catrobat.catroid.paintroid.contract.LayerContracts
 import org.catrobat.catroid.paintroid.tools.drawable.DrawableFactory
 import org.catrobat.catroid.paintroid.tools.drawable.DrawableShape
+import org.catrobat.catroid.paintroid.tools.effects.FilterFrame
+import org.catrobat.catroid.paintroid.tools.helper.BlurBuffers
 import org.catrobat.catroid.paintroid.tools.helper.BoxBlur
 
 data class BlurCommand(
@@ -25,8 +27,14 @@ data class BlurCommand(
     val rotation: Float,
     val radius: Int
 ) : Command {
+    @Transient internal var prepared: FilterFrame? = null
+
+    companion object {
+        const val MAX_RADIUS = 100
+    }
+
     init {
-        require(radius in 1..100)
+        require(radius in 1..MAX_RADIUS)
     }
 
     private fun shapeRect() = RectF(-width / 2, -height / 2, width / 2, height / 2)
@@ -43,11 +51,12 @@ data class BlurCommand(
 
     fun drawBlur(canvas: Canvas, blurred: Bitmap, region: Rect) {
         val textureToShape = Matrix().apply {
-            setTranslate(region.left - x, region.top - y)
+            setScale(region.width().toFloat() / blurred.width, region.height().toFloat() / blurred.height)
+            postTranslate(region.left - x, region.top - y)
             postRotate(-rotation)
         }
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            isFilterBitmap = false
+            isFilterBitmap = blurred.width != region.width() || blurred.height != region.height()
             shader = BitmapShader(blurred, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
                 setLocalMatrix(textureToShape)
             }
@@ -60,13 +69,47 @@ data class BlurCommand(
         canvas.restore()
     }
 
-    override fun run(canvas: Canvas, layerModel: LayerContracts.Model) {
-        val source = layerModel.currentLayer?.bitmap ?: return
-        val region = bounds(source) ?: return
-        val blurred = BoxBlur(source, region, radius).render()
-        drawBlur(canvas, blurred, region)
-        blurred.recycle()
+    internal fun paddedBounds(source: Bitmap, bounds: Rect, padding: Int = radius) = Rect(bounds).apply {
+        inset(-padding, -padding)
+        intersect(0, 0, source.width, source.height)
     }
 
-    override fun freeResources() = Unit
+    internal fun prepare(model: LayerContracts.Model) {
+        if (prepared != null) return
+        val source = synchronized(model) { model.currentLayer?.bitmap } ?: return
+        val region = bounds(source) ?: return
+        val generation = source.generationId
+        val output = Bitmap.createBitmap(region.width(), region.height(), Bitmap.Config.ARGB_8888)
+        val completed = BoxBlur(source, region, radius).renderInto(output, BlurBuffers(), model) {
+            source.isRecycled || source.generationId != generation
+        }
+        if (!completed) return output.recycle()
+        prepared = FilterFrame().also {
+            it.bind(source, region, generation)
+            it.layer = output
+        }
+    }
+
+    override fun run(canvas: Canvas, layerModel: LayerContracts.Model) {
+        val frame = prepared
+        prepared = null
+        try {
+            val source = layerModel.currentLayer?.bitmap ?: return
+            val region = bounds(source) ?: return
+            val cached = frame?.takeIf { it.fits(source, it.area) && it.area.contains(region) }
+            val blurred = cached?.layer ?: BoxBlur(source, region, radius).render()
+            try {
+                drawBlur(canvas, blurred, cached?.area ?: region)
+            } finally {
+                if (cached == null) blurred.recycle()
+            }
+        } finally {
+            frame?.release()
+        }
+    }
+
+    override fun freeResources() {
+        prepared?.release()
+        prepared = null
+    }
 }

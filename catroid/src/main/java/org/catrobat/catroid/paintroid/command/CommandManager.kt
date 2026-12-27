@@ -33,6 +33,8 @@ interface CommandManager {
 
     fun addCommand(command: Command?)
 
+    fun afterPendingCommands(action: () -> Unit) = action()
+
     fun addCommandWithoutUndo(command: Command?)
 
     fun setInitialStateCommand(command: Command)
