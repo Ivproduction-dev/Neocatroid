@@ -108,7 +108,7 @@ abstract class WebAction : Action(), WebRequestListener {
             PermissionStatus.GRANTED -> Unit
         }
 
-        if (requestStatus == RequestStatus.NOT_SENT && !sendRequest()) {
+        if (requestStatus == RequestStatus.NOT_SENT && !sendWebRequest()) {
             handleError(Constants.ERROR_TOO_MANY_REQUESTS.toString())
             return true
         }
@@ -129,7 +129,7 @@ abstract class WebAction : Action(), WebRequestListener {
             askForPermission()
         }
 
-    protected open fun sendRequest(): Boolean {
+    protected open fun sendWebRequest(): Boolean {
         val currentUrl = url ?: return false
         requestStatus = RequestStatus.WAITING
         val conn = WebConnection(this, currentUrl)

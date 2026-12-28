@@ -40,10 +40,10 @@ class OpenUrlAction : WebAction() {
         } else super.normalizeUrl(interpreted)
     }
 
-    override fun sendRequest(): Boolean {
+    override fun sendWebRequest(): Boolean {
         val scheme = Uri.parse(url).scheme
         return if (scheme.equals("http", ignoreCase = true) || scheme.equals("https", ignoreCase = true)) {
-            super.sendRequest()
+            super.sendWebRequest()
         } else {
             requestStatus = RequestStatus.FINISHED
             true
