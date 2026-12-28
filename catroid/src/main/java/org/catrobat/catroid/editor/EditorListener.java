@@ -18,8 +18,6 @@ import com.badlogic.gdx.graphics.g3d.Model;
 import com.badlogic.gdx.graphics.g3d.ModelBatch;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
-import com.badlogic.gdx.graphics.g3d.model.Node;
-import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
 import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
 import com.badlogic.gdx.input.GestureDetector;
 import com.badlogic.gdx.math.Matrix4;
@@ -29,12 +27,14 @@ import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
 import com.badlogic.gdx.physics.bullet.DebugDrawer;
 
+import org.catrobat.catroid.raptor.AudioComponent;
 import org.catrobat.catroid.raptor.CameraComponent;
 import org.catrobat.catroid.raptor.ColliderShapeData;
 import org.catrobat.catroid.raptor.GameObject;
 import org.catrobat.catroid.raptor.KeyframeComponent;
 import org.catrobat.catroid.raptor.KeyframeData;
 import org.catrobat.catroid.raptor.PhysicsComponent;
+import org.catrobat.catroid.raptor.SceneData;
 import org.catrobat.catroid.raptor.SceneManager;
 import org.catrobat.catroid.raptor.ThreeDManager;
 
@@ -53,12 +53,18 @@ public class EditorListener extends ApplicationAdapter {
     private boolean showColliders = false;
 
     private Model keyframeProxyModel;
+    private Model audioProxyModel;
+    private final ColliderShapeData audioRadius = new ColliderShapeData();
+    private final Matrix4 audioTransform = new Matrix4();
+    private final Vector3 keyframeStart = new Vector3();
+    private final Vector3 keyframeEnd = new Vector3();
     private ModelInstance keyframeProxyInstance;
     private ModelBatch debugBatch;
 
     private boolean isPcMode = false;
     private boolean readyDispatched = false;
     private int engineResetRetries = 0;
+    private boolean disposed;
 
     public EditorListener(EditorActivity activity) {
         this.activity = activity;
@@ -95,28 +101,31 @@ public class EditorListener extends ApplicationAdapter {
 
         Matrix4 transform = new Matrix4().setToTranslation(0, -size, 0).rotate(Vector3.X, 180);
         com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder prt = modelBuilder.part("bottom", GL20.GL_TRIANGLES, usage, cyanMaterial);
-        prt.cone(size, size, size, divisions);
         prt.setVertexTransform(transform);
+        prt.cone(size, size, size, divisions);
 
         keyframeProxyModel = modelBuilder.end();
 
         keyframeProxyInstance = new ModelInstance(keyframeProxyModel);
+        audioProxyModel = modelBuilder.createSphere(0.25f, 0.25f, 0.25f, 8, 8,
+                new Material(ColorAttribute.createDiffuse(Color.ORANGE)), usage);
+        audioRadius.type = ColliderShapeData.ShapeType.SPHERE;
     }
 
     @Override
     public void resize(int width, int height) {
-        if (threeDManager != null) {
+        if (threeDManager != null && !threeDManager.isDisposed()) {
             threeDManager.resize(width, height);
         }
         super.resize(width, height);
     }
 
     public void resetEngine() {
-        resetEngine(null, new ThreeDManager.SceneSettings());
+        resetWithScene(null, new ThreeDManager.SceneSettings());
     }
 
     public void resetEngine(FileHandle sceneToLoad) {
-        resetEngine(sceneToLoad, new ThreeDManager.SceneSettings());
+        resetEngine(sceneToLoad, null);
     }
 
     public ThreeDManager getThreeDManager() {
@@ -125,10 +134,32 @@ public class EditorListener extends ApplicationAdapter {
 
     public void resetEngine(FileHandle sceneToLoad, ThreeDManager.SceneSettings settings) {
         Gdx.app.postRunnable(() -> {
+            if (disposed) return;
+            SceneData data = sceneToLoad == null ? null : SceneManager.readScene(sceneToLoad);
+            if (sceneToLoad != null && data == null) {
+                activity.runOnUiThread(activity::onSceneReadFailed);
+                return;
+            }
+            resetWithScene(data, settings != null ? settings : data == null ? null : data.renderSettings);
+        });
+    }
+
+    public void changeSettings(ThreeDManager.SceneSettings settings) {
+        Gdx.app.postRunnable(() -> {
+            if (disposed || sceneManager == null || threeDManager.isDisposed()) return;
+            SceneData data = sceneManager.getCurrentSceneData();
+            data.renderSettings = settings;
+            resetWithScene(data, settings);
+        });
+    }
+
+    public void resetWithScene(SceneData data, ThreeDManager.SceneSettings settings) {
+        Gdx.app.postRunnable(() -> {
+            if (disposed) return;
             if (!ThreeDManager.isGraphicsContextUsable()) {
                 if (engineResetRetries < 30) {
                     engineResetRetries++;
-                    resetEngine(sceneToLoad, settings);
+                    resetWithScene(data, settings);
                 } else {
                     Gdx.app.error("EditorListener", "OpenGL context unusable, 3D engine reset abandoned");
                 }
@@ -143,16 +174,22 @@ public class EditorListener extends ApplicationAdapter {
             }
             if (gizmoBatch != null) {
                 gizmoBatch.dispose();
+                gizmoBatch = null;
             }
 
             threeDManager = new ThreeDManager();
-            threeDManager.init(settings);
+            threeDManager.init(settings != null ? settings : new ThreeDManager.SceneSettings());
+            if (!threeDManager.isInitialized() || threeDManager.isDisposed()) {
+                activity.runOnUiThread(activity::onSceneReadFailed);
+                return;
+            }
             threeDManager.enableRealisticRendering(true);
             threeDManager.setSkyColor(0.1f, 0.2f, 0.3f);
-            threeDManager.createGrid(100, 100);
             threeDManager.setEditorMode(true);
             sceneManager = new SceneManager(threeDManager);
             sceneManager.setEditorMode(true);
+            if (data != null) sceneManager.queueScene(data);
+            threeDManager.createGrid(100, 100);
 
             gizmoBatch = new ModelBatch();
 
@@ -169,14 +206,8 @@ public class EditorListener extends ApplicationAdapter {
             if (!readyDispatched) {
                 readyDispatched = true;
                 activity.onEditorReady(sceneManager, threeDManager);
-            }
-
-            activity.onEngineReset(sceneManager, threeDManager);
-
-            if (sceneToLoad != null) {
-                sceneManager.loadScene(sceneToLoad);
-
-                activity.runOnUiThread(activity::updateHierarchy);
+            } else {
+                activity.onEngineReset(sceneManager, threeDManager);
             }
 
             Gdx.app.log("EditorListener", "3D Engine has been reset.");
@@ -184,9 +215,8 @@ public class EditorListener extends ApplicationAdapter {
     }
 
     public void onCameraMove(float vx, float vy, float vz) {
-        if (cameraController != null) {
-            cameraController.velocity.add(vx, vy, vz);
-        }
+        EditorCameraController controller = cameraController;
+        if (controller != null) Gdx.app.postRunnable(() -> controller.onCameraMove(vx, vy, vz));
     }
 
     private void setupInputProcessor() {
@@ -220,8 +250,10 @@ public class EditorListener extends ApplicationAdapter {
 
             @Override
             public boolean tap(float x, float y, int count, int button) {
+                if (activity.getInspectorManager() == null) return false;
                 if (gizmo.isDragging()) {
                     gizmo.touchUp();
+                    cameraController.enabled = true;
                     return true;
                 }
 
@@ -261,6 +293,11 @@ public class EditorListener extends ApplicationAdapter {
             @Override
             public boolean pinch(Vector2 initialPointer1, Vector2 initialPointer2, Vector2 pointer1, Vector2 pointer2) {
                 return cameraController.pinch(initialPointer1, initialPointer2, pointer1, pointer2);
+            }
+
+            @Override
+            public boolean zoom(float initialDistance, float distance) {
+                return cameraController.zoom(initialDistance, distance);
             }
 
             @Override
@@ -311,9 +348,8 @@ public class EditorListener extends ApplicationAdapter {
     }
 
     public void onCameraAccelerate(boolean accelerate) {
-        if (cameraController != null) {
-            cameraController.isAccelerating = accelerate;
-        }
+        EditorCameraController controller = cameraController;
+        if (controller != null) Gdx.app.postRunnable(() -> controller.onCameraAccelerate(accelerate));
     }
 
 
@@ -322,16 +358,21 @@ public class EditorListener extends ApplicationAdapter {
     }
 
     public void setCurrentTool(EditorTool tool) {
-        if (gizmo != null) {
+        if (Gdx.app == null) return;
+        Gdx.app.postRunnable(() -> {
+            if (disposed || gizmo == null || threeDManager.isDisposed()) return;
             if (gizmo.isDragging()) {
                 gizmo.touchUp();
+                cameraController.enabled = true;
             }
             gizmo.setCurrentTool(tool);
-        }
+        });
     }
 
     @Override
     public void render() {
+        if (disposed || threeDManager == null || !threeDManager.isInitialized() || threeDManager.isDisposed()
+                || sceneManager == null || gizmo == null) return;
         Gdx.gl.glClearColor(0.5f, 0.5f, 0.5f, 1);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
         float delta = Gdx.graphics.getDeltaTime();
@@ -340,8 +381,10 @@ public class EditorListener extends ApplicationAdapter {
             cameraController.update(delta);
         }
 
-        threeDManager.update(delta);
+        boolean wasLoading = sceneManager.isLoading();
         sceneManager.update(delta);
+        if (wasLoading && !sceneManager.isLoading()) activity.runOnUiThread(activity::updateHierarchy);
+        threeDManager.update(delta);
         threeDManager.render();
 
         renderKeyframeVisuals();
@@ -353,8 +396,8 @@ public class EditorListener extends ApplicationAdapter {
 
             for (GameObject go : allObjects.values()) {
                 CameraComponent camComp = go.getComponent(CameraComponent.class);
-                if (camComp != null) {
-                    threeDManager.renderCameraFrustum(go.transform.toMatrix(), camComp.fieldOfView, camComp.farPlane);
+                if (camComp != null && sceneManager.isObjectActiveInHierarchy(go)) {
+                    threeDManager.renderCameraFrustum(go.transform.worldTransform, camComp.fieldOfView, camComp.farPlane);
                 }
             }
 
@@ -362,30 +405,42 @@ public class EditorListener extends ApplicationAdapter {
         }
 
         Map<String, ModelInstance> proxies = threeDManager.getEditorProxies();
+        for (GameObject go : allObjects.values()) {
+            if (go.hasComponent(AudioComponent.class) && !proxies.containsKey(go.id)) {
+                proxies.put(go.id, new ModelInstance(audioProxyModel));
+            }
+        }
         if (!proxies.isEmpty()) {
+            gizmoBatch.begin(threeDManager.getCamera());
             for (Map.Entry<String, ModelInstance> entry : proxies.entrySet()) {
                 GameObject owner = allObjects.get(entry.getKey());
-                if (owner != null) {
+                if (sceneManager.isObjectActiveInHierarchy(owner)) {
                     ModelInstance proxyInstance = entry.getValue();
                     owner.transform.worldTransform.getTranslation(tempVec3);
                     proxyInstance.transform.set(tempVec3, owner.transform.worldTransform.getRotation(tmpRotation, true));
+                    gizmoBatch.render(proxyInstance);
                 }
-            }
-
-            gizmoBatch.begin(threeDManager.getCamera());
-            for (ModelInstance proxy : proxies.values()) {
-                gizmoBatch.render(proxy);
             }
             gizmoBatch.end();
         }
 
         GameObject selectedObject = gizmo.getSelectedObject();
+        AudioComponent audio = selectedObject == null ? null : selectedObject.getComponent(AudioComponent.class);
+        if (audio != null && audio.is3D && audio.maxDistance > 0f && threeDManager.getWireframeBatch() != null) {
+            audioRadius.radius = audio.maxDistance;
+            audioTransform.setToTranslation(selectedObject.transform.worldTransform.getTranslation(tempVec3));
+            ModelBatch batch = threeDManager.getWireframeBatch();
+            batch.begin(threeDManager.getCamera());
+            threeDManager.renderWireframeShape(batch, audioRadius, audioTransform, Color.ORANGE);
+            batch.end();
+        }
 
-        if (showColliders && selectedObject != null) {
+        if (showColliders && selectedObject != null && activity.getInspectorManager() != null
+                && threeDManager.getWireframeBatch() != null) {
             PhysicsComponent physics = selectedObject.getComponent(PhysicsComponent.class);
             ModelInstance modelInstance = threeDManager.getModelInstance(selectedObject.id);
 
-            if (physics != null && modelInstance != null && !physics.colliders.isEmpty()) {
+            if (physics != null && modelInstance != null && physics.colliders != null && !physics.colliders.isEmpty()) {
                 ColliderShapeData selectedCollider = activity.getInspectorManager().getSelectedCollider();
 
                 threeDManager.getWireframeBatch().begin(threeDManager.getCamera());
@@ -404,7 +459,7 @@ public class EditorListener extends ApplicationAdapter {
         }
     }
 
-    private Vector3 tempVec3 = new Vector3();
+    private final Vector3 tempVec3 = new Vector3();
     private final Quaternion tmpRotation = new Quaternion();
 
     public void resetCameraMotion() {
@@ -415,11 +470,10 @@ public class EditorListener extends ApplicationAdapter {
 
     private void renderKeyframeVisuals() {
         GameObject selectedObject = gizmo.getSelectedObject();
-        if (selectedObject == null || !selectedObject.hasComponent(KeyframeComponent.class)) {
-            return;
-        }
-
+        if (selectedObject == null) return;
         KeyframeComponent anim = selectedObject.getComponent(KeyframeComponent.class);
+        if (anim == null) return;
+        GameObject parent = sceneManager.findGameObject(selectedObject.parentId);
 
         synchronized (anim.keyframes) {
             if (anim.keyframes.isEmpty()) {
@@ -429,7 +483,9 @@ public class EditorListener extends ApplicationAdapter {
 
             debugBatch.begin(cameraController.camera);
             for (KeyframeData frame : anim.keyframes) {
-                keyframeProxyInstance.transform.setToTranslation(frame.position).scale(0.5f, 0.5f, 0.5f);
+                keyframeStart.set(frame.position);
+                if (parent != null) keyframeStart.mul(parent.transform.worldTransform);
+                keyframeProxyInstance.transform.setToTranslation(keyframeStart).scale(0.5f, 0.5f, 0.5f);
                 debugBatch.render(keyframeProxyInstance);
             }
             debugBatch.end();
@@ -443,9 +499,13 @@ public class EditorListener extends ApplicationAdapter {
             tempVec3.set(1f, 1f, 1f);
             debugDrawer.begin(cameraController.camera);
             for (int i = 0; i < anim.keyframes.size() - 1; i++) {
-                Vector3 start = anim.keyframes.get(i).position;
-                Vector3 end = anim.keyframes.get(i + 1).position;
-                debugDrawer.drawLine(start, end, tempVec3);
+                keyframeStart.set(anim.keyframes.get(i).position);
+                keyframeEnd.set(anim.keyframes.get(i + 1).position);
+                if (parent != null) {
+                    keyframeStart.mul(parent.transform.worldTransform);
+                    keyframeEnd.mul(parent.transform.worldTransform);
+                }
+                debugDrawer.drawLine(keyframeStart, keyframeEnd, tempVec3);
             }
             debugDrawer.end();
         }
@@ -453,6 +513,7 @@ public class EditorListener extends ApplicationAdapter {
 
     @Override
     public void dispose() {
+        disposed = true;
         Gdx.input.setInputProcessor(null);
         if (threeDManager != null) {
             threeDManager.dispose();
@@ -465,6 +526,7 @@ public class EditorListener extends ApplicationAdapter {
         }
         if (debugBatch != null) debugBatch.dispose();
         if (keyframeProxyModel != null) keyframeProxyModel.dispose();
+        if (audioProxyModel != null) audioProxyModel.dispose();
     }
 
     public SceneManager getSceneManager() {

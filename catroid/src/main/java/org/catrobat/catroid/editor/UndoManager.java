@@ -59,7 +59,12 @@ public class UndoManager {
             } else {
                 cmd.undo();
             }
-            activity.runOnUiThread(activity::updateHierarchy);
+            activity.runOnUiThread(() -> {
+                if (activity.isDestroyed() || activity.isFinishing()) return;
+                activity.updateHierarchy();
+                activity.refreshSelectionAfterHistory();
+                activity.scheduleSceneAutosave();
+            });
         });
     }
 }

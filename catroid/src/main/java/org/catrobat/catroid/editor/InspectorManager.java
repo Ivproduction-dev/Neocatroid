@@ -22,7 +22,6 @@ import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.Array;
@@ -104,6 +103,8 @@ public class InspectorManager {
     }
 
     public void populateInspector(GameObject go) {
+        if (threeDManager.isDisposed()) return;
+        if (selectedObject != go) stopAudioPreview();
         cancelStalePreview(go);
         if (selectedCollider != null && (go == null || colliderOwner != go)) {
             selectedCollider = null;
@@ -127,9 +128,11 @@ public class InspectorManager {
         CheckBox activeCheckbox = headerView.findViewById(R.id.checkbox_is_active);
         activeCheckbox.setChecked(go.isActive);
         activeCheckbox.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            if (selectedObject != null) {
-                sceneManager.setObjectActive(selectedObject, isChecked);
-                activity.updateHierarchy();
+            if (selectedObject == go) {
+                sceneManager.postForObject(go, () -> {
+                    sceneManager.setObjectActive(go, isChecked);
+                    activity.runOnUiThread(activity::updateHierarchy);
+                });
             }
         });
 
@@ -142,13 +145,20 @@ public class InspectorManager {
 
                 if (newName.equals(oldName)) return;
 
-                if (sceneManager.renameGameObject(selectedObject, newName)) {
-                    activity.getUndoManager().pushCommand(new Commands.RenameCommand(sceneManager, oldName, newName));
-                    activity.updateHierarchy();
-                } else {
-                    Toast.makeText(activity, "Invalid or duplicate name!", Toast.LENGTH_SHORT).show();
-                    nameEditor.setText(oldName);
-                }
+                sceneManager.postForObject(go, () -> {
+                    if (sceneManager.renameGameObject(go, newName)) {
+                        activity.getUndoManager().pushCommand(new Commands.RenameCommand(sceneManager, oldName, newName));
+                        activity.runOnUiThread(() -> {
+                            if (selectedObject == go) inspectorTitle.setText(go.name);
+                            activity.updateHierarchy();
+                        });
+                    } else {
+                        activity.runOnUiThread(() -> {
+                            Toast.makeText(activity, "Invalid or duplicate name!", Toast.LENGTH_SHORT).show();
+                            nameEditor.setText(oldName);
+                        });
+                    }
+                });
             }
         });
 
@@ -188,14 +198,17 @@ public class InspectorManager {
         Button duplicateButton = new Button(activity, null, 0, R.style.Widget_App_Button_Outlined);
         duplicateButton.setText(R.string.editor_3d_clone);
         duplicateButton.setOnClickListener(v -> {
-            GameObject newObject = sceneManager.duplicateGameObject(go);
-            if (newObject != null) {
+            sceneManager.postForObject(go, () -> {
+                GameObject newObject = sceneManager.duplicateGameObject(go);
+                if (newObject == null) return;
                 if (activity.getUndoManager() != null) {
                     activity.getUndoManager().pushCommand(new Commands.AddCommand(sceneManager, newObject));
                 }
-                activity.onObjectSelected(newObject);
-                activity.updateHierarchy();
-            }
+                activity.runOnUiThread(() -> {
+                    activity.onObjectSelected(newObject);
+                    activity.updateHierarchy();
+                });
+            });
         });
         container.addView(duplicateButton);
 
@@ -219,12 +232,16 @@ public class InspectorManager {
                     .setTitle(R.string.editor_3d_delete_object)
                     .setMessage(confirmMessage)
                     .setPositiveButton(R.string.delete, (dialog, which) -> {
-                        if (activity.getUndoManager() != null) {
-                            activity.getUndoManager().pushCommand(new Commands.DeleteCommand(sceneManager, go));
-                        }
-                        com.badlogic.gdx.Gdx.app.postRunnable(() -> sceneManager.removeGameObject(go));
-                        activity.onObjectSelected(null);
-                        activity.updateHierarchy();
+                        sceneManager.postForObject(go, () -> {
+                            if (activity.getUndoManager() != null) {
+                                activity.getUndoManager().pushCommand(new Commands.DeleteCommand(sceneManager, go));
+                            }
+                            sceneManager.removeGameObject(go);
+                            activity.runOnUiThread(() -> {
+                                activity.onObjectSelected(null);
+                                activity.updateHierarchy();
+                            });
+                        });
                     })
                     .setNegativeButton(R.string.cancel, null)
                     .show();
@@ -240,13 +257,14 @@ public class InspectorManager {
             PrefabComponent p = go.getComponent(PrefabComponent.class);
             if (p != null && p.spawnedInstances != null) {
                 java.util.List<String> spawned = new java.util.ArrayList<>(p.spawnedInstances);
-                com.badlogic.gdx.Gdx.app.postRunnable(() -> {
+                sceneManager.postForObject(go, () -> {
                     for (String id : spawned) {
                         GameObject child = sceneManager.findGameObject(id);
                         if (child != null) sceneManager.removeGameObject(child);
                     }
+                    go.childrenIds.removeAll(spawned);
+                    activity.runOnUiThread(activity::updateHierarchy);
                 });
-                go.childrenIds.removeAll(p.spawnedInstances);
             }
             go.components.removeIf(c -> c instanceof PrefabComponent);
             populateInspector(go);
@@ -354,7 +372,6 @@ public class InspectorManager {
         }
         isPreviewingAnimation = false;
         previewingOwner = null;
-        sceneManager.setEditorMode(true);
     }
 
     private void createKeyframeView(GameObject go) {
@@ -387,22 +404,19 @@ public class InspectorManager {
                     return;
                 }
 
-                KeyframeData kf = anim.keyframes.get(0);
-                tempPosition.set(kf.position);
-                tempRotation.set(kf.rotation);
-                tempScale.set(kf.scale);
+                tempPosition.set(go.transform.position);
+                tempRotation.set(go.transform.rotation);
+                tempScale.set(go.transform.scale);
                 isPreviewingAnimation = true;
                 previewingOwner = go;
             }
             anim.isPlaying = true;
             anim.currentTime = 0;
-            sceneManager.setEditorMode(false);
         });
 
         stopBtn.setOnClickListener(v -> {
             anim.currentTime = 0;
             anim.isPlaying = false;
-            sceneManager.setEditorMode(true);
             if (isPreviewingAnimation) {
 
                 go.transform.position.set(tempPosition);
@@ -420,7 +434,7 @@ public class InspectorManager {
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 if (fromUser) {
                     float time = (progress / 1000f) * anim.getDuration();
-                    sceneManager.setKeyframeAnimationTime(go.id, time);
+                    sceneManager.postForObject(go, () -> sceneManager.setKeyframeAnimationTime(go.id, time));
                 }
             }
             @Override public void onStartTrackingTouch(SeekBar seekBar) {}
@@ -620,10 +634,10 @@ public class InspectorManager {
             public void run() {
                 go.components.removeIf(c -> c instanceof CameraComponent);
                 if (threeDManager != null) {
-                    com.badlogic.gdx.Gdx.app.postRunnable(() -> threeDManager.removeEditorProxy(go.id));
+                    sceneManager.postForObject(go, () -> threeDManager.removeEditorProxy(go.id));
                 }
                 if (sceneManager != null) {
-                    com.badlogic.gdx.Gdx.app.postRunnable(sceneManager::findAndSetMainCamera);
+                    sceneManager.postForObject(go, sceneManager::findAndSetMainCamera);
                 }
                 populateInspector(go);
             }
@@ -657,7 +671,8 @@ public class InspectorManager {
             if(isChecked) populateInspector(go);
         });
 
-        TextWatcher watcher = new DelayedTextWatcher(() -> {
+        TextWatcher watcher = new FieldWatcher(() -> {
+            if (go.getComponent(CameraComponent.class) != camComp) return;
             try {
                 camComp.fieldOfView = Float.parseFloat(fovEditor.getText().toString());
                 camComp.nearPlane = Float.parseFloat(nearEditor.getText().toString());
@@ -683,41 +698,8 @@ public class InspectorManager {
         ImageButton alignPosBtn = view.findViewById(R.id.btn_align_position_with_view);
         ImageButton alignRotBtn = view.findViewById(R.id.btn_align_rotation_with_view);
 
-        alignPosBtn.setOnClickListener(v -> {
-            if (threeDManager != null && selectedObject != null) {
-                Vector3 cameraPos = threeDManager.getCameraPosition();
-                Vector3 oldPos = selectedObject.transform.position.cpy();
-                Quaternion oldRot = selectedObject.transform.rotation.cpy();
-                Vector3 oldScale = selectedObject.transform.scale.cpy();
-
-                selectedObject.transform.position.set(cameraPos);
-
-                if (activity.getUndoManager() != null) {
-                    activity.getUndoManager().pushCommand(new Commands.TransformCommand(
-                            sceneManager, selectedObject, oldPos, oldRot, oldScale));
-                }
-                populateInspector(selectedObject);
-            }
-        });
-
-        alignRotBtn.setOnClickListener(v -> {
-            if (threeDManager != null && selectedObject != null) {
-                Quaternion cameraRot = new Quaternion();
-                threeDManager.getCamera().view.getRotation(cameraRot, true).conjugate();
-
-                Vector3 oldPos = selectedObject.transform.position.cpy();
-                Quaternion oldRot = selectedObject.transform.rotation.cpy();
-                Vector3 oldScale = selectedObject.transform.scale.cpy();
-
-                selectedObject.transform.rotation.set(cameraRot);
-
-                if (activity.getUndoManager() != null) {
-                    activity.getUndoManager().pushCommand(new Commands.TransformCommand(
-                            sceneManager, selectedObject, oldPos, oldRot, oldScale));
-                }
-                populateInspector(selectedObject);
-            }
-        });
+        alignPosBtn.setOnClickListener(v -> activity.alignToCamera(go, false));
+        alignRotBtn.setOnClickListener(v -> activity.alignToCamera(go, true));
 
         TransformComponent t = go.transform;
 
@@ -765,7 +747,7 @@ public class InspectorManager {
             go.components.removeIf(c -> c instanceof MaterialComponent);
 
             if (go.hasComponent(RenderComponent.class) && threeDManager != null) {
-                com.badlogic.gdx.Gdx.app.postRunnable(() ->
+                sceneManager.postForObject(go, () ->
                         threeDManager.applyPBRMaterial(go.id, new MaterialComponent()));
             }
 
@@ -775,7 +757,7 @@ public class InspectorManager {
         setWhiteTextToAllChildren((ViewGroup) view);
 
         MaterialComponent material = go.getComponent(MaterialComponent.class);
-
+        if (material == null) return;
 
         setupColorPicker(go, view.findViewById(R.id.btn_material_color), material.baseColor,
                 newColor -> material.baseColor.set(newColor));
@@ -1217,7 +1199,7 @@ public class InspectorManager {
         addComponentHeader(R.string.component_particle_3d, true, false, () -> {
             go.components.removeIf(c -> c instanceof ParticleSystem3DComponent);
             if (threeDManager != null) {
-                com.badlogic.gdx.Gdx.app.postRunnable(() -> {
+                sceneManager.postForObject(go, () -> {
                     threeDManager.removeParticleEffect3D(go.id);
                     threeDManager.removeEditorProxy(go.id);
                 });
@@ -1657,6 +1639,7 @@ public class InspectorManager {
     private Runnable pendingPS3DUpdate = null;
 
     public void cancelPendingUpdates() {
+        stopAudioPreview();
         if (pendingPS3DUpdate != null) {
             ps3dUpdateHandler.removeCallbacks(pendingPS3DUpdate);
             pendingPS3DUpdate = null;
@@ -1673,8 +1656,8 @@ public class InspectorManager {
                     && sceneManager != null && sceneManager.findGameObject(target.id) == target) {
                 ParticleSystem3DComponent ps = target.getComponent(ParticleSystem3DComponent.class);
                 if (ps != null) {
-                    Gdx.app.postRunnable(() -> {
-                        if (sceneManager.findGameObject(target.id) == target) {
+                    sceneManager.postForObject(target, () -> {
+                        if (target.getComponent(ParticleSystem3DComponent.class) == ps) {
                             threeDManager.updateParticleEffect3D(target.id, ps, target.transform.worldTransform);
                         }
                     });
@@ -1690,8 +1673,10 @@ public class InspectorManager {
         if (threeDManager != null && go != null) {
             ParticleSystem3DComponent ps = go.getComponent(ParticleSystem3DComponent.class);
             if (ps != null) {
-                Gdx.app.postRunnable(() -> {
-                    threeDManager.updateParticleEffect3D(go.id, ps, go.transform.worldTransform);
+                sceneManager.postForObject(go, () -> {
+                    if (go.getComponent(ParticleSystem3DComponent.class) == ps) {
+                        threeDManager.updateParticleEffect3D(go.id, ps, go.transform.worldTransform);
+                    }
                 });
             }
         }
@@ -2329,7 +2314,7 @@ public class InspectorManager {
         addComponentHeader(R.string.component_particle_legacy, true, false, () -> {
             go.components.removeIf(c -> c instanceof ParticleComponent);
             if (threeDManager != null) {
-                com.badlogic.gdx.Gdx.app.postRunnable(() -> {
+                sceneManager.postForObject(go, () -> {
                     threeDManager.removeParticleEffect(go.id);
                     threeDManager.removeEditorProxy(go.id);
                 });
@@ -2704,9 +2689,10 @@ public class InspectorManager {
     }
 
     private void updateParticles(GameObject go) {
-        if (threeDManager != null) {
-            threeDManager.updateParticleEffect(go.id, go.getComponent(ParticleComponent.class), go.transform.worldTransform);
-        }
+        sceneManager.postForObject(go, () -> {
+            ParticleComponent particles = go.getComponent(ParticleComponent.class);
+            if (particles != null) threeDManager.updateParticleEffect(go.id, particles, go.transform.worldTransform);
+        });
     }
 
     private void showAddEffectDialog(PostProcessingComponent pp, GameObject go) {
@@ -2805,15 +2791,16 @@ public class InspectorManager {
                 .setItems(modelNames, (dialog, which) -> {
                     String selectedFileName = modelNames[which];
                     sceneManager.setRenderComponent(go, selectedFileName);
-                    populateInspector(go);
+                    refreshAfterChange(go);
                 })
                 .show();
     }
 
     private void createPhysicsView(GameObject go) {
         addComponentHeader(R.string.component_physics, true, true, () -> {
-            go.components.removeIf(c -> c instanceof PhysicsComponent);
             sceneManager.removePhysicsComponent(go);
+            setSelectedCollider(null);
+            if (gizmo != null) gizmo.setSelectedObject(go);
             populateInspector(go);
         });
 
@@ -2834,7 +2821,8 @@ public class InspectorManager {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
                 ThreeDManager.PhysicsState[] values = ThreeDManager.PhysicsState.values();
-                if (position < 0 || position >= values.length) return;
+                if (position < 0 || position >= values.length || physics.state == values[position]
+                        || go.getComponent(PhysicsComponent.class) != physics) return;
                 physics.state = values[position];
                 massLayout.setVisibility(physics.state == ThreeDManager.PhysicsState.DYNAMIC ? View.VISIBLE : View.GONE);
                 sceneManager.setPhysicsComponent(go, physics);
@@ -3007,7 +2995,7 @@ public class InspectorManager {
             }
         };
 
-        TextWatcher watcher = new DelayedTextWatcher(updateAction);
+        TextWatcher watcher = new FieldWatcher(updateAction);
         cx.addTextChangedListener(watcher);
         cy.addTextChangedListener(watcher);
         cz.addTextChangedListener(watcher);
@@ -3017,10 +3005,23 @@ public class InspectorManager {
         radiusEditor.addTextChangedListener(watcher);
     }
 
+    void stopAudioPreview() {
+        GameObject owner = selectedObject;
+        if (owner != null && owner.hasComponent(AudioComponent.class)) {
+            sceneManager.postForObject(owner, () -> sceneManager.stopAudioComponentSound(owner));
+        }
+    }
+
     private void createAudioView(GameObject go) {
         addComponentHeader(R.string.component_audio, true, false, () -> {
-            sceneManager.stopAudioComponentSound(go);
+            stopAudioPreview();
             go.components.removeIf(component -> component instanceof AudioComponent);
+            sceneManager.postForObject(go, () -> {
+                if (!go.hasComponent(CameraComponent.class) && !go.hasComponent(LightComponent.class)
+                        && !go.hasComponent(ParticleComponent.class) && !go.hasComponent(ParticleSystem3DComponent.class)) {
+                    threeDManager.removeEditorProxy(go.id);
+                }
+            });
             populateInspector(go);
         });
 
@@ -3053,46 +3054,51 @@ public class InspectorManager {
 
         selectButton.setOnClickListener(v -> showAudioPicker(audio, pathText, clearButton, go));
         clearButton.setOnClickListener(v -> {
-            sceneManager.stopAudioComponentSound(go);
+            stopAudioPreview();
             audio.soundFileName = null;
             audio.hasStarted = false;
             audio.delayTimer = 0f;
             pathText.setText(R.string.editor_3d_audio_no_clip);
             clearButton.setVisibility(View.GONE);
         });
-        view.findViewById(R.id.btn_audio_preview_play).setOnClickListener(v -> {
-            sceneManager.stopAudioComponentSound(go);
-            sceneManager.playAudioComponentSound(go, audio);
-        });
-        view.findViewById(R.id.btn_audio_preview_stop).setOnClickListener(v -> sceneManager.stopAudioComponentSound(go));
+        view.findViewById(R.id.btn_audio_preview_play).setOnClickListener(v ->
+                sceneManager.postForObject(go, () -> {
+                    if (go.getComponent(AudioComponent.class) == audio) sceneManager.playAudioComponentSound(go, audio);
+                }));
+        view.findViewById(R.id.btn_audio_preview_stop).setOnClickListener(v -> stopAudioPreview());
         playOnAwake.setOnCheckedChangeListener((button, checked) -> audio.playOnAwake = checked);
-        loop.setOnCheckedChangeListener((button, checked) -> audio.loop = checked);
+        loop.setOnCheckedChangeListener((button, checked) -> {
+            stopAudioPreview();
+            audio.loop = checked;
+        });
         spatial.setOnCheckedChangeListener((button, checked) -> {
             audio.is3D = checked;
             distanceLayout.setVisibility(checked ? View.VISIBLE : View.GONE);
-            sceneManager.stopAudioComponentSound(go);
-            sceneManager.playAudioComponentSound(go, audio);
+            stopAudioPreview();
         });
-        music.setOnCheckedChangeListener((button, checked) -> audio.isMusic = checked);
+        music.setOnCheckedChangeListener((button, checked) -> {
+            stopAudioPreview();
+            audio.isMusic = checked;
+        });
         addSimpleTextListener(delay, value -> {
             try { audio.startDelay = Math.max(0f, Float.parseFloat(value)); } catch (NumberFormatException ignored) { }
         });
         addSimpleTextListener(volume, value -> {
             try {
                 audio.volume = Math.max(0f, Math.min(1f, Float.parseFloat(value)));
-                threeDManager.setSoundInstanceVolume(go.id, audio.volume * 100f);
+                sceneManager.postForObject(go, () -> threeDManager.setSoundInstanceVolume(go.id, audio.volume * 100f));
             } catch (NumberFormatException ignored) { }
         });
         addSimpleTextListener(pitch, value -> {
             try {
                 audio.pitch = Math.max(0.1f, Math.min(3f, Float.parseFloat(value)));
-                threeDManager.setSoundInstancePitch(go.id, audio.pitch);
+                sceneManager.postForObject(go, () -> threeDManager.setSoundInstancePitch(go.id, audio.pitch));
             } catch (NumberFormatException ignored) { }
         });
         addSimpleTextListener(distance, value -> {
             try {
                 audio.maxDistance = Math.max(0.1f, Float.parseFloat(value));
-                threeDManager.set3DSoundMaxDistance(go.id, audio.maxDistance);
+                sceneManager.postForObject(go, () -> threeDManager.set3DSoundMaxDistance(go.id, audio.maxDistance));
             } catch (NumberFormatException ignored) { }
         });
         container.addView(view);
@@ -3114,12 +3120,12 @@ public class InspectorManager {
                 .setTitle(R.string.editor_3d_audio_select_title)
                 .setItems(audioFiles.toArray(new String[0]), (dialog, which) -> {
                     String selected = audioFiles.get(which);
+                    stopAudioPreview();
                     audio.soundFileName = selected;
                     audio.hasStarted = false;
                     audio.delayTimer = 0f;
                     pathText.setText(selected);
                     clearButton.setVisibility(View.VISIBLE);
-                    threeDManager.prepareAudio(selected, selected, audio.isMusic);
                     populateInspector(go);
                 })
                 .show();
@@ -3127,7 +3133,6 @@ public class InspectorManager {
 
     private void createLightView(GameObject go) {
         addComponentHeader(R.string.component_light, true, false, () -> {
-            go.components.removeIf(c -> c instanceof LightComponent);
             sceneManager.removeLightComponent(go);
             populateInspector(go);
         });
@@ -3175,7 +3180,8 @@ public class InspectorManager {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
                 LightComponent.LightType[] values = LightComponent.LightType.values();
-                if (position < 0 || position >= values.length) return;
+                if (position < 0 || position >= values.length || light.type == values[position]
+                        || go.getComponent(LightComponent.class) != light) return;
                 light.type = values[position];
                 sceneManager.setLightComponent(go, light);
                 updateVisibility.run();
@@ -3296,7 +3302,7 @@ public class InspectorManager {
                     switch (which) {
                         case 0:
                             if (!go.hasComponent(RenderComponent.class)) {
-                                sceneManager.setRenderComponent(go, "myModel.glb");
+                                sceneManager.setRenderComponent(go, null);
                             }
                             break;
                         case 1:
@@ -3336,9 +3342,10 @@ public class InspectorManager {
                                 ParticleComponent p = new ParticleComponent();
                                 go.addComponent(p);
                                 if (sceneManager != null && sceneManager.engine != null) {
-                                    com.badlogic.gdx.Gdx.app.postRunnable(() -> {
+                                    sceneManager.postForObject(go, () -> {
+                                        if (go.getComponent(ParticleComponent.class) != p) return;
                                         sceneManager.engine.createParticleProxy(go.id);
-                                        updateParticles(go);
+                                        sceneManager.engine.updateParticleEffect(go.id, p, go.transform.worldTransform);
                                     });
                                 }
                             }
@@ -3348,7 +3355,8 @@ public class InspectorManager {
                                 ParticleSystem3DComponent ps3d = new ParticleSystem3DComponent();
                                 go.addComponent(ps3d);
                                 if (sceneManager != null && sceneManager.engine != null) {
-                                    com.badlogic.gdx.Gdx.app.postRunnable(() -> {
+                                    sceneManager.postForObject(go, () -> {
+                                        if (go.getComponent(ParticleSystem3DComponent.class) != ps3d) return;
                                         sceneManager.engine.createParticleProxy(go.id);
                                         sceneManager.engine.updateParticleEffect3D(go.id, ps3d, go.transform.worldTransform);
                                     });
@@ -3372,9 +3380,15 @@ public class InspectorManager {
                             break;
 
                     }
-                    populateInspector(go);
+                    refreshAfterChange(go);
                 })
                 .show();
+    }
+
+    private void refreshAfterChange(GameObject go) {
+        sceneManager.postForObject(go, () -> activity.runOnUiThread(() -> {
+            if (selectedObject == go && activity.getInspectorManager() == this) populateInspector(go);
+        }));
     }
 
     private boolean isShowingColliders = false;
@@ -3416,14 +3430,14 @@ public class InspectorManager {
         EditText x = parent.findViewById(xId);
         EditText y = parent.findViewById(yId);
         EditText z = parent.findViewById(zId);
-        TextWatcher watcher = new DelayedTextWatcher(() -> {
-            if (selectedObject == null || !x.hasFocus() && !y.hasFocus() && !z.hasFocus()) return;
+        TextWatcher watcher = new FieldWatcher(() -> {
+            if (selectedObject != go || !x.hasFocus() && !y.hasFocus() && !z.hasFocus()) return;
             try {
                 float vx = Float.parseFloat(x.getText().toString());
                 float vy = Float.parseFloat(y.getText().toString());
                 float vz = Float.parseFloat(z.getText().toString());
                 if (!Float.isFinite(vx) || !Float.isFinite(vy) || !Float.isFinite(vz)) return;
-                updater.update(go, new Vector3(vx, vy, vz));
+                sceneManager.postForObject(go, () -> updater.update(go, new Vector3(vx, vy, vz)));
             } catch (NumberFormatException e) {
             }
         });
@@ -3436,15 +3450,15 @@ public class InspectorManager {
         EditText p = parent.findViewById(pId);
         EditText y = parent.findViewById(yId);
         EditText r = parent.findViewById(rId);
-        TextWatcher watcher = new DelayedTextWatcher(() -> {
-            if (selectedObject == null || !p.hasFocus() && !y.hasFocus() && !r.hasFocus()) return;
+        TextWatcher watcher = new FieldWatcher(() -> {
+            if (selectedObject != go || !p.hasFocus() && !y.hasFocus() && !r.hasFocus()) return;
             try {
                 float pitch = Float.parseFloat(p.getText().toString());
                 float yaw = Float.parseFloat(y.getText().toString());
                 float roll = Float.parseFloat(r.getText().toString());
                 if (!Float.isFinite(pitch) || !Float.isFinite(yaw) || !Float.isFinite(roll)) return;
                 Quaternion q = new Quaternion().setEulerAngles(yaw, pitch, roll);
-                updater.update(go, q);
+                sceneManager.postForObject(go, () -> updater.update(go, q));
             } catch (NumberFormatException e) {
             }
         });
@@ -3466,7 +3480,7 @@ public class InspectorManager {
     }
 
     private void addSimpleTextListener(EditText editText, StringUpdater updater) {
-        editText.addTextChangedListener(new DelayedTextWatcher(() -> {
+        editText.addTextChangedListener(new FieldWatcher(() -> {
             if (editText.hasFocus()) {
                 updater.update(editText.getText().toString());
             }
@@ -3475,20 +3489,15 @@ public class InspectorManager {
 
     private interface StringUpdater { void update(String value); }
 
-    private static class DelayedTextWatcher implements TextWatcher {
-        private static final android.os.Handler SHARED_HANDLER =
-                new android.os.Handler(android.os.Looper.getMainLooper());
+    private static class FieldWatcher implements TextWatcher {
         private final Runnable action;
-        private final Runnable debounced;
-        public DelayedTextWatcher(Runnable action) {
+        public FieldWatcher(Runnable action) {
             this.action = action;
-            this.debounced = () -> this.action.run();
         }
         @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
         @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
         @Override public void afterTextChanged(Editable s) {
-            SHARED_HANDLER.removeCallbacks(debounced);
-            SHARED_HANDLER.postDelayed(debounced, 300);
+            action.run();
         }
     }
 
@@ -3551,27 +3560,34 @@ public class InspectorManager {
     }
 
     private void setupTextureSlot(GameObject go, View textureSlotLayout, String currentPath, StringConsumer onUpdate) {
+        if (textureSlotLayout == null) return;
         TextView pathText = textureSlotLayout.findViewById(R.id.text_texture_path);
         Button selectButton = textureSlotLayout.findViewById(R.id.btn_select_texture);
         ImageButton clearButton = textureSlotLayout.findViewById(R.id.btn_clear_texture);
+        if (pathText == null || selectButton == null || clearButton == null) return;
 
         if (currentPath != null && !currentPath.isEmpty()) {
+            File texture = ProjectManager.getInstance().getCurrentProject().getFile(currentPath);
             pathText.setText(currentPath);
+            pathText.setTextColor(texture != null && texture.isFile() ? Color.WHITE : Color.RED);
             clearButton.setVisibility(View.VISIBLE);
         } else {
             pathText.setText("None");
+            pathText.setTextColor(Color.GRAY);
             clearButton.setVisibility(View.GONE);
         }
 
         selectButton.setOnClickListener(v -> showTexturePicker(fileName -> {
             onUpdate.accept(fileName);
-            sceneManager.setMaterialComponent(go, go.getComponent(MaterialComponent.class));
+            MaterialComponent material = go.getComponent(MaterialComponent.class);
+            if (material != null) sceneManager.setMaterialComponent(go, material);
             populateInspector(go);
         }));
 
         clearButton.setOnClickListener(v -> {
             onUpdate.accept(null);
-            sceneManager.setMaterialComponent(go, go.getComponent(MaterialComponent.class));
+            MaterialComponent material = go.getComponent(MaterialComponent.class);
+            if (material != null) sceneManager.setMaterialComponent(go, material);
             populateInspector(go);
         });
     }

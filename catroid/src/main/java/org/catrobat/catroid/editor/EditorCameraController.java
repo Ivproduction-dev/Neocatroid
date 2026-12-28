@@ -19,9 +19,10 @@ public class EditorCameraController implements GestureListener {
     public float maxMoveSpeed = 100f;
     public float acceleration = 30f;
     private float currentMoveSpeed = baseMoveSpeed;
-    public boolean isAccelerating = false;
+    private boolean buttonAccelerating;
 
-    public final Vector3 velocity = new Vector3();
+    private final Vector3 buttonVelocity = new Vector3();
+    private final Vector3 velocity = new Vector3();
     private final Vector3 tmp = new Vector3();
     private final Vector3 tmp2 = new Vector3();
 
@@ -30,26 +31,38 @@ public class EditorCameraController implements GestureListener {
     }
 
     public void resetMotion() {
+        buttonVelocity.setZero();
         velocity.setZero();
-        isAccelerating = false;
+        buttonAccelerating = false;
+        enabled = true;
         currentMoveSpeed = baseMoveSpeed;
         camera.update();
+    }
+
+    public void onCameraMove(float x, float y, float z) {
+        buttonVelocity.add(x, y, z);
+    }
+
+    public void onCameraAccelerate(boolean accelerate) {
+        buttonAccelerating = accelerate;
     }
 
     public void update(float delta) {
         if (!enabled) return;
 
+        velocity.set(buttonVelocity);
         if (isPcMode) {
             handlePcInputs();
         }
 
-        if (isAccelerating) {
+        if (buttonAccelerating || (isPcMode && (Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT)
+                || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT)))) {
             currentMoveSpeed = Math.min(currentMoveSpeed + acceleration * delta, maxMoveSpeed);
         } else {
             currentMoveSpeed = Math.max(currentMoveSpeed - acceleration * delta * 2, baseMoveSpeed);
         }
 
-        if (velocity.isZero() && isPcMode) {
+        if (velocity.isZero()) {
             camera.update();
             return;
         }
@@ -72,15 +85,12 @@ public class EditorCameraController implements GestureListener {
     }
 
     private void handlePcInputs() {
-        velocity.setZero();
-        isAccelerating = Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT);
-
-        if (Gdx.input.isKeyPressed(Input.Keys.W)) velocity.z = 1;
-        if (Gdx.input.isKeyPressed(Input.Keys.S)) velocity.z = -1;
-        if (Gdx.input.isKeyPressed(Input.Keys.A)) velocity.x = -1;
-        if (Gdx.input.isKeyPressed(Input.Keys.D)) velocity.x = 1;
-        if (Gdx.input.isKeyPressed(Input.Keys.E)) velocity.y = 1;
-        if (Gdx.input.isKeyPressed(Input.Keys.Q)) velocity.y = -1;
+        if (Gdx.input.isKeyPressed(Input.Keys.W)) velocity.z++;
+        if (Gdx.input.isKeyPressed(Input.Keys.S)) velocity.z--;
+        if (Gdx.input.isKeyPressed(Input.Keys.A)) velocity.x--;
+        if (Gdx.input.isKeyPressed(Input.Keys.D)) velocity.x++;
+        if (Gdx.input.isKeyPressed(Input.Keys.E)) velocity.y++;
+        if (Gdx.input.isKeyPressed(Input.Keys.Q)) velocity.y--;
 
         if (Gdx.input.isButtonPressed(Input.Buttons.RIGHT) || Gdx.input.isButtonPressed(Input.Buttons.LEFT)) {
 
@@ -94,9 +104,6 @@ public class EditorCameraController implements GestureListener {
                 tmp.set(camera.direction).crs(camera.up).nor();
                 camera.rotate(tmp, deltaY);
             }
-        } else {
-            Gdx.input.getDeltaX();
-            Gdx.input.getDeltaY();
         }
     }
 
@@ -111,7 +118,7 @@ public class EditorCameraController implements GestureListener {
         tmp.set(camera.direction).nor();
         float dirDotUp = tmp.dot(Vector3.Y);
         float pitchAngle = (float) Math.toDegrees(Math.acos(Math.max(-1f, Math.min(1f, dirDotUp))));
-        boolean verticalAllowed = (pitchAngle > 1f || deltaY < 0) && (pitchAngle < 179f || deltaY > 0);
+        boolean verticalAllowed = (pitchAngle > 1f || deltaY > 0) && (pitchAngle < 179f || deltaY < 0);
 
         if (deltaY != 0 && verticalAllowed) {
             tmp2.set(camera.direction).crs(camera.up).nor();
@@ -123,24 +130,17 @@ public class EditorCameraController implements GestureListener {
 
     @Override
     public boolean zoom(float initialDistance, float distance) {
-        if (!enabled || isPcMode || initialDistance <= 0f) return false;
-        if (Math.abs(distance - initialDistance) < 1f) return true;
-
-        float zoomFactor = initialDistance / distance;
-        float maxDistance = 5000f;
-        float minDistance = 0.5f;
-
-        tmp.set(camera.direction).nor().scl(finalDollyStep(zoomFactor, minDistance, maxDistance));
-        camera.position.add(tmp);
+        if (!enabled || isPcMode || initialDistance <= 0f || distance <= 0f) return false;
+        float previous = lastPinchDistance > 0f ? lastPinchDistance : initialDistance;
+        lastPinchDistance = distance;
+        float distanceToOrigin = Math.max(0.5f, camera.position.len());
+        float step = distanceToOrigin * (1f - previous / distance);
+        camera.position.mulAdd(camera.direction, Math.max(-5000f, step));
         camera.update();
         return true;
     }
 
-    private float finalDollyStep(float zoomFactor, float minDistance, float maxDistance) {
-        float distToTarget = camera.position.len();
-        float newDist = Math.max(minDistance, Math.min(maxDistance, distToTarget * (zoomFactor - 1f)));
-        return newDist - distToTarget;
-    }
+    private float lastPinchDistance;
 
     @Override
     public boolean touchDown(float x, float y, int pointer, int button) {
@@ -149,7 +149,7 @@ public class EditorCameraController implements GestureListener {
 
     @Override public boolean panStop(float x, float y, int pointer, int button) { return false; }
     @Override public boolean pinch(Vector2 p1, Vector2 p2, Vector2 p3, Vector2 p4) { return false; }
-    @Override public void pinchStop() {}
+    @Override public void pinchStop() { lastPinchDistance = 0f; }
     @Override public boolean longPress(float x, float y) { return false; }
     @Override public boolean fling(float vX, float vY, int b) { return false; }
     @Override public boolean tap(float x, float y, int count, int button) { return false; }

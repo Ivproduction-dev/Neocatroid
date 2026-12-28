@@ -172,34 +172,12 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
     }
 
     public void onEditorReady(SceneManager manager, ThreeDManager TDmanager) {
-        this.sceneManager = manager;
-        this.threeDManager = TDmanager;
-        this.inspectorManager = new InspectorManager(this, sceneManager, threeDManager);
-
-        this.undoManager = new UndoManager(this);
-
         runOnUiThread(() -> {
-            findViewById(R.id.btn_undo).setOnClickListener(v -> {
-                undoManager.undo();
-                refreshSelectionAfterHistory();
-            });
-
-            findViewById(R.id.btn_redo).setOnClickListener(v -> {
-                undoManager.redo();
-                refreshSelectionAfterHistory();
-            });
-
-            EditorFragment fragment = (EditorFragment) getSupportFragmentManager().findFragmentById(R.id.fragment_container);
-            if (fragment != null) {
-                this.editorListener = fragment.getListener();
-                this.gizmo = editorListener.getGizmo();
-                if (this.gizmo != null) {
-                    this.inspectorManager.setGizmo(this.gizmo);
-                }
-            }
-
-            setupUI();
-
+            if (isFinishing() || isDestroyed() || TDmanager.isDisposed()) return;
+            this.undoManager = new UndoManager(this);
+            findViewById(R.id.btn_undo).setOnClickListener(v -> undoManager.undo());
+            findViewById(R.id.btn_redo).setOnClickListener(v -> undoManager.redo());
+            onEngineReset(manager, TDmanager);
             checkForRecovery();
         });
     }
@@ -208,7 +186,7 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
         onObjectSelected(go, true);
     }
 
-    private void refreshSelectionAfterHistory() {
+    void refreshSelectionAfterHistory() {
         runOnUiThread(() -> {
             GameObject sel = currentSelectedObject;
             if (sel != null && sceneManager != null && sceneManager.findGameObject(sel.id) != sel) {
@@ -249,7 +227,7 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
             if (hierarchyAdapter != null) {
                 hierarchyAdapter.setSelectedObject(go);
             }
-            if (editorListener.getGizmo() != null) {
+            if (editorListener != null && editorListener.getGizmo() != null) {
                 editorListener.getGizmo().setSelectedObject(go);
             }
         });
@@ -369,6 +347,7 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
                 Gdx.app.postRunnable(() -> {
                     GameObject newGo = sceneManager.createGameObject("Empty");
                     if (newGo != null) {
+                        undoManager.pushCommand(new Commands.AddCommand(sceneManager, newGo));
                         runOnUiThread(() -> updateAndSelect(newGo));
                     }
                 }));
@@ -377,6 +356,7 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
                 Gdx.app.postRunnable(() -> {
                     GameObject newGo = sceneManager.createPrimitive("cube");
                     if (newGo != null) {
+                        undoManager.pushCommand(new Commands.AddCommand(sceneManager, newGo));
                         runOnUiThread(() -> updateAndSelect(newGo));
                     }
                 }));
@@ -385,6 +365,7 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
                 Gdx.app.postRunnable(() -> {
                     GameObject newGo = sceneManager.createPrimitive("sphere");
                     if (newGo != null) {
+                        undoManager.pushCommand(new Commands.AddCommand(sceneManager, newGo));
                         runOnUiThread(() -> updateAndSelect(newGo));
                     }
                 }));
@@ -437,26 +418,29 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
         });
 
         findViewById(R.id.btn_quick_particles).setOnClickListener(v -> {
-            if (currentSelectedObject == null) return;
-            if (currentSelectedObject.hasComponent(ParticleSystem3DComponent.class)) {
-                ParticleEditorActivity.Companion.launch(this, currentSelectedObject.id, false);
+            GameObject target = currentSelectedObject;
+            SceneManager manager = sceneManager;
+            if (target == null || manager == null) return;
+            if (target.hasComponent(ParticleSystem3DComponent.class)) {
+                ParticleEditorActivity.Companion.launch(this, target.id, false);
                 return;
             }
             new AlertDialog.Builder(this, R.style.Theme_NeoCatroid_Dialog)
                     .setTitle(R.string.component_particle_3d)
                     .setMessage(R.string.editor_3d_particles_add_prompt)
                     .setPositiveButton(android.R.string.yes, (dialog, which) -> {
+                        if (target != currentSelectedObject || manager != sceneManager) return;
                         ParticleSystem3DComponent ps3d = new ParticleSystem3DComponent();
-                        currentSelectedObject.addComponent(ps3d);
-                        Gdx.app.postRunnable(() -> {
-                            sceneManager.engine.createParticleProxy(currentSelectedObject.id);
-                            sceneManager.engine.updateParticleEffect3D(currentSelectedObject.id, ps3d,
-                                    currentSelectedObject.transform.worldTransform);
+                        target.addComponent(ps3d);
+                        manager.postForObject(target, () -> {
+                            if (target.getComponent(ParticleSystem3DComponent.class) != ps3d) return;
+                            manager.engine.createParticleProxy(target.id);
+                            manager.engine.updateParticleEffect3D(target.id, ps3d, target.transform.worldTransform);
                         });
                         if (inspectorManager != null) {
-                            inspectorManager.populateInspector(currentSelectedObject);
+                            inspectorManager.populateInspector(target);
                         }
-                        ParticleEditorActivity.Companion.launch(this, currentSelectedObject.id, false);
+                        ParticleEditorActivity.Companion.launch(this, target.id, false);
                     })
                     .setNegativeButton(android.R.string.no, null)
                     .show();
@@ -482,6 +466,7 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
                             }
 
                             for (GameObject go : toRemove) {
+                                if (sceneManager.findGameObject(go.id) != go) continue;
                                 compositeDelete.addCommand(new Commands.DeleteCommand(sceneManager, go));
                                 sceneManager.removeGameObject(go);
                             }
@@ -501,26 +486,7 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
                     .show();
         });
 
-        findViewById(R.id.btn_quick_rotate_to_cam).setOnClickListener(v -> {
-            if (currentSelectedObject != null && threeDManager != null) {
-                Vector3 startPos = new Vector3(currentSelectedObject.transform.position);
-                Quaternion startRot = new Quaternion(currentSelectedObject.transform.rotation);
-                Vector3 startScale = new Vector3(currentSelectedObject.transform.scale);
-
-                Vector3 camDir = threeDManager.getCamera().direction.cpy();
-                currentSelectedObject.transform.rotation.setFromCross(new Vector3(0,0,-1), camDir);
-                sceneManager.rebuildGameObject(currentSelectedObject);
-
-                if (undoManager != null) {
-                    undoManager.pushCommand(new Commands.TransformCommand(
-                            sceneManager, currentSelectedObject, startPos, startRot, startScale
-                    ));
-                }
-
-                Toast.makeText(this, R.string.editor_3d_aligned_to_cam, Toast.LENGTH_SHORT).show();
-                onObjectSelected(currentSelectedObject, false);
-            }
-        });
+        findViewById(R.id.btn_quick_rotate_to_cam).setOnClickListener(v -> alignToCamera(currentSelectedObject, true));
 
         findViewById(R.id.btn_quick_duplicate).setOnLongClickListener(v -> {
             if (currentSelectedObject == null) return false;
@@ -594,27 +560,7 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
             return true;
         });
 
-        findViewById(R.id.btn_quick_move_to_cam).setOnClickListener(v -> {
-            if (currentSelectedObject != null && threeDManager != null) {
-                Camera cam = threeDManager.getCamera();
-                Vector3 newPos = cam.position.cpy();
-
-                GameObject target = currentSelectedObject;
-                Vector3 oldPos = target.transform.position.cpy();
-                Quaternion oldRot = target.transform.rotation.cpy();
-                Vector3 oldScale = target.transform.scale.cpy();
-
-                target.transform.position.set(newPos);
-                sceneManager.rebuildGameObject(target);
-
-                if (undoManager != null) {
-                    undoManager.pushCommand(new Commands.TransformCommand(
-                            sceneManager, target, oldPos, oldRot, oldScale));
-                }
-
-                Toast.makeText(this, R.string.editor_3d_moved_to_view, Toast.LENGTH_SHORT).show();
-            }
-        });
+        findViewById(R.id.btn_quick_move_to_cam).setOnClickListener(v -> alignToCamera(currentSelectedObject, false));
 
         findViewById(R.id.btn_quick_duplicate).setOnClickListener(v -> {
             final GameObject original = currentSelectedObject;
@@ -662,6 +608,34 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
                     });
                 });
             }
+        });
+    }
+
+    void alignToCamera(GameObject target, boolean rotate) {
+        SceneManager scene = sceneManager;
+        if (target == null || scene == null) return;
+        scene.postForObject(target, () -> {
+            Camera camera = scene.engine.getCamera();
+            Vector3 pos = target.transform.position.cpy();
+            Quaternion rot = target.transform.rotation.cpy();
+            Vector3 scale = target.transform.scale.cpy();
+            if (rotate) {
+                Quaternion local = camera.view.getRotation(new Quaternion(), true).conjugate();
+                GameObject parent = scene.findGameObject(target.parentId);
+                if (parent != null) {
+                    local.mulLeft(parent.transform.worldTransform.getRotation(new Quaternion(), true).conjugate());
+                }
+                scene.setRotation(target, local);
+            } else {
+                scene.repositionObjectAndChildren(target, camera.position);
+            }
+            undoManager.pushCommand(new Commands.TransformCommand(scene, target, pos, rot, scale));
+            runOnUiThread(() -> {
+                if (scene != sceneManager || currentSelectedObject != target) return;
+                inspectorManager.populateInspector(target);
+                Toast.makeText(this, rotate ? R.string.editor_3d_aligned_to_cam : R.string.editor_3d_moved_to_view,
+                        Toast.LENGTH_SHORT).show();
+            });
         });
     }
 
@@ -727,7 +701,7 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
         }
         String displayName = prefix + go.name;
 
-        hierarchyItems.add(new HierarchyAdapter.HierarchyItem(go, displayName));
+        hierarchyItems.add(new HierarchyAdapter.HierarchyItem(go, displayName, sceneManager.isObjectActiveInHierarchy(go)));
 
         if (!go.childrenIds.isEmpty()) {
             List<GameObject> children = new ArrayList<>();
@@ -794,6 +768,7 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
                     .setMessage(R.string.editor_3d_clear_scene_msg)
                     .setPositiveButton(R.string.editor_3d_clear_btn, (dialog, which) -> {
                         deleteRecoveryFile();
+                        currentSceneFileName = null;
                         if (editorListener != null) {
                             editorListener.resetEngine();
                         }
@@ -814,16 +789,16 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
     }
 
     public void onEngineReset(SceneManager manager, ThreeDManager engine) {
-        if (undoManager != null) {
-            undoManager.clear();
-        }
-        this.sceneManager = manager;
-        this.threeDManager = engine;
-        this.inspectorManager = new InspectorManager(this, sceneManager, threeDManager);
-
         runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed() || engine.isDisposed()) return;
+            if (undoManager != null) undoManager.clear();
+            if (inspectorManager != null) inspectorManager.cancelPendingUpdates();
+            this.sceneManager = manager;
+            this.threeDManager = engine;
+            this.inspectorManager = new InspectorManager(this, manager, engine);
             EditorFragment fragment = (EditorFragment) getSupportFragmentManager().findFragmentById(R.id.fragment_container);
             if (fragment != null && fragment.getListener() != null) {
+                this.editorListener = fragment.getListener();
                 this.gizmo = fragment.getListener().getGizmo();
                 if (this.gizmo != null) {
                     this.inspectorManager.setGizmo(this.gizmo);
@@ -872,18 +847,20 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
         android.widget.TextView csmHintText = dialogView.findViewById(R.id.text_csm_hint);
 
 
-        String[] resolutions = {"64", "128", "256", "512", "1024", "2048", "4096", "8192", "16384", "32768"};
+        String[] resolutions = {"2", "64", "128", "256", "512", "1024", "2048", "4096", "8192", "16384", "32768"};
         ArrayAdapter<String> adapter = new ArrayAdapter<>(this, R.layout.simple_spinner_item_white_text, resolutions);
         adapter.setDropDownViewResource(R.layout.simple_spinner_dropdown_item_white_text);
         shadowResSpinner.setAdapter(adapter);
 
 
         if (threeDManager != null) {
-            shadowDistEdit.setText(String.valueOf(threeDManager.getShadowSize()));
-            csmCheckBox.setChecked(threeDManager.isCSMEnabled());
-            csmFactorEdit.setText(String.valueOf(threeDManager.getCsmSplitFactor()));
+            SceneData settings = new SceneData();
+            sceneManager.copyShadowSettings(settings);
+            shadowDistEdit.setText(String.valueOf(settings.shadowSize));
+            csmCheckBox.setChecked(settings.useCSM);
+            csmFactorEdit.setText(String.valueOf(settings.csmSplitFactor));
 
-            String currentRes = String.valueOf((int) threeDManager.getShadowResolution());
+            String currentRes = String.valueOf((int) settings.shadowResolution);
             for (int i = 0; i < resolutions.length; i++) {
                 if (resolutions[i].equals(currentRes)) {
                     shadowResSpinner.setSelection(i);
@@ -905,16 +882,12 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
                 float size = Float.parseFloat(shadowDistEdit.getText().toString());
                 int res = Integer.parseInt(shadowResSpinner.getSelectedItem().toString());
                 boolean enableCsm = csmCheckBox.isChecked();
-                float csmFactor = Float.parseFloat(csmFactorEdit.getText().toString());
+                float csmFactor = enableCsm ? Float.parseFloat(csmFactorEdit.getText().toString()) : 4f;
 
-                if (threeDManager != null) {
-                    threeDManager.setShadowSettings(size, res, enableCsm, csmFactor);
-
-                    if (sceneManager != null && sceneManager.getCurrentSceneData() != null) {
-                        sceneManager.getCurrentSceneData().useCSM = enableCsm;
-                        sceneManager.getCurrentSceneData().csmSplitFactor = csmFactor;
-                    }
-
+                SceneManager manager = sceneManager;
+                if (manager != null && !manager.engine.isDisposed()) {
+                    Gdx.app.postRunnable(() -> manager.applyShadowSettings(size, res, enableCsm, csmFactor));
+                    scheduleSceneAutosave();
                     Toast.makeText(this, "Shadow settings applied.", Toast.LENGTH_SHORT).show();
                 }
             } catch (Exception e) {
@@ -1015,7 +988,7 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
                         .setMessage("Applying these settings requires reloading the 3D editor. Unsaved changes might be lost. Continue?")
                         .setPositiveButton("Restart", (d, which) -> {
                             if (editorListener != null) {
-                                editorListener.resetEngine(null, newSettings);
+                                editorListener.changeSettings(newSettings);
                                 Toast.makeText(this, "3D Engine restarted with new settings.", Toast.LENGTH_SHORT).show();
                                 dialog.dismiss();
                             }
@@ -1070,7 +1043,7 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
     }
 
     private boolean requireEngineReady() {
-        if (sceneManager == null) {
+        if (sceneManager == null || sceneManager.engine.isDisposed()) {
             Toast.makeText(this, R.string.editor_3d_engine_not_ready, Toast.LENGTH_SHORT).show();
             return false;
         }
@@ -1149,6 +1122,7 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
     private void writeSceneToFile(String fileNameWithExt, Runnable onSaveComplete) {
         final SceneManager manager = sceneManager;
         Gdx.app.postRunnable(() -> {
+            if (manager == null || manager.engine.isDisposed()) return;
             final String sceneJson;
             try {
                 SceneData sceneData = manager.getCurrentSceneData();
@@ -1283,19 +1257,13 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
 
         EditorFragment fragment = (EditorFragment) getSupportFragmentManager().findFragmentById(R.id.fragment_container);
         if (fragment != null && fragment.getListener() != null) {
-            ThreeDManager.SceneSettings settings = new ThreeDManager.SceneSettings();
-            try {
-                String sceneJson = fileHandle.readString();
-                Json json = new Json();
-                SceneData sceneData = json.fromJson(SceneData.class, sceneJson);
-                if (sceneData != null && sceneData.renderSettings != null) {
-                    settings = sceneData.renderSettings;
-                }
-            } catch (Exception e) {
-                Gdx.app.error("EditorActivity", "Could not parse scene settings, using defaults.", e);
+            SceneData data = SceneManager.readScene(fileHandle);
+            if (data == null) {
+                onSceneReadFailed();
+                return;
             }
 
-            fragment.getListener().resetEngine(fileHandle, settings);
+            fragment.getListener().resetWithScene(data, data.renderSettings);
             currentSceneFileName = selectedFile.getName();
             setEditorSceneMode(EditorSceneMode.LEGACY);
             restoreLegacyHierarchyAdapter();
@@ -1632,31 +1600,32 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
             return;
         }
 
+        checkingRecovery = true;
         new Thread(() -> {
-            boolean valid = false;
-            try {
-                FileHandle fileHandle = Gdx.files.absolute(recoveryFile.getAbsolutePath());
-                String sceneJson = fileHandle.readString();
-                valid = new Json().fromJson(SceneData.class, sceneJson) != null;
-            } catch (Exception e) {
-                valid = false;
-            }
-            final boolean isValid = valid;
+            SceneData data = SceneManager.readScene(new FileHandle(recoveryFile));
             runOnUiThread(() -> {
+                checkingRecovery = false;
                 if (isFinishing() || isDestroyed()) {
                     return;
                 }
-                if (!isValid) {
-                    recoveryFile.delete();
+                if (data == null) {
                     Toast.makeText(this, R.string.editor_3d_recovered_failed, Toast.LENGTH_LONG).show();
                     return;
                 }
-                showRecoveryDialog(recoveryFile);
+                showRecoveryDialog(data);
             });
         }, "editor-recovery-check").start();
     }
 
-    private void showRecoveryDialog(File recoveryFile) {
+    void onSceneReadFailed() {
+        if (!isFinishing() && !isDestroyed()) {
+            Toast.makeText(this, R.string.editor_3d_cannot_access_files, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private boolean checkingRecovery;
+
+    private void showRecoveryDialog(SceneData data) {
         if (recoveryDialog != null && recoveryDialog.isShowing()) {
             return;
         }
@@ -1666,20 +1635,14 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
                 .setCancelable(false)
                 .setPositiveButton(R.string.editor_3d_recover_btn, (dialog, which) -> {
                     if (editorListener == null) {
-                        recoveryFile.delete();
+                        onSceneReadFailed();
                         return;
                     }
-                    editorListener.resetEngine(
-                            Gdx.files.absolute(recoveryFile.getAbsolutePath()));
-                    recoveryHandler.postDelayed(() -> {
-                        recoveryFile.delete();
-                    }, 5000L);
-                    updateHierarchy();
-                    onObjectSelected(null, false);
+                    editorListener.resetWithScene(data, data.renderSettings);
                     Toast.makeText(this, R.string.editor_3d_recovered_success, Toast.LENGTH_LONG).show();
                 })
                 .setNegativeButton(R.string.editor_3d_discard_btn, (dialog, which) ->
-                        recoveryFile.delete())
+                        deleteRecoveryFile())
                 .show();
     }
 
@@ -1691,7 +1654,8 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
 
     @Override
     protected void onPause() {
-        postSceneSnapshotToDisk(sceneManager);
+        if (inspectorManager != null) inspectorManager.stopAudioPreview();
+        if (!isFinishing()) postSceneSnapshotToDisk(sceneManager);
         if (editorListener != null) {
             editorListener.resetCameraMotion();
         }
@@ -1711,7 +1675,6 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
     private final android.os.Handler hierarchySearchHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private static final long HIERARCHY_SEARCH_DEBOUNCE_MS = 300L;
     private Runnable hierarchySearchRunnable = () -> {};
-    private final android.os.Handler recoveryHandler = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Runnable autosaveRunnable = () -> {
         if (!isFinishing() && !isDestroyed()) {
             postSceneSnapshotToDisk(sceneManager);
@@ -1724,10 +1687,11 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
     }
 
     private void postSceneSnapshotToDisk(SceneManager manager) {
-        if (manager == null) {
+        if (manager == null || checkingRecovery || (recoveryDialog != null && recoveryDialog.isShowing())) {
             return;
         }
         Gdx.app.postRunnable(() -> {
+            if (manager.engine.isDisposed() || isFinishing()) return;
             final String sceneJson;
             try {
                 long snapshotStart = System.currentTimeMillis();
@@ -1786,7 +1750,7 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
         Thread.setDefaultUncaughtExceptionHandler(wrapper);
     }
 
-    private void writeStringAtomically(String sceneJson) throws Exception {
+    private synchronized void writeStringAtomically(String sceneJson) throws Exception {
         File projectDir = ProjectManager.getInstance().getCurrentProject().getFilesDir();
         File recoveryFile = new File(projectDir, AUTOSAVE_FILE_NAME);
         File tmpFile = new File(projectDir, AUTOSAVE_FILE_NAME + ".tmp");
@@ -1797,7 +1761,8 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
         replaceFileAtomically(tmpFile, recoveryFile);
     }
 
-    private void deleteRecoveryFile() {
+    private synchronized void deleteRecoveryFile() {
+        autosaveHandler.removeCallbacks(autosaveRunnable);
         try {
             File projectDir = ProjectManager.getInstance().getCurrentProject().getFilesDir();
             new File(projectDir, AUTOSAVE_FILE_NAME).delete();
@@ -1824,7 +1789,6 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
         Neo3DFacade.uninstall(engine);
         autosaveHandler.removeCallbacks(autosaveRunnable);
         hierarchySearchHandler.removeCallbacks(hierarchySearchRunnable);
-        recoveryHandler.removeCallbacksAndMessages(null);
         if (exitDialog != null && exitDialog.isShowing()) {
             exitDialog.dismiss();
         }

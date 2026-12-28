@@ -19,7 +19,7 @@ public class Commands {
     }
 
     private static void collectSubtree(SceneManager sm, GameObject go, List<String> out, Set<String> visited) {
-        if (go == null || !visited.add(go.id)) {
+        if (go == null || go.isPrefabInstance || !visited.add(go.id)) {
             return;
         }
         out.add(sm.getJson().toJson(go));
@@ -86,7 +86,6 @@ public class Commands {
                 go.transform.rotation.set(r);
                 go.transform.scale.set(s);
                 sceneManager.updateWorldTransforms();
-                sceneManager.rebuildGameObject(go);
             }
         }
     }
@@ -200,7 +199,7 @@ public class Commands {
             GameObject child = sceneManager.findGameObject(childId);
             GameObject parent = parentId == null ? null : sceneManager.findGameObject(parentId);
             if (child != null && (parentId == null || parent != null)) {
-                sceneManager.setParent(child, parent);
+                sceneManager.setParentInternal(child, parent);
             }
         }
     }

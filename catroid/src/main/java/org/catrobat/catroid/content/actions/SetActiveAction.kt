@@ -15,12 +15,12 @@ class SetActiveAction : TemporalAction() {
         if (name.isNullOrEmpty()) return
 
         val sceneManager = StageActivity.getActiveStageListener()?.sceneManager ?: return
-        val gameObject = sceneManager.findObjectByName(name)
+        val gameObject = sceneManager.findGameObject(name) ?: sceneManager.findObjectByName(name)
 
         if (gameObject != null) {
             sceneManager.setObjectActive(gameObject, activeState)
         } else {
-            StageActivity.getActiveStageListener().threeDManager.setObjectVisibility(name, activeState)
+            sceneManager.engine.setObjectVisibility(name, activeState)
         }
     }
 }

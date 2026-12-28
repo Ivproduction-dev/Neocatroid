@@ -1,14 +1,9 @@
 package org.catrobat.catroid.content.actions
 
-import android.widget.Toast
 import com.badlogic.gdx.Gdx
-import com.badlogic.gdx.backends.android.AndroidFileHandle
 import com.badlogic.gdx.scenes.scene2d.actions.TemporalAction
-import org.catrobat.catroid.CatroidApplication
-import org.catrobat.catroid.R
 import org.catrobat.catroid.content.Scope
 import org.catrobat.catroid.formulaeditor.Formula
-import org.catrobat.catroid.raptor.SceneManager
 import org.catrobat.catroid.stage.StageActivity
 
 class LoadSceneAction : TemporalAction() {
@@ -16,20 +11,18 @@ class LoadSceneAction : TemporalAction() {
     var fileName: Formula? = null
 
     override fun update(percent: Float) {
-        val sceneFileName = fileName?.interpretString(scope)
-        if (sceneFileName.isNullOrEmpty()) {
-            return
-        }
-
-        val sceneFile = scope?.project?.getFile(sceneFileName)
-
-        if (sceneFile == null || !sceneFile.exists()) {
-            return
-        }
-
-        val sceneManager = StageActivity.activeStageActivity.get()?.stageListener?.sceneManager
-
-        val fileHandle = Gdx.files.absolute(sceneFile.absolutePath)
-        sceneManager?.loadAndReplaceScene(fileHandle)
+        loadRaptorScene(scope, fileName, additive = false)
     }
+}
+
+internal fun loadRaptorScene(scope: Scope?, fileName: Formula?, additive: Boolean) {
+    val project = scope?.project ?: return
+    val path = fileName?.interpretString(scope) ?: return
+    if (path.isEmpty()) return
+    val file = project.getFile(path) ?: return
+    if (!file.isFile) return
+    val handle = Gdx.files?.absolute(file.absolutePath) ?: return
+    val manager = StageActivity.getActiveStageListener()?.sceneManager ?: return
+    if (manager.engine.isDisposed) return
+    if (additive) manager.loadAndAddScene(handle) else manager.loadAndReplaceScene(handle)
 }

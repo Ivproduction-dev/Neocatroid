@@ -1,6 +1,5 @@
 package org.catrobat.catroid.raptor;
 
-import android.app.Activity;
 import android.util.Log;
 
 import com.badlogic.gdx.Gdx;
@@ -21,37 +20,44 @@ import com.badlogic.gdx.utils.Json;
 import com.badlogic.gdx.utils.JsonWriter;
 
 import org.catrobat.catroid.ProjectManager;
-import org.catrobat.catroid.editor.EditorActivity;
-import org.catrobat.catroid.pocketmusic.note.Project;
-import org.catrobat.catroid.raptor.GameObject;
-import org.catrobat.catroid.raptor.LightComponent;
-import org.catrobat.catroid.raptor.PhysicsComponent;
-import org.catrobat.catroid.raptor.RenderComponent;
-import org.catrobat.catroid.raptor.TransformComponent;
 
 import java.io.File;
+import java.lang.ref.WeakReference;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 
 public class SceneManager {
 
-    private static SceneManager instance;
+    private static volatile WeakReference<SceneManager> instance = new WeakReference<>(null);
 
-    public static SceneManager getInstance() { return instance; }
+    public static SceneManager getInstance() {
+        SceneManager current = instance.get();
+        return current == null || current.engine.isDisposed() ? null : current;
+    }
 
     public final ThreeDManager engine;
     private final Map<String, GameObject> gameObjects = new ConcurrentHashMap<>();
+    private static final long LOADING_BUDGET_NANOS = 1_000_000L;
+    private final ArrayDeque<GameObject> loadingQueue = new ArrayDeque<>();
+    private final Thread renderThread = Thread.currentThread();
 
     private boolean isEditorMode = false;
 
     private GameObject mainCameraObject = null;
+    private GameObject sunOwner;
 
-    private boolean isPlaying = false;
+    private boolean shadowsDisabled;
+    private float disabledShadowSize;
+    private int disabledShadowResolution;
+    private boolean disabledUseCSM;
+    private float disabledCsmFactor;
 
     private final Vector3 tmpPos = new Vector3();
     private final Quaternion tmpRot = new Quaternion();
@@ -61,7 +67,6 @@ public class SceneManager {
     private final Matrix4 tmpMat3 = new Matrix4();
 
     public String skyboxPath;
-    private FogComponent cachedFogComponent = null;
 
     private static class BoneAttachment {
         String childId;
@@ -69,7 +74,6 @@ public class SceneManager {
         String boneName;
 
         Vector3 localPosOffset = new Vector3();
-        Quaternion localRotOffset = new Quaternion();
 
         public BoneAttachment(String child, String parent, String bone) {
             this.childId = child;
@@ -83,7 +87,7 @@ public class SceneManager {
 
 
     public void attachObjectToBone(String childId, String parentId, String boneName, float offsetX, float offsetY, float offsetZ) {
-
+        if (childId == null || parentId == null || boneName == null || childId.equals(parentId)) return;
         detachObject(childId);
 
         BoneAttachment attachment = new BoneAttachment(childId, parentId, boneName);
@@ -105,9 +109,9 @@ public class SceneManager {
         mainCameraObject = null;
         for (GameObject go : gameObjects.values()) {
             CameraComponent camComp = go.getComponent(CameraComponent.class);
-            if (camComp != null && camComp.isMainCamera) {
+            if (camComp != null && camComp.isMainCamera && !go.pendingRebuild && isObjectActiveInHierarchy(go)) {
                 mainCameraObject = go;
-
+                if (!isEditorMode) applyCameraComponentToEngine(go, camComp);
                 return;
             }
         }
@@ -115,10 +119,13 @@ public class SceneManager {
 
 
     public SceneManager(ThreeDManager lowLevelEngine) {
-        instance = this;
         this.engine = lowLevelEngine;
         this.engine.setSceneManager(this);
+        instance = new WeakReference<>(this);
+    }
 
+    public static Json newSceneJson() {
+        Json json = new Json();
         json.setIgnoreUnknownFields(true);
         json.setUsePrototypes(false);
 
@@ -131,118 +138,92 @@ public class SceneManager {
         json.addClassTag("CollisionPlane", ParticleSystem3DComponent.CollisionPlane.class);
         json.addClassTag("SubEmitterEntry", ParticleSystem3DComponent.SubEmitterEntry.class);
         json.addClassTag("AudioComponent", AudioComponent.class);
+        return json;
     }
 
-    private void synchronizeTransformsFromEngine() {
-        for (GameObject go : gameObjects.values()) {
-            btRigidBody body = engine.getPhysicsBody(go.id);
-
-            if (body == null || body.isStaticObject()) {
-                continue;
-            }
-
-            Matrix4 bodyTransform = body.getWorldTransform();
-
-            bodyTransform.getTranslation(tmpPos);
-            bodyTransform.getRotation(tmpRot, true);
-
-            if (go.parentId == null) {
-                go.transform.position.set(tmpPos);
-                go.transform.rotation.set(tmpRot);
-            } else {
-                GameObject parent = findGameObject(go.parentId);
-                if (parent != null) {
-                    if (Math.abs(parent.transform.worldTransform.det()) < 0.000001f) {
-                        continue;
-                    }
-
-                    tmpMat1.set(parent.transform.worldTransform).inv();
-                    tmpMat2.set(tmpPos, tmpRot, go.transform.scale);
-
-                    tmpMat3.set(tmpMat1).mul(tmpMat2);
-
-                    tmpMat3.getTranslation(go.transform.position);
-                    tmpMat3.getRotation(go.transform.rotation, true);
-                }
-            }
+    private boolean setLocalPose(GameObject go, GameObject parent, Matrix4 world) {
+        if (parent != null) {
+            Matrix4 parentWorld = parent.transform.worldTransform;
+            if (Math.abs(parentWorld.det()) < 0.000001f) return false;
+            world = tmpMat3.set(parentWorld).inv().mul(world);
         }
+        world.getTranslation(go.transform.position);
+        world.getRotation(go.transform.rotation, true);
+        return true;
+    }
+
+    private boolean readPhysicsPose(GameObject go, GameObject parent) {
+        TransformComponent transform = go.transform;
+        if (isEditorMode || transform.pendingApply || transform.localChanged()) return false;
+        btRigidBody body = engine.getPhysicsBody(go.id);
+        if (body == null || body.isDisposed() || body.isStaticObject() || body.isKinematicObject()) {
+            transform.sleepingBody = null;
+            return false;
+        }
+        boolean sleeping = !body.isActive();
+        if (sleeping && transform.sleepingBody == body) return false;
+        body.getWorldTransform(tmpMat2);
+        if (!setLocalPose(go, parent, tmpMat2)) return false;
+        transform.sleepingBody = sleeping ? body : null;
+        return true;
     }
 
     public void update(float delta) {
-        if (engine == null || !engine.isInitialized()) {
+        if (engine.isDisposed() || !engine.isInitialized()) {
             return;
         }
 
-        if (!isEditorMode) {
-            updateKeyframeAnimations(delta);
-            synchronizeTransformsFromEngine();
+        processLoadingQueue();
+        updateKeyframeAnimations(delta);
+        for (GameObject go : gameObjects.values()) {
+            if (go.parentId == null) updateTransformRecursive(go, null, true);
         }
 
-        updateAudioComponents(delta);
-
+        if (!isEditorMode && mainCameraObject != null) applyCameraPose(mainCameraObject);
         if (!cameraAttachments.isEmpty()) {
             com.badlogic.gdx.graphics.Camera cam = engine.getCamera();
             if (cam != null) {
-                Matrix4 camWorld = new Matrix4(cam.view).inv();
+                Matrix4 camWorld = tmpMat1.set(cam.view).inv();
                 for (CameraAttachment att : cameraAttachments) {
                     GameObject child = findGameObject(att.childId);
-                    if (child != null) {
-                        child.transform.worldTransform.set(camWorld).mul(att.localOffsetMat);
-
-                        if (child.parentId == null) {
-                            child.transform.worldTransform.getTranslation(child.transform.position);
-                            child.transform.worldTransform.getRotation(child.transform.rotation, true);
-                        }
+                    if (child != null && !child.pendingRebuild) {
+                        applyAttachment(child, tmpMat2.set(camWorld).mul(att.localOffsetMat));
                     }
                 }
             }
-        }
-
-        updateWorldTransforms();
-
-        for (GameObject go : gameObjects.values()) {
-            applyTransformToEngine(go);
-            if (go.hasComponent(LightComponent.class)) {
-                applyLightAndTransform(go);
-            }
-        }
-
-        if (mainCameraObject != null) {
-            Matrix4 cameraWorldTransform = mainCameraObject.transform.worldTransform;
-            cameraWorldTransform.getTranslation(tmpPos);
-            cameraWorldTransform.getRotation(tmpRot, true);
-            engine.setCameraPosition(tmpPos.x, tmpPos.y, tmpPos.z);
-            engine.setCameraRotation(tmpRot);
         }
 
         for (BoneAttachment att : activeAttachments) {
             GameObject child = findGameObject(att.childId);
-            if (child == null) continue;
+            if (child == null || child.pendingRebuild) continue;
 
             ModelInstance parentModel = engine.getModelInstance(att.parentModelId);
             if (parentModel == null) continue;
 
             com.badlogic.gdx.graphics.g3d.model.Node bone = parentModel.getNode(att.boneName, true);
             if (bone != null) {
-                child.transform.worldTransform.set(parentModel.transform);
-                child.transform.worldTransform.mul(bone.globalTransform);
-                child.transform.worldTransform.translate(att.localPosOffset);
-
-                engine.setWorldTransform(child.id, child.transform.worldTransform);
-                child.transform.worldTransform.getTranslation(child.transform.position);
-                child.transform.worldTransform.getRotation(child.transform.rotation, true);
-            } else {
-                Log.e("SceneManager", "ОШИБКА ПРИВЯЗКИ: Кость '" + att.boneName + "' не найдена в модели!");
+                applyAttachment(child, tmpMat2.set(parentModel.transform).mul(bone.globalTransform)
+                        .translate(att.localPosOffset));
             }
+        }
+
+        if (!isEditorMode) updateAudioComponents(delta);
+    }
+
+    private void applyAttachment(GameObject child, Matrix4 world) {
+        GameObject parent = findGameObject(child.parentId);
+        if (setLocalPose(child, parent, world)) {
+            updateTransformRecursive(child, parent, false);
+            applyTransformToEngineRecursive(child);
         }
     }
 
     private void updateAudioComponents(float delta) {
         for (GameObject go : gameObjects.values()) {
-            if (!isObjectActiveInHierarchy(go)) continue;
+            if (go.pendingRebuild) continue;
             AudioComponent audio = go.getComponent(AudioComponent.class);
             if (audio == null || audio.soundFileName == null || audio.soundFileName.isEmpty()) continue;
-            if (audio.playOnAwake && !audio.hasStarted) {
+            if (audio.playOnAwake && !audio.hasStarted && isObjectActiveInHierarchy(go)) {
                 audio.delayTimer += delta;
                 if (audio.delayTimer >= audio.startDelay) {
                     playAudioComponentSound(go, audio);
@@ -253,14 +234,29 @@ public class SceneManager {
     }
 
     public void playAudioComponentSound(GameObject go, AudioComponent audio) {
-        if (audio.soundFileName == null || audio.soundFileName.isEmpty()) return;
-        engine.prepareAudio(audio.soundFileName, audio.soundFileName, audio.isMusic);
-        engine.playSoundAttached(go.id, audio.soundFileName, go.id, audio.volume, audio.pitch,
-                audio.loop, audio.is3D, audio.maxDistance);
+        if (audio == null || !isCurrent(go) || !isObjectActiveInHierarchy(go)) return;
+        String file = audio.soundFileName;
+        if (file == null || file.isEmpty()) return;
+        String assetId = (audio.isMusic ? "music:" : "sound:") + file;
+        engine.prepareAudio(assetId, file, audio.isMusic);
+        engine.playSoundAttached(go.id, assetId, go.id, audio.volume, audio.pitch, audio.loop,
+                audio.is3D, audio.maxDistance);
+        audio.isPreviewPlaying = isEditorMode;
     }
 
     public void stopAudioComponentSound(GameObject go) {
+        if (go == null || engine.isDisposed()) return;
+        AudioComponent audio = go.getComponent(AudioComponent.class);
+        if (audio != null) audio.isPreviewPlaying = false;
         engine.stopSound(go.id);
+    }
+
+    private void resetAudio(GameObject go) {
+        AudioComponent audio = go.getComponent(AudioComponent.class);
+        if (audio == null) return;
+        stopAudioComponentSound(go);
+        audio.hasStarted = false;
+        audio.delayTimer = 0f;
     }
 
     private final Vector3 tmpKeyframePos = new Vector3();
@@ -269,33 +265,31 @@ public class SceneManager {
 
     private void updateKeyframeAnimations(float delta) {
         for (GameObject go : gameObjects.values()) {
+            if (go.pendingRebuild) continue;
             KeyframeComponent anim = go.getComponent(KeyframeComponent.class);
-            if (anim == null || !anim.isPlaying || anim.keyframes.size() < 2) {
-                continue;
+            if (anim != null && anim.isPlaying && isObjectActiveInHierarchy(go)) {
+                updateKeyframe(go, anim, delta);
             }
+        }
+    }
 
-
+    private void updateKeyframe(GameObject go, KeyframeComponent anim, float delta) {
+        synchronized (anim.keyframes) {
+            if (anim.keyframes.isEmpty()) return;
             anim.currentTime += delta;
             float duration = anim.getDuration();
-
-
             if (anim.currentTime > duration) {
                 if (anim.looping && duration > 0.0001f) {
-                    anim.currentTime = anim.currentTime % duration;
+                    anim.currentTime %= duration;
                 } else {
                     anim.isPlaying = false;
                     anim.currentTime = duration;
                 }
             }
-
-
-            KeyframeData startFrame = null;
+            KeyframeData startFrame = anim.keyframes.get(0);
             KeyframeData endFrame = null;
-            java.util.List<KeyframeData> keyframeSnapshot;
-            synchronized (anim.keyframes) {
-                keyframeSnapshot = new java.util.ArrayList<>(anim.keyframes);
-            }
-            for (KeyframeData frame : keyframeSnapshot) {
+            for (int i = 0; i < anim.keyframes.size(); i++) {
+                KeyframeData frame = anim.keyframes.get(i);
                 if (frame.time <= anim.currentTime) {
                     startFrame = frame;
                 } else {
@@ -303,16 +297,11 @@ public class SceneManager {
                     break;
                 }
             }
-            if (startFrame == null) {
-                startFrame = keyframeSnapshot.get(0);
-            }
-
-
-            if (endFrame == null) {
+            if (endFrame == null || startFrame == endFrame) {
                 go.transform.position.set(startFrame.position);
                 go.transform.rotation.set(startFrame.rotation);
                 go.transform.scale.set(startFrame.scale);
-                continue;
+                return;
             }
 
 
@@ -363,36 +352,40 @@ public class SceneManager {
         if (anim != null) {
             anim.currentTime = time;
 
-            updateKeyframeAnimations(0);
-            updateWorldTransforms();
+            updateKeyframe(go, anim, 0f);
+            syncTransform(go);
         }
     }
 
     public void updateWorldTransforms() {
         for (GameObject go : gameObjects.values()) {
             if (go.parentId == null) {
-                updateTransformRecursive(go, null);
+                updateTransformRecursive(go, null, false);
             }
         }
     }
 
-    private void updateTransformRecursive(GameObject current, GameObject parent) {
-        current.transform.worldTransform.set(
-                current.transform.position,
-                current.transform.rotation,
-                current.transform.scale
-        );
-
-        if (parent != null) {
-            current.transform.worldTransform.mulLeft(parent.transform.worldTransform);
+    private void updateTransformRecursive(GameObject current, GameObject parent, boolean synchronize) {
+        boolean ready = synchronize && !current.pendingRebuild;
+        boolean fromPhysics = ready && readPhysicsPose(current, parent);
+        current.transform.updateWorld(parent == null ? null : parent.transform);
+        if (ready) {
+            applyTransformToEngine(current, fromPhysics);
+            if (current.hasComponent(LightComponent.class)) applyLightAndTransform(current);
         }
 
         for (int i = 0; i < current.childrenIds.size(); i++) {
             GameObject child = findGameObject(current.childrenIds.get(i));
-            if (child != null) {
-                updateTransformRecursive(child, current);
+            if (child != null && current.id.equals(child.parentId)) {
+                updateTransformRecursive(child, current, synchronize);
             }
         }
+    }
+
+    private void updateAncestors(GameObject go) {
+        GameObject parent = findGameObject(go.parentId);
+        if (parent != null) updateAncestors(parent);
+        go.transform.updateWorld(parent == null ? null : parent.transform);
     }
 
     private void loadPrefabForObject(GameObject rootGo, PrefabComponent prefabComp) {
@@ -419,18 +412,15 @@ public class SceneManager {
 
         try {
             String sceneJson = Gdx.files.absolute(file.getAbsolutePath()).readString();
-            Json tempJson = new Json();
-            tempJson.setUsePrototypes(false);
-            tempJson.setIgnoreUnknownFields(true);
-            SceneData prefabData = tempJson.fromJson(SceneData.class, sceneJson);
+            SceneData prefabData = json.fromJson(SceneData.class, sceneJson);
 
-            if (prefabData == null || prefabData.gameObjects == null) return;
+            if (!validScene(prefabData)) return;
 
             java.util.Map<String, String> idMap = new java.util.HashMap<>();
             List<GameObject> roots = new ArrayList<>();
 
             for (GameObject go : prefabData.gameObjects) {
-                String newId = rootGo.id + "_prefab_" + go.id;
+                String newId = generateUniqueName(rootGo.id + "_prefab_" + go.id, idMap.values());
                 idMap.put(go.id, newId);
                 go.id = newId;
                 go.name = "[Prefab] " + go.name;
@@ -448,7 +438,7 @@ public class SceneManager {
 
                 List<String> newChildren = new ArrayList<>();
                 for (String child : go.childrenIds) {
-                    newChildren.add(idMap.get(child));
+                    if (idMap.containsKey(child)) newChildren.add(idMap.get(child));
                 }
                 go.childrenIds = newChildren;
 
@@ -471,22 +461,25 @@ public class SceneManager {
     }
 
     private String generateUniqueName(String baseName) {
-        String finalName = baseName.replaceAll(" \\(\\d+\\)$", "");
-        if (!gameObjects.containsKey(finalName)) {
-            return finalName;
-        }
+        return generateUniqueName(baseName, java.util.Collections.emptySet());
+    }
+
+    private String generateUniqueName(String baseName, java.util.Collection<String> reserved) {
+        if (baseName == null || baseName.isEmpty()) baseName = "Object";
+        if (!gameObjects.containsKey(baseName) && !reserved.contains(baseName)) return baseName;
+        String root = baseName.replaceAll(" \\(\\d+\\)$", "");
         int counter = 1;
-        while (gameObjects.containsKey(finalName + " (" + counter + ")")) {
-            counter++;
-        }
-        return finalName + " (" + counter + ")";
+        String candidate;
+        do {
+            candidate = root + " (" + counter++ + ")";
+        } while (gameObjects.containsKey(candidate) || reserved.contains(candidate));
+        return candidate;
     }
 
     private final Quaternion tmpApplyRotation = new Quaternion();
 
-    private void applyTransformToEngine(GameObject go) {
-        if (go == null) return;
-
+    private void applyTransformToEngine(GameObject go, boolean fromPhysics) {
+        if (!go.transform.pendingApply || go.pendingRebuild || engine.isDisposed()) return;
 
         Quaternion tempRotation = tmpApplyRotation;
         go.transform.worldTransform.getRotation(tempRotation, true);
@@ -497,7 +490,13 @@ public class SceneManager {
             return;
         }
 
-        engine.setWorldTransform(go.id, go.transform.worldTransform);
+        if (fromPhysics) {
+            ModelInstance model = engine.getModelInstance(go.id);
+            if (model != null && !engine.hasActiveAI(go.id)) model.transform.set(go.transform.worldTransform);
+        } else {
+            engine.setWorldTransform(go.id, go.transform.worldTransform);
+            go.transform.sleepingBody = null;
+        }
 
         if (go.hasComponent(ParticleComponent.class)) {
             engine.updateParticleTransform(go.id, go.transform.worldTransform);
@@ -506,6 +505,7 @@ public class SceneManager {
         if (go.hasComponent(ParticleSystem3DComponent.class)) {
             engine.updateParticleTransform3D(go.id, go.transform.worldTransform);
         }
+        go.transform.pendingApply = false;
     }
 
     public void setPosition(GameObject go, Vector3 position) {
@@ -524,65 +524,178 @@ public class SceneManager {
     }
 
     private void syncTransform(GameObject go) {
-        updateWorldTransforms();
-        applyTransformToEngine(go);
-        for (String childId : go.childrenIds) {
-            GameObject child = findGameObject(childId);
-            if (child != null) {
-                syncTransform(child);
-            }
-        }
+        if (!isCurrent(go)) return;
+        GameObject parent = findGameObject(go.parentId);
+        if (parent != null) updateAncestors(parent);
+        updateTransformRecursive(go, parent, false);
+        applyTransformToEngineRecursive(go);
     }
 
 
     public void loadAndReplaceScene(FileHandle fileHandle) {
+        postToEngine(() -> loadSceneFromData(readScene(fileHandle)));
+    }
+
+    private boolean isCurrent(GameObject go) {
+        return go != null && !engine.isDisposed() && findGameObject(go.id) == go;
+    }
+
+    private void postToEngine(Runnable action) {
+        if (engine.isDisposed() || Gdx.app == null) return;
         Gdx.app.postRunnable(() -> {
-            clearScene_internal();
-            if (fileHandle == null || !fileHandle.exists()) {
-                Gdx.app.error("SceneManager", "Scene file handle is null or does not exist.");
-                return;
-            }
-            String sceneJson = fileHandle.readString();
-            json.setUsePrototypes(false);
-            json.setIgnoreUnknownFields(true);
-            SceneData sceneData = json.fromJson(SceneData.class, sceneJson);
-
-            if (sceneData == null) { return; }
-            setBackgroundLightIntensity(sceneData.ambientIntensity);
-            setSkyColor(sceneData.skyR, sceneData.skyG, sceneData.skyB);
-            float size = (sceneData.shadowSize > 0) ? sceneData.shadowSize : 100f;
-            float res = (sceneData.shadowResolution > 0) ? sceneData.shadowResolution : 2048f;
-            float csmFactor = (sceneData.csmSplitFactor >= 1f) ? sceneData.csmSplitFactor : 4f;
-
-            engine.setShadowSettings(size, (int) res, sceneData.useCSM, csmFactor);
-
-            if (sceneData.gameObjects == null) { return; }
-
-
-            for (GameObject go : sceneData.gameObjects) {
-                gameObjects.put(go.id, go);
-            }
-
-
-            for (GameObject go : sceneData.gameObjects) {
-                rebuildGameObject_internal(go);
-            }
-
-            findAndSetMainCamera();
-
-            Gdx.app.log("SceneManager", "Applying loaded skybox: " + this.skyboxPath);
-            this.skyboxPath = sceneData.skyboxPath;
-            setSkybox(this.skyboxPath);
+            if (!engine.isDisposed()) action.run();
         });
+    }
+
+    public void postForObject(GameObject go, Runnable action) {
+        postToEngine(() -> {
+            if (isCurrent(go)) action.run();
+        });
+    }
+
+    public static SceneData readScene(FileHandle file) {
+        if (file == null || !file.exists()) return null;
+        try {
+            SceneData data = newSceneJson().fromJson(SceneData.class, file.readString());
+            return validScene(data) ? data : null;
+        } catch (RuntimeException e) {
+            if (Gdx.app != null) Gdx.app.error("SceneManager", "Failed to parse scene: " + file.path(), e);
+            return null;
+        }
+    }
+
+    private static boolean validScene(SceneData data) {
+        if (data == null || data.gameObjects == null) return false;
+        for (GameObject go : data.gameObjects) {
+            if (go == null || go.transform == null || go.components == null || go.childrenIds == null
+                    || go.transform.position == null || go.transform.rotation == null || go.transform.scale == null) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public void applyShadowSettings(float size, int resolution, boolean useCSM, float factor) {
+        if (engine.isDisposed()) return;
+        float split = factor >= 1f && Float.isFinite(factor) ? factor : 4f;
+        shadowsDisabled = resolution <= 2 || size <= 1f || !Float.isFinite(size);
+        engine.setShadowsEnabled(!shadowsDisabled);
+        if (shadowsDisabled) {
+            disabledShadowSize = Float.isFinite(size) ? size : 0f;
+            disabledShadowResolution = resolution;
+            disabledUseCSM = useCSM;
+            disabledCsmFactor = split;
+        } else {
+            engine.setShadowSettings(size, resolution, useCSM, split);
+        }
+    }
+
+    public void copyShadowSettings(SceneData data) {
+        data.shadowSize = shadowsDisabled ? disabledShadowSize : engine.getShadowSize();
+        data.shadowResolution = shadowsDisabled ? disabledShadowResolution : engine.getShadowResolution();
+        data.useCSM = shadowsDisabled ? disabledUseCSM : engine.isCSMEnabled();
+        data.csmSplitFactor = shadowsDisabled ? disabledCsmFactor : engine.getCsmSplitFactor();
+    }
+
+    private void applySceneSettings(SceneData data, boolean additive) {
+        if (!additive || data.ambientIntensity > 0f) setBackgroundLightIntensity(data.ambientIntensity);
+        if (!additive || data.skyR != 0f || data.skyG != 0f || data.skyB != 0f) {
+            setSkyColor(data.skyR, data.skyG, data.skyB);
+        }
+        applyShadowSettings(data.shadowSize, (int) data.shadowResolution, data.useCSM, data.csmSplitFactor);
+        if (!additive || (data.skyboxPath != null && !data.skyboxPath.isEmpty())) setSkybox(data.skyboxPath);
+    }
+
+    private void registerScene(SceneData data, boolean additive) {
+        Map<String, String> ids = new HashMap<>();
+        Set<String> reserved = new HashSet<>();
+        for (GameObject go : data.gameObjects) {
+            String oldId = go.id;
+            go.id = generateUniqueName(oldId, reserved);
+            reserved.add(go.id);
+            if (oldId != null) ids.putIfAbsent(oldId, go.id);
+            if (additive || !go.id.equals(oldId) || go.name == null || go.name.isEmpty()) go.name = go.id;
+        }
+        for (GameObject go : data.gameObjects) {
+            go.parentId = ids.getOrDefault(go.parentId, go.parentId);
+            List<String> children = new ArrayList<>();
+            for (String id : go.childrenIds) {
+                String child = ids.get(id);
+                if (child != null && !child.equals(go.id) && !children.contains(child)) children.add(child);
+            }
+            go.childrenIds = children;
+            AIComponent ai = go.getComponent(AIComponent.class);
+            if (ai != null) ai.targetId = ids.getOrDefault(ai.targetId, ai.targetId);
+            ParticleSystem3DComponent particles = go.getComponent(ParticleSystem3DComponent.class);
+            if (particles != null && particles.subEmitters != null && particles.subEmitters.entries != null) {
+                for (ParticleSystem3DComponent.SubEmitterEntry entry : particles.subEmitters.entries) {
+                    entry.subEmitterObjectId = ids.getOrDefault(entry.subEmitterObjectId, entry.subEmitterObjectId);
+                }
+            }
+            go.pendingRebuild = true;
+            gameObjects.put(go.id, go);
+        }
+        Set<String> linked = new HashSet<>();
+        Set<String> path = new HashSet<>();
+        for (GameObject go : data.gameObjects) {
+            path.clear();
+            GameObject ancestor = go;
+            while (ancestor != null && !linked.contains(ancestor.id)) {
+                path.add(ancestor.id);
+                GameObject parent = findGameObject(ancestor.parentId);
+                if (parent == null || path.contains(parent.id)) {
+                    ancestor.parentId = null;
+                    break;
+                }
+                if (!parent.childrenIds.contains(ancestor.id)) parent.childrenIds.add(ancestor.id);
+                ancestor = parent;
+            }
+            linked.addAll(path);
+        }
+        for (GameObject go : data.gameObjects) {
+            go.childrenIds.removeIf(id -> {
+                GameObject child = findGameObject(id);
+                return child == null || !go.id.equals(child.parentId);
+            });
+        }
+        updateWorldTransforms();
+    }
+
+    private void installScene(SceneData data, boolean additive, boolean incremental) {
+        if (engine.isDisposed() || !validScene(data)) return;
+        if (!additive) clearScene_internal();
+        applySceneSettings(data, additive);
+        registerScene(data, additive);
+        for (GameObject go : data.gameObjects) {
+            if (incremental) loadingQueue.addLast(go);
+            else rebuildGameObject_internal(go);
+        }
+        if (loadingQueue.isEmpty()) findAndSetMainCamera();
+    }
+
+    private void processLoadingQueue() {
+        if (loadingQueue.isEmpty()) return;
+        long start = System.nanoTime();
+        do {
+            GameObject go = loadingQueue.removeFirst();
+            if (go.pendingRebuild && isCurrent(go)) rebuildGameObject_internal(go);
+        } while (!loadingQueue.isEmpty() && System.nanoTime() - start < LOADING_BUDGET_NANOS);
+        if (loadingQueue.isEmpty()) findAndSetMainCamera();
+    }
+
+    public boolean isLoading() {
+        return !engine.isDisposed() && !loadingQueue.isEmpty();
     }
 
     private void createRenderableForGameObject(GameObject go) {
         RenderComponent render = go.getComponent(RenderComponent.class);
+        if (render != null && engine.objectExists(go.id)) engine.removeModelOnly(go.id);
         if (render != null && render.modelFileName != null && !render.modelFileName.isEmpty()) {
             String modelName = render.modelFileName;
             if (modelName.startsWith("primitive:")) {
                 if (modelName.equals("primitive:cube")) engine.createCube(go.id);
                 else if (modelName.equals("primitive:sphere")) engine.createSphere(go.id);
+                else if (modelName.equals("primitive:cylinder")) engine.createCylinder(go.id);
             } else {
                 String absolutePath;
                 if (modelName.startsWith("assets://")) {
@@ -598,28 +711,26 @@ public class SceneManager {
                 }
                 if (!engine.createObject(go.id, absolutePath)) {
                     Gdx.app.error("SceneManager", "Rebuild failed: Could not create render object for " + go.id);
+                    engine.createCube(go.id);
                 }
             }
         }
     }
 
+    private void rebuildPhysics(GameObject go, PhysicsComponent physics) {
+        if (physics.colliders != null && !physics.colliders.isEmpty()) {
+            engine.setPhysicsStateFromComponent(go.id, physics, go.transform.worldTransform);
+        } else {
+            engine.setPhysicsState(go.id, physics.state, physics.shape, physics.mass, go.transform.worldTransform);
+        }
+        engine.setFriction(go.id, physics.friction);
+        engine.setRestitution(go.id, physics.restitution);
+        go.transform.sleepingBody = null;
+    }
+
     private void rebuildComponentsForGameObject(GameObject go) {
-        engine.setWorldTransform(go.id, go.transform.worldTransform);
-
-        if (VERBOSE_REBUILD_LOGS) {
-            Log.d("PhysicsDebug", "Rebuilding components for '" + go.name + "' with final World Transform:\n" + go.transform.worldTransform);
-        }
-
         PhysicsComponent physics = go.getComponent(PhysicsComponent.class);
-        if (physics != null) {
-            if (physics.colliders != null && !physics.colliders.isEmpty()) {
-                engine.setPhysicsStateFromComponent(go.id, physics, go.transform.worldTransform);
-            } else {
-                engine.setPhysicsState(go.id, physics.state, physics.shape, physics.mass, go.transform.worldTransform);
-            }
-            engine.setFriction(go.id, physics.friction);
-            engine.setRestitution(go.id, physics.restitution);
-        }
+        if (physics != null) rebuildPhysics(go, physics);
 
         LightComponent light = go.getComponent(LightComponent.class);
         if (light != null) {
@@ -630,12 +741,12 @@ public class SceneManager {
         CameraComponent camera = go.getComponent(CameraComponent.class);
         if (camera != null) {
             engine.createCameraProxy(go.id);
-            if (camera.isMainCamera) {
-                applyCameraComponentToEngine(go, camera);
-            }
         }
 
-        playAnimationFromComponent(go);
+        AnimationComponent anim = go.getComponent(AnimationComponent.class);
+        if (anim != null && anim.animationName != null) {
+            engine.playAnimation(go.id, anim.animationName, anim.loops, anim.speed, anim.transitionTime);
+        }
 
         MaterialComponent material = go.getComponent(MaterialComponent.class);
         if (material != null) {
@@ -646,22 +757,14 @@ public class SceneManager {
 
 
     public GameObject createGameObject(String baseName) {
-        String finalName = baseName;
-        int counter = 1;
-
-        while (gameObjects.containsKey(finalName)) {
-            finalName = baseName + " (" + counter + ")";
-            counter++;
-        }
-
-        GameObject go = new GameObject(finalName);
+        GameObject go = new GameObject(generateUniqueName(baseName));
         gameObjects.put(go.id, go);
         return go;
     }
 
 
     public boolean renameGameObject(GameObject go, String newName) {
-        if (go == null || newName == null || newName.isEmpty() || gameObjects.containsKey(newName)) {
+        if (!isCurrent(go) || newName == null || newName.isEmpty()) {
             return false;
         }
         String oldId = go.id;
@@ -669,6 +772,7 @@ public class SceneManager {
         if (oldId.equals(newName)) {
             return true;
         }
+        if (gameObjects.containsKey(newName)) return false;
 
         if (go.parentId != null) {
             GameObject parent = findGameObject(go.parentId);
@@ -706,14 +810,15 @@ public class SceneManager {
             }
         }
 
-        Gdx.app.postRunnable(() -> engine.renameObject(oldId, newName));
+        if (Thread.currentThread() == renderThread) engine.renameObject(oldId, newName);
+        else postToEngine(() -> engine.renameObject(oldId, newName));
 
         return true;
     }
 
 
     public GameObject duplicateGameObject(GameObject original) {
-        if (original == null) return null;
+        if (!isCurrent(original)) return null;
 
         List<GameObject> newObjects = new ArrayList<>();
         Map<String, String> oldIdToNewId = new HashMap<>();
@@ -736,9 +841,8 @@ public class SceneManager {
         for (GameObject copy : newObjects) {
             gameObjects.put(copy.id, copy);
         }
-        final List<GameObject> copiesToRebuild = new ArrayList<>(newObjects);
-        Gdx.app.postRunnable(() -> {
-            for (GameObject copy : copiesToRebuild) {
+        postToEngine(() -> {
+            for (GameObject copy : newObjects) {
                 rebuildGameObject_internal(copy);
             }
         });
@@ -758,7 +862,7 @@ public class SceneManager {
         String objectAsJson = json.toJson(original);
         GameObject copy = json.fromJson(GameObject.class, objectAsJson);
 
-        copy.name = generateUniqueName(original.name);
+        copy.name = generateUniqueName(original.name, idMapping.values());
         copy.id = copy.name;
 
         copies.add(copy);
@@ -769,43 +873,13 @@ public class SceneManager {
 
         for (String childId : originalChildrenIds) {
             GameObject originalChild = findGameObject(childId);
-            if (originalChild != null) {
+            if (originalChild != null && !originalChild.isPrefabInstance && !idMapping.containsKey(childId)) {
                 GameObject newChild = cloneRecursive(originalChild, copies, idMapping);
                 copy.childrenIds.add(newChild.id);
             }
         }
         return copy;
     }
-
-    private GameObject duplicateRecursive(GameObject original, Map<String, String> idMapping) {
-        String objectAsJson = json.toJson(original);
-        GameObject copy = json.fromJson(GameObject.class, objectAsJson);
-
-        String newName = generateUniqueName(original.name);
-        copy.name = newName;
-        copy.id = newName;
-
-        idMapping.put(original.id, copy.id);
-
-        gameObjects.put(copy.id, copy);
-
-        List<String> originalChildrenIds = new ArrayList<>(copy.childrenIds);
-        copy.childrenIds.clear();
-
-        for (String originalChildId : originalChildrenIds) {
-            GameObject originalChild = findGameObject(originalChildId);
-            if (originalChild != null) {
-                GameObject newChild = duplicateRecursive(originalChild, idMapping);
-                newChild.parentId = copy.id;
-                copy.childrenIds.add(newChild.id);
-            }
-        }
-
-        rebuildGameObject(copy);
-
-        return copy;
-    }
-
 
     private final Matrix4 tmpMatInv = new Matrix4();
     private final Ray tmpRayLocal = new Ray();
@@ -818,12 +892,13 @@ public class SceneManager {
         float closestDistance = Float.MAX_VALUE;
 
         for (GameObject go : gameObjects.values()) {
-            if (!go.isActive) continue;
+            if (go.pendingRebuild || !isObjectActiveInHierarchy(go)) continue;
 
             ModelInstance instance = engine.getModelInstance(go.id);
             if (instance == null) {
                 if (go.hasComponent(LightComponent.class) || go.hasComponent(CameraComponent.class)
-                        || go.hasComponent(ParticleComponent.class) || go.hasComponent(ParticleSystem3DComponent.class)) {
+                        || go.hasComponent(ParticleComponent.class) || go.hasComponent(ParticleSystem3DComponent.class)
+                        || go.hasComponent(AudioComponent.class)) {
                     instance = engine.getEditorProxies().get(go.id);
                 }
             }
@@ -842,6 +917,7 @@ public class SceneManager {
     }
 
     private float checkRayIntersection(Ray ray, ModelInstance instance) {
+        if (Math.abs(instance.transform.det()) < 0.000001f) return -1f;
         instance.calculateBoundingBox(tmpBounds);
 
         tmpMatInv.set(instance.transform).inv();
@@ -860,21 +936,8 @@ public class SceneManager {
 
     public void rotate(GameObject go, Quaternion deltaRotation) {
         if (go == null) return;
-
-        TransformComponent transform = go.transform;
-
-        Vector3 originalScale = transform.scale.cpy();
-
-        engine.setScale(go.id, 1, 1, 1);
-
-        transform.rotation.mulLeft(deltaRotation);
-        engine.setRotation(go.id, transform.rotation);
-
-        engine.setScale(go.id, originalScale.x, originalScale.y, originalScale.z);
-
-        transform.scale.set(originalScale);
-
-        applyLightAndTransform(go);
+        go.transform.rotation.mulLeft(deltaRotation).nor();
+        syncTransform(go);
     }
 
 
@@ -886,10 +949,7 @@ public class SceneManager {
             if (p != null && p.spawnedInstances != null && !p.spawnedInstances.isEmpty()) {
                 GameObject saveGo = json.fromJson(GameObject.class, json.toJson(go));
                 if (saveGo != null) {
-                    PrefabComponent saveP = saveGo.getComponent(PrefabComponent.class);
-                    if (saveP != null && saveP.spawnedInstances != null) {
-                        saveGo.childrenIds.removeAll(saveP.spawnedInstances);
-                    }
+                    saveGo.childrenIds.removeAll(p.spawnedInstances);
                     sceneData.gameObjects.add(saveGo);
                 } else {
                     sceneData.gameObjects.add(go);
@@ -903,44 +963,20 @@ public class SceneManager {
         sceneData.skyB = skyB;
         sceneData.skyboxPath = skyboxPath;
         sceneData.ambientIntensity = ambientIntensity;
-        sceneData.shadowSize = engine.getShadowSize();
-        sceneData.shadowResolution = engine.getShadowResolution();
+        copyShadowSettings(sceneData);
         sceneData.renderSettings = engine.getSceneSettings();
         return sceneData;
     }
 
 
     public void loadSceneFromData(SceneData sceneData) {
-        if (sceneData == null) return;
-
-        clearScene_internal();
-
-        setBackgroundLightIntensity(sceneData.ambientIntensity);
-        setSkyColor(sceneData.skyR, sceneData.skyG, sceneData.skyB);
-        float size = (sceneData.shadowSize > 0) ? sceneData.shadowSize : 100f;
-        float res = (sceneData.shadowResolution > 0) ? sceneData.shadowResolution : 2048f;
-        float csmFactor = (sceneData.csmSplitFactor >= 1f) ? sceneData.csmSplitFactor : 4f;
-
-        engine.setShadowSettings(size, (int) res, sceneData.useCSM, csmFactor);
-
-        if (sceneData.gameObjects == null) return;
-
-        for (GameObject go : sceneData.gameObjects) {
-            gameObjects.put(go.id, go);
-            rebuildGameObject_internal(go);
-        }
-        findAndSetMainCamera();
-
-        Gdx.app.log("SceneManager", "Scene loaded from cache.");
-
-        Gdx.app.log("SceneManager", "Applying loaded skybox: " + this.skyboxPath);
-        this.skyboxPath = sceneData.skyboxPath;
-        setSkybox(this.skyboxPath);
+        installScene(sceneData, false, false);
     }
 
     public void setSkybox(String texturePath) {
         this.skyboxPath = texturePath;
-        Gdx.app.postRunnable(() -> {
+        postToEngine(() -> {
+            if (!java.util.Objects.equals(texturePath, skyboxPath)) return;
             if (texturePath != null && !texturePath.isEmpty()) {
                 File textureFile = ProjectManager.getInstance().getCurrentProject().getFile(texturePath);
                 if (textureFile != null && textureFile.exists()) {
@@ -956,11 +992,25 @@ public class SceneManager {
     }
 
     public void removeGameObject(GameObject go) {
-        if (go == null) return;
+        if (!isCurrent(go)) return;
+        if (Thread.currentThread() != renderThread && Gdx.app != null) {
+            postForObject(go, () -> removeGameObjectInternal(go));
+        } else {
+            removeGameObjectInternal(go);
+        }
+    }
+
+    private void removeGameObjectInternal(GameObject go) {
+        if (go == null || !gameObjects.remove(go.id, go)) return;
+        go.pendingRebuild = false;
+        detachObject(go.id);
+        activeAttachments.removeIf(a -> go.id.equals(a.parentModelId));
+        resetAudio(go);
 
         List<String> childrenIdsCopy = new ArrayList<>(go.childrenIds);
         for (String childId : childrenIdsCopy) {
-            removeGameObject(findGameObject(childId));
+            GameObject child = findGameObject(childId);
+            if (child != null && go.id.equals(child.parentId)) removeGameObjectInternal(child);
         }
 
         if (go.parentId != null) {
@@ -970,26 +1020,24 @@ public class SceneManager {
             }
         }
 
-        gameObjects.remove(go.id);
         engine.removeObject(go.id);
+        engine.removeEditorProxy(go.id);
         if (go.hasComponent(LightComponent.class)) {
-            engine.removePBRLight(go.id);
-            engine.removeEditorProxy(go.id);
+            disableLight(go);
         }
 
         if (go.hasComponent(ParticleComponent.class)) {
             engine.removeParticleEffect(go.id);
-            engine.removeEditorProxy(go.id);
         }
 
         if (go.hasComponent(ParticleSystem3DComponent.class)) {
             engine.removeParticleEffect3D(go.id);
-            engine.removeEditorProxy(go.id);
         }
+        if (go == mainCameraObject) findAndSetMainCamera();
     }
 
     public GameObject findGameObject(String id) {
-        return gameObjects.get(id);
+        return id == null ? null : gameObjects.get(id);
     }
 
     public Map<String, GameObject> getAllGameObjects() {
@@ -1000,7 +1048,7 @@ public class SceneManager {
 
 
     public void setRenderComponent(GameObject go, String modelFileName) {
-        Gdx.app.postRunnable(() -> {
+        postForObject(go, () -> {
             RenderComponent render = go.getComponent(RenderComponent.class);
             if (render == null) {
                 render = new RenderComponent();
@@ -1008,30 +1056,23 @@ public class SceneManager {
             }
             render.modelFileName = modelFileName;
 
-            if (engine.objectExists(go.id)) {
-                engine.removeObject(go.id);
-            }
-
-            rebuildGameObject_internal(go);
+            if (go.pendingRebuild) return;
+            resetAudio(go);
+            rebuildModel(go);
         });
     }
 
     public void setAnimationComponent(GameObject go, AnimationComponent animComponent) {
         if (go == null) return;
 
-        go.components.removeIf(c -> c instanceof AnimationComponent);
-
-        if (animComponent != null) {
-            Log.d("SceneManager", "Is added: " + go.addComponent(animComponent));
-        }
-
+        go.replaceComponent(AnimationComponent.class, animComponent);
         playAnimationFromComponent(go);
     }
 
 
 
     public void setPhysicsComponent(GameObject go, ThreeDManager.PhysicsState state, ThreeDManager.PhysicsShape shape, float mass) {
-        Gdx.app.postRunnable(() -> {
+        postForObject(go, () -> {
             PhysicsComponent physics = go.getComponent(PhysicsComponent.class);
             if (physics == null) {
                 physics = new PhysicsComponent();
@@ -1039,6 +1080,7 @@ public class SceneManager {
             }
 
             physics.state = state;
+            physics.shape = shape;
             physics.mass = mass;
             physics.colliders.clear();
             if (state == ThreeDManager.PhysicsState.STATIC || state == ThreeDManager.PhysicsState.DYNAMIC) {
@@ -1063,37 +1105,37 @@ public class SceneManager {
 
 
 
-            updateWorldTransforms();
-
-
+            updateAncestors(go);
             engine.setPhysicsState(go.id, state, shape, mass, go.transform.worldTransform);
+            go.transform.sleepingBody = null;
+            if (!isObjectActiveInHierarchy(go)) engine.setObjectVisibility(go.id, false);
         });
     }
 
 
     public void setPhysicsComponent(GameObject go, PhysicsComponent component) {
-        Gdx.app.postRunnable(() -> {
-            go.components.removeIf(c -> c instanceof PhysicsComponent);
-            go.addComponent(component);
-
-
-            if (component.colliders != null && !component.colliders.isEmpty()) {
-                engine.setPhysicsStateFromComponent(go.id, component);
-            } else {
-                updateWorldTransforms();
-
-
-                engine.setPhysicsState(go.id, component.state, component.shape, component.mass, go.transform.worldTransform);
+        boolean editing = go.getComponent(PhysicsComponent.class) == component;
+        postForObject(go, () -> {
+            if (editing && go.getComponent(PhysicsComponent.class) != component) return;
+            go.replaceComponent(PhysicsComponent.class, component);
+            if (component == null) {
+                engine.removePhysicsBody(go.id);
+                return;
             }
+            updateAncestors(go);
+            rebuildPhysics(go, component);
+            if (!isObjectActiveInHierarchy(go)) engine.setObjectVisibility(go.id, false);
         });
     }
 
 
     public void setLightComponent(GameObject go, LightComponent lightData) {
-        Gdx.app.postRunnable(() -> {
+        boolean editing = go.getComponent(LightComponent.class) == lightData;
+        postForObject(go, () -> {
+            if (editing && go.getComponent(LightComponent.class) != lightData) return;
             boolean wasLightBefore = go.hasComponent(LightComponent.class);
-            go.components.removeIf(c -> c instanceof LightComponent);
-            go.addComponent(lightData);
+            if (wasLightBefore) disableLight(go);
+            go.replaceComponent(LightComponent.class, lightData);
 
             if (!wasLightBefore) {
                 engine.createEditorProxy(go.id);
@@ -1104,19 +1146,16 @@ public class SceneManager {
     }
 
     public void setCameraComponent(GameObject go, CameraComponent cameraData) {
-        Gdx.app.postRunnable(() -> {
+        boolean editing = go.getComponent(CameraComponent.class) == cameraData;
+        postForObject(go, () -> {
+            if (editing && go.getComponent(CameraComponent.class) != cameraData) return;
             boolean wasCameraBefore = go.hasComponent(CameraComponent.class);
-            go.components.removeIf(c -> c instanceof CameraComponent);
-            go.addComponent(cameraData);
+            go.replaceComponent(CameraComponent.class, cameraData);
 
             if (!wasCameraBefore) {
                 engine.createCameraProxy(go.id);
             }
 
-
-            if (cameraData.isMainCamera) {
-                applyCameraComponentToEngine(go, cameraData);
-            }
 
             findAndSetMainCamera();
         });
@@ -1125,8 +1164,14 @@ public class SceneManager {
 
     private void applyCameraComponentToEngine(GameObject go, CameraComponent camComp) {
         engine.setCameraFov(camComp.fieldOfView, camComp.nearPlane, camComp.farPlane);
-        engine.setCameraPosition(go.transform.position.x, go.transform.position.y, go.transform.position.z);
-        engine.setCameraRotation(go.transform.rotation);
+        applyCameraPose(go);
+    }
+
+    private void applyCameraPose(GameObject go) {
+        go.transform.worldTransform.getTranslation(tmpPos);
+        go.transform.worldTransform.getRotation(tmpRot, true);
+        engine.setCameraPosition(tmpPos.x, tmpPos.y, tmpPos.z);
+        engine.setCameraRotation(tmpRot);
     }
 
 
@@ -1207,7 +1252,7 @@ public class SceneManager {
 
 
 
-    private final Json json = new Json();
+    private final Json json = newSceneJson();
 
 
     public void saveScene(FileHandle fileHandle) {
@@ -1245,151 +1290,35 @@ public class SceneManager {
 
 
     public void loadScene(FileHandle fileHandle) {
-        if (fileHandle == null || !fileHandle.exists()) {
-            Gdx.app.error("SceneManager", "Scene file handle is null or does not exist.");
-            return;
-        }
-
-        String sceneJson;
-        SceneData sceneData;
-        try {
-            sceneJson = fileHandle.readString();
-            json.setUsePrototypes(false);
-            json.setIgnoreUnknownFields(true);
-            sceneData = json.fromJson(SceneData.class, sceneJson);
-        } catch (Exception e) {
-            Gdx.app.error("SceneManager", "Failed to parse scene file: " + fileHandle.path(), e);
-            return;
-        }
-
-        clearScene_internal();
-
-        setBackgroundLightIntensity(sceneData.ambientIntensity);
-        setSkyColor(sceneData.skyR, sceneData.skyG, sceneData.skyB);
-        float size = (sceneData.shadowSize > 0) ? sceneData.shadowSize : 100f;
-        float res = (sceneData.shadowResolution > 0) ? sceneData.shadowResolution : 2048f;
-        float csmFactor = (sceneData.csmSplitFactor >= 1f) ? sceneData.csmSplitFactor : 4f;
-
-        engine.setShadowSettings(size, (int) res, sceneData.useCSM, csmFactor);
-
-        if (sceneData.gameObjects == null) { return; }
-
-        for (GameObject go : sceneData.gameObjects) {
-            gameObjects.put(go.id, go);
-            rebuildGameObject(go);
-        }
-
-        findAndSetMainCamera();
-
-        Gdx.app.log("SceneManager", "Scene build commands issued.");
-
-        Gdx.app.log("SceneManager", "Applying loaded skybox: " + this.skyboxPath);
-        this.skyboxPath = sceneData.skyboxPath;
-        setSkybox(this.skyboxPath);
+        postToEngine(() -> queueScene(readScene(fileHandle)));
     }
 
-    private static final boolean VERBOSE_REBUILD_LOGS = false;
+    public void queueScene(SceneData data) {
+        installScene(data, false, true);
+    }
+
+    private void rebuildModel(GameObject go) {
+        updateAncestors(go);
+        createRenderableForGameObject(go);
+        if (engine.isDisposed()) return;
+        go.transform.pendingApply = true;
+        applyTransformToEngine(go, false);
+        rebuildComponentsForGameObject(go);
+        if (!isObjectActiveInHierarchy(go)) engine.setObjectVisibility(go.id, false);
+    }
 
     private void rebuildGameObject_internal(GameObject go) {
-        if (VERBOSE_REBUILD_LOGS) {
-            Log.d("PhysicsDebug", "============================================================");
-            Log.d("PhysicsDebug", "=== Rebuilding GameObject: '" + go.name + "' (ID: " + go.id + ")");
-            Log.d("PhysicsDebug", "============================================================");
+        if (!isCurrent(go)) return;
+        go.pendingRebuild = false;
+        resetAudio(go);
+        KeyframeComponent anim = go.getComponent(KeyframeComponent.class);
+        if (anim != null && anim.autoStart && !isEditorMode) {
+            anim.isPlaying = true;
+            anim.currentTime = 0f;
+            updateKeyframe(go, anim, 0f);
         }
-
-        RenderComponent render = go.getComponent(RenderComponent.class);
-        if (render != null && render.modelFileName != null && !render.modelFileName.isEmpty()) {
-            String modelName = render.modelFileName;
-            if (modelName.startsWith("primitive:")) {
-                if (modelName.equals("primitive:cylinder")) {
-                    engine.createCylinder(go.id);
-                } else if (modelName.equals("primitive:cube")) {
-                    engine.createCube(go.id);
-                } else if (modelName.equals("primitive:sphere")) {
-                    engine.createSphere(go.id);
-                }
-            } else {
-                String absolutePath;
-                if (modelName.startsWith("assets://")) {
-                    absolutePath = modelName.substring("assets://".length());
-                } else {
-                    File modelFile = ProjectManager.getInstance().getCurrentProject().getFile(modelName);
-                    if (modelFile != null && modelFile.exists()) {
-                        absolutePath = modelFile.getAbsolutePath();
-                    } else {
-                        Gdx.app.error("SceneManager", "Rebuild failed: Model file not found: " + modelName);
-                        return;
-                    }
-                }
-                if (!engine.createObject(go.id, absolutePath)) {
-                    Gdx.app.error("SceneManager", "Rebuild failed: Could not create render object for " + go.id
-                            + " (model: " + modelName + "). Falling back to cube primitive.");
-                    engine.createCube(go.id);
-                    return;
-                }
-            }
-        }
-
-        updateWorldTransforms();
-
-        engine.setWorldTransform(go.id, go.transform.worldTransform);
-
-        if (VERBOSE_REBUILD_LOGS) {
-            Log.d("PhysicsDebug", "Transform for '" + go.name + "':");
-            Log.d("PhysicsDebug", "  - Local Position: " + go.transform.position);
-            Log.d("PhysicsDebug", "  - Local Rotation: " + go.transform.rotation);
-            Log.d("PhysicsDebug", "  - Local Scale:    " + go.transform.scale);
-            Log.d("PhysicsDebug", "  - World Transform Matrix:\n" + go.transform.worldTransform);
-            if (go.parentId != null) {
-                GameObject parent = findGameObject(go.parentId);
-                if (parent != null) {
-                    Log.d("PhysicsDebug", "  - Parent ('"+parent.name+"') World Transform:\n" + parent.transform.worldTransform);
-                }
-            }
-        }
-
-        PhysicsComponent physics = go.getComponent(PhysicsComponent.class);
-        if (physics != null) {
-            Matrix4 physicsTransform = new Matrix4(go.transform.worldTransform);
-
-            if (physics.state == ThreeDManager.PhysicsState.MESH_STATIC) {
-                Log.d("PhysicsDebug", "MESH_STATIC detected. Using rotation/scale only for physics baking.");
-                physicsTransform.setTranslation(0, 0, 0);
-            }
-            if (physics.colliders != null && !physics.colliders.isEmpty()) {
-                engine.setPhysicsStateFromComponent(go.id, physics, physicsTransform);
-            }
-            else {
-                engine.setPhysicsState(go.id, physics.state, physics.shape, physics.mass, physicsTransform);
-            }
-
-            engine.setFriction(go.id, physics.friction);
-            engine.setRestitution(go.id, physics.restitution);
-        }
-
-        LightComponent light = go.getComponent(LightComponent.class);
-        if (light != null) {
-            engine.createEditorProxy(go.id);
-            applyLightAndTransform(go);
-        }
-
-        CameraComponent camera = go.getComponent(CameraComponent.class);
-        if (camera != null) {
-            engine.createCameraProxy(go.id);
-            if (camera.isMainCamera) {
-                Gdx.app.log("SceneManager", "MainCamera found: " + go.name + ". Applying its transform.");
-                applyCameraComponentToEngine(go, camera);
-            }
-        }
-
-        playAnimationFromComponent(go);
-
-        MaterialComponent material = go.getComponent(MaterialComponent.class);
-        if (material != null) {
-            engine.applyPBRMaterial(go.id, material);
-        }
-
-
+        rebuildModel(go);
+        if (engine.isDisposed()) return;
 
         PostProcessingComponent pp = go.getComponent(PostProcessingComponent.class);
         if (pp != null) {
@@ -1411,26 +1340,6 @@ public class SceneManager {
             engine.updateParticleEffect(go.id, oldParticle, go.transform.worldTransform);
         }
 
-        KeyframeComponent anim = go.getComponent(KeyframeComponent.class);
-        if (anim != null && !anim.keyframes.isEmpty()) {
-
-            KeyframeData firstFrame = anim.keyframes.get(0);
-
-
-            go.transform.position.set(firstFrame.position);
-            go.transform.rotation.set(firstFrame.rotation);
-            go.transform.scale.set(firstFrame.scale);
-
-
-            engine.setWorldTransform(go.id, go.transform.toMatrix());
-
-
-            if (anim.autoStart && !isEditorMode) {
-                anim.isPlaying = true;
-                anim.currentTime = 0f;
-            }
-        }
-
         PrefabComponent prefab = go.getComponent(PrefabComponent.class);
         if (prefab != null) {
             loadPrefabForObject(go, prefab);
@@ -1438,131 +1347,59 @@ public class SceneManager {
     }
 
     public void repositionObjectAndChildren(GameObject root, Vector3 newWorldPosition) {
-        if (root == null) return;
-
-        Vector3 currentWorldPos = root.transform.worldTransform.getTranslation(new Vector3());
-        Vector3 delta = new Vector3(newWorldPosition).sub(currentWorldPos);
-
-        repositionRecursive(root, delta);
-
-        updateWorldTransforms();
+        if (!isCurrent(root)) return;
+        GameObject parent = findGameObject(root.parentId);
+        if (parent == null) {
+            setPosition(root, newWorldPosition);
+        } else {
+            updateAncestors(parent);
+            if (Math.abs(parent.transform.worldTransform.det()) < 0.000001f) return;
+            setPosition(root, tmpPos.set(newWorldPosition).mul(tmpMat1.set(parent.transform.worldTransform).inv()));
+        }
     }
 
     private void applyTransformToEngineRecursive(GameObject go) {
         if (go == null) return;
 
-        engine.setWorldTransform(go.id, go.transform.worldTransform);
-
-        PhysicsComponent physics = go.getComponent(PhysicsComponent.class);
-        if (physics != null && (physics.state == ThreeDManager.PhysicsState.STATIC || physics.state == ThreeDManager.PhysicsState.MESH_STATIC)) {
-
-            Log.d("SceneManager", "Re-creating static physics body for '" + go.name + "' after move.");
-
-            engine.removePhysicsBody(go.id);
-
-            Matrix4 physicsTransform = new Matrix4(go.transform.worldTransform);
-            if (physics.state == ThreeDManager.PhysicsState.MESH_STATIC) {
-                physicsTransform.setTranslation(0, 0, 0);
-            }
-
-            if (physics.colliders != null && !physics.colliders.isEmpty()) {
-                engine.setPhysicsStateFromComponent(go.id, physics, physicsTransform);
-            } else {
-                engine.setPhysicsState(go.id, physics.state, physics.shape, physics.mass, physicsTransform);
-            }
-        }
+        applyTransformToEngine(go, false);
+        if (!go.pendingRebuild && go.hasComponent(LightComponent.class)) applyLightAndTransform(go);
 
         for (String childId : go.childrenIds) {
             GameObject child = findGameObject(childId);
-            if (child != null) {
+            if (child != null && go.id.equals(child.parentId)) {
                 applyTransformToEngineRecursive(child);
             }
         }
     }
 
-    private void repositionRecursive(GameObject current, Vector3 delta) {
-        current.transform.position.add(delta);
-
-        updateTransformRecursive(current, findGameObject(current.parentId));
-
-        engine.setWorldTransform(current.id, current.transform.worldTransform);
-
-        PhysicsComponent physics = current.getComponent(PhysicsComponent.class);
-        if (physics != null && (physics.state == ThreeDManager.PhysicsState.STATIC || physics.state == ThreeDManager.PhysicsState.MESH_STATIC)) {
-            engine.removePhysicsBody(current.id);
-
-            Matrix4 physicsTransform = new Matrix4(current.transform.worldTransform);
-            if (physics.state == ThreeDManager.PhysicsState.MESH_STATIC) {
-                physicsTransform.setTranslation(0, 0, 0);
-            }
-
-            if (physics.colliders != null && !physics.colliders.isEmpty()) {
-                engine.setPhysicsStateFromComponent(current.id, physics, physicsTransform);
-            } else {
-                engine.setPhysicsState(current.id, physics.state, physics.shape, physics.mass, physicsTransform);
-            }
-        }
-
-        for (String childId : current.childrenIds) {
-            GameObject child = findGameObject(childId);
-            if (child != null) {
-                repositionRecursive_Child(child, current);
-            }
-        }
-    }
-
-    private void repositionRecursive_Child(GameObject current, GameObject newParent) {
-        updateTransformRecursive(current, newParent);
-        engine.setWorldTransform(current.id, current.transform.worldTransform);
-
-        PhysicsComponent physics = current.getComponent(PhysicsComponent.class);
-        if (physics != null && (physics.state == ThreeDManager.PhysicsState.STATIC || physics.state == ThreeDManager.PhysicsState.MESH_STATIC)) {
-            engine.removePhysicsBody(current.id);
-            Matrix4 physicsTransform = new Matrix4(current.transform.worldTransform);
-            if (physics.state == ThreeDManager.PhysicsState.MESH_STATIC) {
-                physicsTransform.setTranslation(0, 0, 0);
-            }
-            if (physics.colliders != null && !physics.colliders.isEmpty()) {
-                engine.setPhysicsStateFromComponent(current.id, physics, physicsTransform);
-            } else {
-                engine.setPhysicsState(current.id, physics.state, physics.shape, physics.mass, physicsTransform);
-            }
-        }
-
-        for (String childId : current.childrenIds) {
-            GameObject child = findGameObject(childId);
-            if (child != null) {
-                repositionRecursive_Child(child, current);
-            }
-        }
-    }
-
-
     public void rebuildGameObject(GameObject go) {
-        Gdx.app.postRunnable(() -> rebuildGameObject_internal(go));
+        postForObject(go, () -> rebuildGameObject_internal(go));
     }
 
     private void clearScene_internal() {
-        engine.clearScene();
+        loadingQueue.clear();
+        for (GameObject go : gameObjects.values()) resetAudio(go);
         gameObjects.clear();
         activeAttachments.clear();
         cameraAttachments.clear();
         this.skyboxPath = null;
-        this.cachedFogComponent = null;
+        mainCameraObject = null;
+        sunOwner = null;
+        engine.clearScene();
     }
 
 
     public void clearScene() {
-        Gdx.app.postRunnable(this::clearScene_internal);
+        postToEngine(this::clearScene_internal);
     }
 
     public void playAnimationFromComponent(GameObject go) {
         AnimationComponent anim = go.getComponent(AnimationComponent.class);
         if (anim == null || anim.animationName == null) {
-            Gdx.app.postRunnable(() -> engine.stopAnimation(go.id));
+            postForObject(go, () -> engine.stopAnimation(go.id));
             return;
         }
-        Gdx.app.postRunnable(() -> {
+        postForObject(go, () -> {
             engine.playAnimation(go.id, anim.animationName, anim.loops, anim.speed, anim.transitionTime);
         });
     }
@@ -1574,26 +1411,11 @@ public class SceneManager {
 
 
 
-    private void applyTransform(GameObject go) {
-        if (go == null) return;
-        TransformComponent t = go.transform;
-
-
-        if (!engine.objectExists(go.id)) return;
-
-        engine.setPosition(go.id, t.position.x, t.position.y, t.position.z);
-
-        engine.setRotation(go.id, t.rotation);
-
-        engine.setScale(go.id, t.scale.x, t.scale.y, t.scale.z);
-    }
-
-
     public void removeRenderComponent(GameObject go) {
         if (go == null || !go.hasComponent(RenderComponent.class)) return;
 
         go.components.removeIf(c -> c instanceof RenderComponent);
-        Gdx.app.postRunnable(() -> engine.removeObject(go.id));
+        postForObject(go, () -> engine.removeModelOnly(go.id));
     }
 
 
@@ -1601,7 +1423,7 @@ public class SceneManager {
         if (go == null || !go.hasComponent(PhysicsComponent.class)) return;
 
         go.components.removeIf(c -> c instanceof PhysicsComponent);
-        Gdx.app.postRunnable(() -> engine.removePhysicsBody(go.id));
+        postForObject(go, () -> engine.removePhysicsBody(go.id));
     }
 
 
@@ -1609,35 +1431,31 @@ public class SceneManager {
         if (go == null) return;
 
         go.components.removeIf(c -> c instanceof LightComponent);
-        Gdx.app.postRunnable(() -> {
-            engine.removePBRLight(go.id);
+        postForObject(go, () -> {
+            disableLight(go);
             engine.removeEditorProxy(go.id);
         });
     }
 
-
+    private void disableLight(GameObject go) {
+        engine.removePBRLight(go.id);
+        if (go == sunOwner) {
+            sunOwner = null;
+            engine.setRealisticSunLight(0f, -1f, 0f, 0f);
+        }
+    }
 
     private void applyLightAndTransform(GameObject go) {
-        if (go == null) return;
-
-
-
-
-        if (go.hasComponent(LightComponent.class)) {
-
-            Vector3 worldPosition = go.transform.worldTransform.getTranslation(new Vector3());
-            engine.updateEditorProxyPosition(go.id, worldPosition);
-        }
-
         LightComponent light = go.getComponent(LightComponent.class);
         if (light == null) return;
 
         if (!isObjectActiveInHierarchy(go)) {
-            engine.removePBRLight(go.id);
+            disableLight(go);
             return;
         }
 
         go.transform.worldTransform.getTranslation(tmpPos);
+        engine.updateEditorProxyPosition(go.id, tmpPos);
         go.transform.worldTransform.getRotation(tmpRot, true);
 
         float r = light.color.r, g = light.color.g, b = light.color.b;
@@ -1654,6 +1472,8 @@ public class SceneManager {
                 engine.setPointLight(go.id, tmpPos.x, tmpPos.y, tmpPos.z, r, g, b, light.intensity, light.range);
                 break;
             case DIRECTIONAL:
+                if (sunOwner != go) engine.removePBRLight(go.id);
+                sunOwner = go;
                 Vector3 sunDir = tmpScale;
                 sunDir.set(0, 0, -1);
                 tmpRot.transform(sunDir);
@@ -1665,11 +1485,11 @@ public class SceneManager {
     }
 
     public void setRestitution(String id, float restitution) {
-        Gdx.app.postRunnable(() -> engine.setRestitution(id, restitution));
+        postToEngine(() -> engine.setRestitution(id, restitution));
     }
 
     public void setFriction(String id, float friction) {
-        Gdx.app.postRunnable(() -> engine.setFriction(id, friction));
+        postToEngine(() -> engine.setFriction(id, friction));
     }
 
     public Json getJson() {
@@ -1680,73 +1500,46 @@ public class SceneManager {
         String baseName = type.substring(0, 1).toUpperCase() + type.substring(1);
         GameObject go = createGameObject(baseName);
 
-        boolean success = true;
-
-
-        if (success) {
-            RenderComponent render = new RenderComponent();
-            render.modelFileName = "primitive:" + type;
-            go.addComponent(render);
-
-            MaterialComponent material = new MaterialComponent();
-            go.addComponent(material);
-
-            go.transform.scale = new Vector3(0.1f, 0.1f, 0.1f);
-
-            applyTransform(go);
-
-            engine.applyPBRMaterial(go.id, material);
-
-            rebuildGameObject(go);
-
-            return go;
-        } else {
-            gameObjects.remove(go.id);
-            return null;
-        }
+        RenderComponent render = new RenderComponent();
+        render.modelFileName = "primitive:" + type;
+        go.addComponent(render);
+        go.addComponent(new MaterialComponent());
+        go.transform.scale.set(0.1f, 0.1f, 0.1f);
+        rebuildGameObject(go);
+        return go;
     }
 
     public void setMaterialComponent(GameObject go, MaterialComponent component) {
-        Gdx.app.postRunnable(() -> {
-            go.components.removeIf(c -> c instanceof MaterialComponent);
+        boolean editing = go.getComponent(MaterialComponent.class) == component;
+        postForObject(go, () -> {
+            if (editing && go.getComponent(MaterialComponent.class) != component) return;
+            go.replaceComponent(MaterialComponent.class, component);
             if (component != null) {
-                go.addComponent(component);
                 engine.applyPBRMaterial(go.id, component);
             }
         });
     }
 
     public boolean isObjectActiveInHierarchy(GameObject go) {
-        if (go == null) return false;
-        if (!go.isActive) return false;
-
-        if (go.parentId != null) {
-            return isObjectActiveInHierarchy(findGameObject(go.parentId));
+        int remaining = gameObjects.size() + 1;
+        while (go != null && go.isActive && remaining-- > 0) {
+            if (go.parentId == null) return true;
+            go = findGameObject(go.parentId);
         }
-
-        return true;
+        return false;
     }
 
     public void setObjectActive(GameObject go, boolean active) {
-        if (go == null || go.isActive == active) return;
+        if (!isCurrent(go)) return;
+        if (Thread.currentThread() != renderThread) {
+            postForObject(go, () -> setObjectActive(go, active));
+            return;
+        }
         go.isActive = active;
-
-        Gdx.app.postRunnable(() -> {
-            updateVisibilityRecursive(go);
-            updateLightStateRecursive(go);
-        });
-    }
-
-    private void updateLightStateRecursive(GameObject go) {
-        if (go == null) return;
-
-        if (go.hasComponent(LightComponent.class)) {
-            applyLightAndTransform(go);
-        }
-
-        for (String childId : go.childrenIds) {
-            updateLightStateRecursive(findGameObject(childId));
-        }
+        updateAncestors(go);
+        updateTransformRecursive(go, findGameObject(go.parentId), false);
+        updateVisibilityRecursive(go);
+        findAndSetMainCamera();
     }
 
     private void updateVisibilityRecursive(GameObject go) {
@@ -1754,27 +1547,32 @@ public class SceneManager {
 
         boolean shouldBeVisible = isObjectActiveInHierarchy(go);
 
-        engine.setObjectVisibility(go.id, shouldBeVisible);
+        if (!go.pendingRebuild) {
+            engine.setObjectVisibility(go.id, shouldBeVisible);
+            if (!shouldBeVisible) resetAudio(go);
+            if (go.hasComponent(LightComponent.class)) applyLightAndTransform(go);
+            if (shouldBeVisible) {
+                go.transform.pendingApply = true;
+                applyTransformToEngine(go, false);
+            }
+        }
 
         for (String childId : go.childrenIds) {
-            updateVisibilityRecursive(findGameObject(childId));
+            GameObject child = findGameObject(childId);
+            if (child != null && go.id.equals(child.parentId)) updateVisibilityRecursive(child);
         }
     }
 
     public void setParent(GameObject child, GameObject parent) {
-        Gdx.app.postRunnable(() -> {
-            setParentInternal(child, parent);
-        });
+        postForObject(child, () -> setParentInternal(child, parent));
     }
 
     public void removeParent(GameObject child) {
-        Gdx.app.postRunnable(() -> {
-            setParentInternal(child, null);
-        });
+        setParent(child, null);
     }
 
     public void setParentInternal(GameObject child, GameObject parent) {
-        if (child == null || child == parent) return;
+        if (!isCurrent(child) || child == parent || (parent != null && !isCurrent(parent))) return;
 
         if (parent != null && isDescendant(parent, child)) {
             Log.e("SceneManager", "Cannot set parent: would create a cycle in hierarchy.");
@@ -1782,6 +1580,11 @@ public class SceneManager {
         }
 
         updateWorldTransforms();
+        if (parent != null && Math.abs(parent.transform.worldTransform.det()) < 0.000001f) {
+            Log.e("SceneManager", "Cannot attach to a parent with zero scale.");
+            return;
+        }
+        boolean wasActive = isObjectActiveInHierarchy(child);
         Matrix4 childWorldTransform = new Matrix4(child.transform.worldTransform);
         Vector3 worldPos = new Vector3();
         Quaternion worldRot = new Quaternion();
@@ -1804,10 +1607,6 @@ public class SceneManager {
                 parent.childrenIds.add(child.id);
             }
             Matrix4 parentWorldTransform = parent.transform.worldTransform;
-            if (Math.abs(parentWorldTransform.det()) < 0.000001f) {
-                Log.e("SceneManager", "Cannot attach to a parent with zero scale.");
-                return;
-            }
             Matrix4 parentWorldInverse = new Matrix4(parentWorldTransform).inv();
             Matrix4 newLocalTransform = parentWorldInverse.mul(childWorldTransform);
             newLocalTransform.getTranslation(child.transform.position);
@@ -1819,6 +1618,10 @@ public class SceneManager {
             child.transform.scale.set(worldScale);
         }
         updateWorldTransforms();
+        if (wasActive != isObjectActiveInHierarchy(child)) {
+            updateVisibilityRecursive(child);
+            findAndSetMainCamera();
+        }
     }
 
     private boolean isDescendant(GameObject potentialDescendant, GameObject ancestor) {
@@ -1836,10 +1639,11 @@ public class SceneManager {
     }
 
     public GameObject cloneGameObject(GameObject original, String newName) {
+        if (!isCurrent(original)) return null;
         if (newName == null) {
             newName = generateUniqueName(original.name);
         }
-        if (original == null || newName.isEmpty() || gameObjects.containsKey(newName)) {
+        if (newName.isEmpty() || gameObjects.containsKey(newName)) {
             return null;
         }
 
@@ -1854,14 +1658,9 @@ public class SceneManager {
 
         updateWorldTransforms();
 
-        Gdx.app.postRunnable(() -> {
+        postToEngine(() -> {
             for (GameObject go : newObjects) {
                 rebuildGameObject_internal(go);
-
-                MaterialComponent mat = go.getComponent(MaterialComponent.class);
-                if (mat != null) {
-                    engine.applyPBRMaterial(go.id, mat);
-                }
             }
         });
 
@@ -1872,7 +1671,7 @@ public class SceneManager {
         String jsonStr = json.toJson(original);
         GameObject copy = json.fromJson(GameObject.class, jsonStr);
 
-        copy.id = (newName != null) ? newName : generateUniqueName(original.name);
+        copy.id = (newName != null) ? newName : generateUniqueName(original.name, idMap.values());
         copy.name = copy.id;
         copy.parentId = null;
 
@@ -1884,7 +1683,7 @@ public class SceneManager {
 
         for (String oldChildId : oldChildren) {
             GameObject oldChild = findGameObject(oldChildId);
-            if (oldChild != null) {
+            if (oldChild != null && !oldChild.isPrefabInstance && !idMap.containsKey(oldChildId)) {
                 GameObject newChild = cloneRecursiveInternal(oldChild, list, idMap, null);
                 newChild.parentId = copy.id;
                 copy.childrenIds.add(newChild.id);
@@ -1895,50 +1694,7 @@ public class SceneManager {
 
 
     public void loadAndAddScene(FileHandle fileHandle) {
-        Gdx.app.postRunnable(() -> {
-            if (fileHandle == null || !fileHandle.exists()) {
-                Gdx.app.error("SceneManager", "Additive scene file not found.");
-                return;
-            }
-            String sceneJson = fileHandle.readString();
-            json.setUsePrototypes(false);
-            json.setIgnoreUnknownFields(true);
-            SceneData sceneData = json.fromJson(SceneData.class, sceneJson);
-            if (sceneData == null || sceneData.gameObjects == null) { return; }
-
-            List<GameObject> newObjects = new ArrayList<>();
-            Map<String, String> oldIdToNewId = new HashMap<>();
-
-
-            for (GameObject go : sceneData.gameObjects) {
-                String originalId = go.id;
-                String newId = generateUniqueName(originalId);
-                go.id = newId;
-                go.name = newId;
-                newObjects.add(go);
-                oldIdToNewId.put(originalId, newId);
-            }
-
-            for (GameObject go : newObjects) {
-                if (go.parentId != null) go.parentId = oldIdToNewId.get(go.parentId);
-                ArrayList<String> newChildrenIds = new ArrayList<>();
-                for (String oldChildId : go.childrenIds) {
-                    String newChildId = oldIdToNewId.get(oldChildId);
-                    if (newChildId != null) newChildrenIds.add(newChildId);
-                }
-                go.childrenIds = newChildrenIds;
-            }
-
-            for (GameObject go : newObjects) {
-                gameObjects.put(go.id, go);
-            }
-
-            for (GameObject go : newObjects) {
-                rebuildGameObject_internal(go);
-            }
-
-            engine.enableRealisticRendering(true);
-        });
+        postToEngine(() -> installScene(readScene(fileHandle), true, true));
     }
 
     public void bakeByPrefix(String prefix, String newId) {
@@ -1961,22 +1717,6 @@ public class SceneManager {
         }
 
         updateWorldTransforms();
-    }
-
-    private void syncCameraAttachmentsToGameObjects() {
-        for (CameraAttachment att : cameraAttachments) {
-            GameObject go = findGameObject(att.childId);
-            if (go == null) continue;
-
-            ModelInstance inst = engine.getModelInstance(att.childId);
-            if (inst != null) {
-                go.transform.worldTransform.set(inst.transform);
-                if (go.parentId == null) {
-                    go.transform.worldTransform.getTranslation(go.transform.position);
-                    go.transform.worldTransform.getRotation(go.transform.rotation, true);
-                }
-            }
-        }
     }
 
     public void promoteLightToGameObject(String lightId) {
@@ -2065,7 +1805,7 @@ public class SceneManager {
 
     public void attachObjectToCamera(String objectId) {
         if (gameObjects.containsKey(objectId)) {
-            detachObjectFromCamera(objectId);
+            detachObject(objectId);
             GameObject go = findGameObject(objectId);
             com.badlogic.gdx.graphics.Camera cam = engine.getCamera();
             if (go != null && cam != null) {
@@ -2080,7 +1820,7 @@ public class SceneManager {
 
     public void attachObjectToCamera(String objectId, float offsetX, float offsetY, float offsetZ) {
         if (gameObjects.containsKey(objectId)) {
-            detachObjectFromCamera(objectId);
+            detachObject(objectId);
             Matrix4 offset = new Matrix4();
             offset.setTranslation(offsetX, offsetY, offsetZ);
             cameraAttachments.add(new CameraAttachment(objectId, offset));
@@ -2101,7 +1841,7 @@ public class SceneManager {
     public void removeObjectsByPrefix(String prefix) {
         if (prefix == null || prefix.isEmpty()) return;
 
-        Gdx.app.postRunnable(() -> {
+        postToEngine(() -> {
             java.util.List<GameObject> toRemove = new java.util.ArrayList<>();
             for (java.util.Map.Entry<String, GameObject> entry : gameObjects.entrySet()) {
                 if (entry.getKey().startsWith(prefix)) {

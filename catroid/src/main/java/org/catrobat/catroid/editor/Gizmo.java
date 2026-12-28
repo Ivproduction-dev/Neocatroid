@@ -1,6 +1,7 @@
 package org.catrobat.catroid.editor;
 
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
@@ -50,6 +51,7 @@ public class Gizmo {
     private final Vector3 intersectionPoint = new Vector3();
     private final Plane dragPlane = new Plane();
     private final Vector3 dragStartPoint = new Vector3();
+    private final Vector3 initialTouchPoint = new Vector3();
     private final Vector3 dragCurrentPoint = new Vector3();
 
     private final Vector3 dragStartPos = new Vector3();
@@ -61,8 +63,6 @@ public class Gizmo {
     private final Quaternion tmpParentRot = new Quaternion();
     private final Quaternion tmpDelta = new Quaternion();
     private final Vector3 gizmoPosition = new Vector3();
-    private final Vector3 gizmoOffset = new Vector3();
-    private final Quaternion gizmoRotation = new Quaternion();
     private final Vector3 dragVector = new Vector3();
     private final Vector3 axisVector = new Vector3();
     private final Vector3 worldTranslation = new Vector3();
@@ -72,10 +72,9 @@ public class Gizmo {
     private final Vector3 startVector = new Vector3();
     private final Vector3 projectedStart = new Vector3();
     private final Vector3 projectedCurrent = new Vector3();
-    private final Vector3 parentScale = new Vector3();
     private final Vector3 planeNormal = new Vector3();
     private final Vector3 crossVector = new Vector3();
-    private final Quaternion inverseRotation = new Quaternion();
+    private final Matrix4 inverseTransform = new Matrix4();
     private final Quaternion axisRotation = new Quaternion();
 
 
@@ -179,7 +178,10 @@ public class Gizmo {
 
     private Vector3 getGizmoPosition() {
         if (selectedKeyframe != null) {
-            return selectedKeyframe.position;
+            GameObject parent = sceneManager.findGameObject(selectedObject.parentId);
+            gizmoPosition.set(selectedKeyframe.position);
+            if (parent != null) gizmoPosition.mul(parent.transform.worldTransform);
+            return gizmoPosition;
         }
         if (selectedObject == null) {
             return Vector3.Zero;
@@ -188,10 +190,7 @@ public class Gizmo {
         selectedObject.transform.worldTransform.getTranslation(gizmoPosition);
 
         if (selectedCollider != null) {
-            selectedObject.transform.worldTransform.getRotation(gizmoRotation);
-            gizmoOffset.set(selectedCollider.centerOffset);
-            gizmoRotation.transform(gizmoOffset);
-            gizmoPosition.add(gizmoOffset);
+            gizmoPosition.set(selectedCollider.centerOffset).mul(selectedObject.transform.worldTransform);
         }
 
         return gizmoPosition;
@@ -244,6 +243,18 @@ public class Gizmo {
         batch.render(instance);
     }
 
+    private boolean toLocalDelta(GameObject parent, Vector3 delta) {
+        if (parent == null) return true;
+        Matrix4 world = parent.transform.worldTransform;
+        if (Math.abs(world.det()) < 0.000001f) return false;
+        delta.rot(inverseTransform.set(world).inv());
+        return true;
+    }
+
+    private static float snap(float value, float step) {
+        return Math.round(value / step) * step;
+    }
+
     public void touchDragged(Ray pickRay) {
         if (selectedAxis == Axis.NONE || selectedObject == null) return;
         if (sceneManager.findGameObject(selectedObject.id) != selectedObject) {
@@ -268,9 +279,7 @@ public class Gizmo {
                     float projection = dragVector.dot(axisVector);
                     worldTranslation.set(axisVector).scl(projection);
 
-                    selectedObject.transform.worldTransform.getRotation(inverseRotation).conjugate();
-                    inverseRotation.transform(worldTranslation);
-
+                    if (!toLocalDelta(selectedObject, worldTranslation)) return;
                     selectedCollider.centerOffset.add(worldTranslation);
                     break;
                 }
@@ -300,7 +309,9 @@ public class Gizmo {
             switch (currentTool) {
                 case TRANSLATE: {
                     float projection = dragVector.dot(axisVector);
-                    selectedKeyframe.position.mulAdd(axisVector, projection);
+                    worldTranslation.set(axisVector).scl(projection);
+                    if (!toLocalDelta(sceneManager.findGameObject(selectedObject.parentId), worldTranslation)) return;
+                    selectedKeyframe.position.add(worldTranslation);
                     break;
                 }
                 case SCALE: {
@@ -333,56 +344,52 @@ public class Gizmo {
                 }
             }
         } else {
+            boolean snapEnabled = Gdx.input.isKeyPressed(Input.Keys.CONTROL_LEFT)
+                    || Gdx.input.isKeyPressed(Input.Keys.CONTROL_RIGHT);
+            dragVector.set(dragCurrentPoint).sub(initialTouchPoint);
             switch (currentTool) {
                 case TRANSLATE: {
                     float projection = dragVector.dot(axisVector);
-                    worldTranslation.set(axisVector).scl(projection);
-
-                    if (selectedObject.parentId != null) {
-                        GameObject parent = sceneManager.findGameObject(selectedObject.parentId);
-                        if (parent != null) {
-                            parent.transform.worldTransform.getRotation(inverseRotation).conjugate();
-                            inverseRotation.transform(worldTranslation);
-
-                            parent.transform.worldTransform.getScale(parentScale);
-                            if (parentScale.x != 0) worldTranslation.x /= parentScale.x;
-                            if (parentScale.y != 0) worldTranslation.y /= parentScale.y;
-                            if (parentScale.z != 0) worldTranslation.z /= parentScale.z;
-                        }
+                    GameObject parent = sceneManager.findGameObject(selectedObject.parentId);
+                    if (snapEnabled) {
+                        startVector.set(dragStartPos);
+                        if (parent != null) startVector.mul(parent.transform.worldTransform);
+                        float start = startVector.dot(axisVector);
+                        projection = snap(start + projection, 1f) - start;
                     }
-                    selectedObject.transform.position.add(worldTranslation);
-                    sceneManager.setPosition(selectedObject, selectedObject.transform.position);
+                    worldTranslation.set(axisVector).scl(projection);
+                    if (!toLocalDelta(parent, worldTranslation)) return;
+                    sceneManager.setPosition(selectedObject, worldTranslation.add(dragStartPos));
                     break;
                 }
                 case SCALE: {
                     float projection = dragVector.dot(axisVector);
                     float scaleAmount = projection * 0.1f;
-                    scaleVector.set(axisVector).scl(scaleAmount);
-                    newScale.set(selectedObject.transform.scale).add(scaleVector);
+                    if (snapEnabled) {
+                        float start = dragStartScale.dot(axisVector);
+                        scaleAmount = snap(start + scaleAmount, 1f) - start;
+                    }
+                    newScale.set(dragStartScale).mulAdd(axisVector, scaleAmount);
 
                     if (newScale.x < 0.01f) newScale.x = 0.01f;
                     if (newScale.y < 0.01f) newScale.y = 0.01f;
                     if (newScale.z < 0.01f) newScale.z = 0.01f;
-                    selectedObject.transform.scale.set(newScale);
                     sceneManager.setScale(selectedObject, newScale);
                     break;
                 }
                 case ROTATE: {
                     currentVector.set(dragCurrentPoint).sub(getGizmoPosition());
-                    startVector.set(dragStartPoint).sub(getGizmoPosition());
+                    startVector.set(initialTouchPoint).sub(getGizmoPosition());
                     projectedStart.set(startVector).mulAdd(axisVector,
                             -startVector.dot(axisVector)).nor();
                     projectedCurrent.set(currentVector).mulAdd(axisVector,
                             -currentVector.dot(axisVector)).nor();
 
-                    float angle = (float) Math.toDegrees(Math.acos(clamp(
-                            projectedStart.dot(projectedCurrent), -1f, 1f)));
-
-                    if (Float.isNaN(angle) || angle < 0.01f) break;
-
-                    float sign = Math.signum(crossVector.set(projectedStart).crs(projectedCurrent).dot(axisVector));
-
-                    axisRotation.set(axisVector, angle * sign);
+                    float angle = (float) Math.toDegrees(Math.atan2(
+                            crossVector.set(projectedStart).crs(projectedCurrent).dot(axisVector),
+                            projectedStart.dot(projectedCurrent)));
+                    if (!Float.isFinite(angle)) break;
+                    axisRotation.set(axisVector, snapEnabled ? snap(angle, 15f) : angle);
 
                     GameObject parent = selectedObject.parentId == null ? null
                             : sceneManager.findGameObject(selectedObject.parentId);
@@ -394,7 +401,7 @@ public class Gizmo {
                         axisRotation.set(tmpDelta);
                     }
 
-                    sceneManager.rotate(selectedObject, axisRotation);
+                    sceneManager.setRotation(selectedObject, axisRotation.mul(dragStartRot).nor());
                     break;
                 }
             }
@@ -434,11 +441,15 @@ public class Gizmo {
         if ((dist = intersect(pickRay, boxZ)) < closestDist) { closestDist = dist; selectedAxis = Axis.Z; }
 
         if (selectedAxis != Axis.NONE) {
+            setupDragPlane(getGizmoPosition());
+            if (!Intersector.intersectRayPlane(pickRay, dragPlane, dragStartPoint)) {
+                selectedAxis = Axis.NONE;
+                return false;
+            }
+            initialTouchPoint.set(dragStartPoint);
             tintAxis(selectedAxis, Color.YELLOW);
             isTransforming = true;
             dragApplied = false;
-            setupDragPlane(getGizmoPosition());
-            Intersector.intersectRayPlane(pickRay, dragPlane, dragStartPoint);
             return true;
         }
         return false;
@@ -525,9 +536,10 @@ public class Gizmo {
                     sceneManager.setPhysicsComponent(selectedObject, physics);
                 }
             }
+            GameObject target = selectedObject;
             activity.runOnUiThread(() -> {
-                if (activity.getInspectorManager() != null) {
-                    activity.getInspectorManager().populateInspector(selectedObject);
+                if (activity.getInspectorManager() != null && activity.getInspectorManager().getSelectedObject() == target) {
+                    activity.getInspectorManager().populateInspector(target);
                 }
             });
         }

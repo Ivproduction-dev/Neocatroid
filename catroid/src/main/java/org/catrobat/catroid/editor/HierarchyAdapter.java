@@ -20,10 +20,12 @@ public class HierarchyAdapter extends RecyclerView.Adapter<HierarchyAdapter.View
     public static class HierarchyItem {
         public final GameObject gameObject;
         public final String displayName;
+        final boolean active;
 
-        public HierarchyItem(GameObject gameObject, String displayName) {
+        public HierarchyItem(GameObject gameObject, String displayName, boolean active) {
             this.gameObject = gameObject;
             this.displayName = displayName;
+            this.active = active;
         }
     }
 
@@ -32,6 +34,7 @@ public class HierarchyAdapter extends RecyclerView.Adapter<HierarchyAdapter.View
     private GameObject selectedObject = null;
 
     private List<HierarchyItem> fullList = new ArrayList<>();
+    private String filterQuery = "";
 
     public interface OnItemClickListener {
         void onItemClick(GameObject gameObject);
@@ -55,7 +58,7 @@ public class HierarchyAdapter extends RecyclerView.Adapter<HierarchyAdapter.View
         holder.textView.setText(currentItem.displayName);
         holder.bind(currentItem.gameObject, listener);
 
-        if (currentItem.gameObject.isActive) {
+        if (currentItem.active) {
             holder.textView.setTextColor(0xFFFFFFFF);
         } else {
             holder.textView.setTextColor(0x80FFFFFF);
@@ -76,6 +79,10 @@ public class HierarchyAdapter extends RecyclerView.Adapter<HierarchyAdapter.View
 
     public void updateData(List<HierarchyItem> newItems) {
         this.fullList = new ArrayList<>(newItems);
+        if (!filterQuery.isEmpty()) {
+            filter(filterQuery);
+            return;
+        }
         androidx.recyclerview.widget.DiffUtil.DiffResult diff =
                 androidx.recyclerview.widget.DiffUtil.calculateDiff(new androidx.recyclerview.widget.DiffUtil.Callback() {
                     @Override
@@ -98,7 +105,7 @@ public class HierarchyAdapter extends RecyclerView.Adapter<HierarchyAdapter.View
                         HierarchyItem oldItem = items.get(oldPos);
                         HierarchyItem newItem = newItems.get(newPos);
                         return oldItem.displayName.equals(newItem.displayName)
-                                && oldItem.gameObject.isActive == newItem.gameObject.isActive;
+                                && oldItem.active == newItem.active;
                     }
                 });
         this.items.clear();
@@ -128,12 +135,12 @@ public class HierarchyAdapter extends RecyclerView.Adapter<HierarchyAdapter.View
 
     public void filter(String query) {
         items.clear();
-        if (query.isEmpty()) {
+        filterQuery = query.toLowerCase(java.util.Locale.ROOT).trim();
+        if (filterQuery.isEmpty()) {
             items.addAll(fullList);
         } else {
-            String lowerQuery = query.toLowerCase(java.util.Locale.ROOT).trim();
             for (HierarchyItem item : fullList) {
-                if (item.gameObject.name.toLowerCase(java.util.Locale.ROOT).contains(lowerQuery)) {
+                if (item.gameObject.name.toLowerCase(java.util.Locale.ROOT).contains(filterQuery)) {
                     items.add(item);
                 }
             }

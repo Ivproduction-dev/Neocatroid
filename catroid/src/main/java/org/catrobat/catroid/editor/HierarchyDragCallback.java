@@ -60,19 +60,22 @@ public class HierarchyDragCallback extends ItemTouchHelper.SimpleCallback {
         if (oldParentId != null && oldParentId.equals(targetObject.id)) {
             newParentId = null;
         } else {
-            if (draggedObject == targetObject || isDescendant(targetObject, draggedObject)) {
+            if (draggedObject == targetObject || isDescendant(draggedObject, targetObject)) {
                 return false;
             }
             newParentId = targetObject.id;
         }
 
         if (!java.util.Objects.equals(oldParentId, newParentId)) {
-            sceneManager.setParent(draggedObject,
-                    newParentId == null ? null : targetObject);
-            if (activity.getUndoManager() != null) {
-                activity.getUndoManager().pushCommand(
-                        new Commands.ReparentCommand(sceneManager, draggedObject, oldParentId, newParentId));
-            }
+            SceneManager manager = sceneManager;
+            manager.postForObject(draggedObject, () -> {
+                String previous = draggedObject.parentId;
+                manager.setParentInternal(draggedObject, newParentId == null ? null : targetObject);
+                if (activity.getUndoManager() != null && !java.util.Objects.equals(previous, draggedObject.parentId)) {
+                    activity.getUndoManager().pushCommand(
+                            new Commands.ReparentCommand(manager, draggedObject, previous, draggedObject.parentId));
+                }
+            });
         }
 
 
@@ -89,7 +92,7 @@ public class HierarchyDragCallback extends ItemTouchHelper.SimpleCallback {
         super.clearView(recyclerView, viewHolder);
         layoutManager.setScrollEnabled(true);
 
-        recyclerView.post(() -> activity.updateHierarchy());
+        com.badlogic.gdx.Gdx.app.postRunnable(() -> recyclerView.post(activity::updateHierarchy));
     }
 
     private boolean isDescendant(GameObject p, GameObject c) {
