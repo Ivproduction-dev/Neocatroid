@@ -29,3 +29,15 @@ add_custom_target(paint_filters_test ALL
     DEPENDS paint_filters VERBATIM)
 add_test(NAME PaintFilters COMMAND "${Java_JAVA_EXECUTABLE}" -ea -cp .
     org.catrobat.catroid.paintroid.tools.effects.NativeFilters "$<TARGET_FILE:paint_filters>")
+
+add_library(raptor_lod SHARED "${main}/cpp/mesh_lod_generator.cpp")
+set_target_properties(raptor_lod PROPERTIES OUTPUT_NAME catroid)
+target_compile_features(raptor_lod PRIVATE cxx_std_17)
+target_include_directories(raptor_lod PRIVATE ${JNI_INCLUDE_DIRS})
+add_custom_target(raptor_lod_test ALL
+    COMMAND "${Java_JAVAC_EXECUTABLE}" -d .
+        "${main}/java/org/catrobat/catroid/raptor/lod/NativeLODGenerator.java"
+        "${CMAKE_CURRENT_SOURCE_DIR}/NativeLodTest.java"
+    DEPENDS raptor_lod VERBATIM)
+add_test(NAME RaptorLOD COMMAND "${Java_JAVA_EXECUTABLE}" -ea
+    "-Djava.library.path=$<TARGET_FILE_DIR:raptor_lod>" -cp . org.catrobat.catroid.raptor.lod.NativeLodTest)
