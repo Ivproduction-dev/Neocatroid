@@ -857,7 +857,7 @@ class FormulaEditor2Activity : AppCompatActivity() {
     private fun currentScope(): Scope? {
         val manager = ProjectManager.getInstance()
         val sprite = manager.currentSprite ?: return null
-        return Scope(manager.currentProject, sprite, null)
+        return FormulaEditor2Scope.fromIntent(intent, manager.currentProject, sprite)
     }
 
     private fun parseFormula(text: String): Formula {

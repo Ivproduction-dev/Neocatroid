@@ -10,10 +10,17 @@ import org.catrobat.catroid.R;
 import org.catrobat.catroid.content.Project;
 import org.catrobat.catroid.content.Scope;
 import org.catrobat.catroid.content.Sprite;
+import org.catrobat.catroid.content.Script;
+import org.catrobat.catroid.content.bricks.UserDefinedBrick;
+import org.catrobat.catroid.content.bricks.UserDefinedReceiverBrick;
+import org.catrobat.catroid.content.bricks.WaitBrick;
 import org.catrobat.catroid.formulaeditor.Formula;
 import org.catrobat.catroid.formulaeditor.FormulaElement;
 import org.catrobat.catroid.formulaeditor.Operators;
 import org.catrobat.catroid.ui.formulaeditor.FormulaEditor2Activity;
+import org.catrobat.catroid.ui.formulaeditor.FormulaEditor2Scope;
+import org.catrobat.catroid.userbrick.UserDefinedBrickData;
+import org.catrobat.catroid.userbrick.UserDefinedBrickInput;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -25,6 +32,7 @@ import org.robolectric.Shadows;
 import org.robolectric.shadows.ShadowDialog;
 
 import java.util.ArrayList;
+import java.util.Collections;
 
 import static org.catrobat.catroid.formulaeditor.FormulaElement.ElementType.NUMBER;
 import static org.catrobat.catroid.formulaeditor.FormulaElement.ElementType.OPERATOR;
@@ -133,7 +141,7 @@ public class FormulaEditor2ActivityTest {
 	}
 
 	@Test
-	public void selectedColorIsReturnedAsStringFormula() throws Exception {
+    public void selectedColorIsReturnedAsStringFormula() throws Exception {
 		FormulaEditor2Activity activity = open(new Formula(0));
 		((EditText) activity.findViewById(R.id.formula_editor_edit_field)).setText("");
 		activity.findViewById(R.id.formula_editor_keyboard_color_picker).performClick();
@@ -148,8 +156,38 @@ public class FormulaEditor2ActivityTest {
 		Formula result = (Formula) Shadows.shadowOf(activity).getResultIntent()
 				.getSerializableExtra(FormulaEditor2Activity.EXTRA_RESULT_FORMULA);
 		assertEquals(FormulaElement.ElementType.STRING, result.getRoot().getElementType());
-		assertEquals("#FFFFFFFF", result.interpretString(scope));
-	}
+        assertEquals("#FFFFFFFF", result.interpretString(scope));
+    }
+
+    @Test
+    public void editedUserDefinedInputKeepsItsIdentityAndEditorScope() throws Exception {
+        UserDefinedBrickInput input = new UserDefinedBrickInput("speed");
+        input.setValue(new Formula(2));
+        UserDefinedBrick definition = new UserDefinedBrick(Collections.<UserDefinedBrickData>singletonList(input));
+        Script script = new UserDefinedReceiverBrick(definition).getScript();
+        Formula original = new Formula(new FormulaElement(OPERATOR, Operators.PLUS.name(), null,
+                new FormulaElement(FormulaElement.ElementType.USER_DEFINED_BRICK_INPUT, "speed", null),
+                new FormulaElement(NUMBER, "1", null)));
+        WaitBrick brick = new WaitBrick(original);
+        script.addBrick(brick);
+        script.setParents();
+        Intent intent = new Intent(RuntimeEnvironment.getApplication(), FormulaEditor2Activity.class)
+                .putExtra(FormulaEditor2Activity.EXTRA_FORMULA, original)
+                .putExtra(FormulaEditor2Scope.EXTRA_INPUTS,
+                        FormulaEditor2Scope.captureInputs(RuntimeEnvironment.getApplication(), brick));
+        FormulaEditor2Activity activity = Robolectric.buildActivity(FormulaEditor2Activity.class, intent).setup().get();
+        EditText text = activity.findViewById(R.id.formula_editor_edit_field);
+
+        text.setText(text.getText().toString().replace("1", "3"));
+        activity.onSupportNavigateUp();
+
+        Formula result = (Formula) Shadows.shadowOf(activity).getResultIntent()
+                .getSerializableExtra(FormulaEditor2Activity.EXTRA_RESULT_FORMULA);
+        assertEquals(FormulaElement.ElementType.USER_DEFINED_BRICK_INPUT, result.getRoot().leftChild.getElementType());
+        assertEquals("speed", result.getRoot().leftChild.getRawValue());
+        Scope editorScope = FormulaEditor2Scope.fromIntent(intent, scope.getProject(), scope.getSprite());
+        assertEquals(5d, result.interpretDouble(editorScope), 0d);
+    }
 
 	private FormulaEditor2Activity open(Formula formula) {
 		Intent intent = new Intent(RuntimeEnvironment.getApplication(), FormulaEditor2Activity.class)

@@ -1571,10 +1571,12 @@ if (brick instanceof VisualPlacementBrick) {
 				org.catrobat.catroid.ui.formulaeditor.FormulaEditor2Activity.class);
 		org.catrobat.catroid.formulaeditor.Formula current =
 				formulaBrick.getFormulaWithBrickField(field);
-		intent.putExtra(
-				org.catrobat.catroid.ui.formulaeditor.FormulaEditor2Activity.EXTRA_FORMULA,
-				current.clone());
-		activity.startActivityForResult(intent, 8899);
+        intent.putExtra(
+                org.catrobat.catroid.ui.formulaeditor.FormulaEditor2Activity.EXTRA_FORMULA,
+                current.clone());
+        intent.putExtra(org.catrobat.catroid.ui.formulaeditor.FormulaEditor2Scope.EXTRA_INPUTS,
+                org.catrobat.catroid.ui.formulaeditor.FormulaEditor2Scope.captureInputs(getContext(), formulaBrick));
+        activity.startActivityForResult(intent, 8899);
 	}
 
 	private void wireDragToChildren(View parent, BrickTouchDragListener dragListener) {
