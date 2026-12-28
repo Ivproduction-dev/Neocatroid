@@ -23,10 +23,12 @@
 
 package org.catrobat.catroid.content.actions
 
+import android.util.Log
 import com.badlogic.gdx.scenes.scene2d.Action
 import org.catrobat.catroid.content.FireBaseManager
 import org.catrobat.catroid.content.Scope
 import org.catrobat.catroid.formulaeditor.Formula
+import org.catrobat.catroid.formulaeditor.InterpretationException
 import org.catrobat.catroid.formulaeditor.UserVariable
 
 class QueryBaseAction() : Action() {
@@ -43,13 +45,19 @@ class QueryBaseAction() : Action() {
     override fun act(delta: Float): Boolean {
         if (!started) {
             started = true
-            val baseStr = base?.interpretString(scope) ?: ""
-            val keyStr = key?.interpretString(scope) ?: ""
-            val orderByStr = orderBy?.interpretString(scope) ?: ""
-            val limitValue = limit?.interpretDouble(scope)?.toLong() ?: 0L
-            val equalToStr = equalTo?.interpretString(scope) ?: ""
-            FireBaseManager.queryDatabase(baseStr, keyStr, orderByStr, limitValue, equalToStr) { result ->
-                variable?.value = result ?: ""
+            try {
+                val baseStr = base?.interpretString(scope) ?: ""
+                val keyStr = key?.interpretString(scope) ?: ""
+                val orderByStr = orderBy?.interpretString(scope) ?: ""
+                val limitValue = limit?.interpretDouble(scope)?.toLong() ?: 0L
+                val equalToStr = equalTo?.interpretString(scope) ?: ""
+                FireBaseManager.queryDatabase(baseStr, keyStr, orderByStr, limitValue, equalToStr) { result ->
+                    variable?.value = result ?: ""
+                    finished = true
+                }
+            } catch (exception: InterpretationException) {
+                Log.e("QueryBaseAction", "Could not interpret query parameters", exception)
+                variable?.value = ""
                 finished = true
             }
             return finished

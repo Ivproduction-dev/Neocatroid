@@ -24,7 +24,7 @@ class CreateSwitchAction : Action() {
     private fun Formula?.interpretSafeBoolean(scope: Scope?): Boolean {
         if (this == null) return false
         try {
-            val obj = this.interpretObject(scope)
+            val obj = this.interpretObjectForLuno(scope)
             if (obj is Boolean) return obj
             if (obj is Number) return obj.toDouble() != 0.0
             val str = obj?.toString()?.trim()?.lowercase() ?: ""

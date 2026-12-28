@@ -39,6 +39,6 @@ class MapSetAction : TemporalAction() {
         @Suppress("UNCHECKED_CAST")
         val map = userVariable?.value as? HashMap<String, Any?> ?: return
         val key = keyFormula?.interpretString(scope) ?: return
-        map[key] = valueFormula?.interpretObject(scope)
+        map[key] = valueFormula?.interpretObjectForLuno(scope)
     }
 }

@@ -27,6 +27,7 @@ import android.util.Log
 import com.badlogic.gdx.scenes.scene2d.Action
 import org.catrobat.catroid.content.Scope
 import org.catrobat.catroid.formulaeditor.Formula
+import org.catrobat.catroid.formulaeditor.InterpretationException
 import org.catrobat.catroid.stage.StageActivity
 import java.io.File
 
@@ -51,7 +52,12 @@ class CreateVideoAction() : Action() {
     override fun act(delta: Float): Boolean {
         if (!started) {
             started = true
-            runCreate(generation)
+            try {
+                runCreate(generation)
+            } catch (exception: InterpretationException) {
+                Log.e("VideoPlayerAction", "Could not interpret video parameters", exception)
+                finished = true
+            }
         }
         return finished
     }
