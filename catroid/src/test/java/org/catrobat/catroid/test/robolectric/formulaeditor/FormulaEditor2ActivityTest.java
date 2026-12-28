@@ -13,6 +13,7 @@ import org.catrobat.catroid.content.Scope;
 import org.catrobat.catroid.content.Sprite;
 import org.catrobat.catroid.content.UserDefinedScript;
 import org.catrobat.catroid.content.bricks.UserDefinedBrick;
+import org.catrobat.catroid.content.bricks.RepeatBrick;
 import org.catrobat.catroid.content.bricks.UserDefinedReceiverBrick;
 import org.catrobat.catroid.content.bricks.WaitBrick;
 import org.catrobat.catroid.formulaeditor.Formula;
@@ -42,6 +43,8 @@ import static org.catrobat.catroid.formulaeditor.FormulaElement.ElementType.OPER
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotSame;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
 
 @RunWith(RobolectricTestRunner.class)
 @org.robolectric.annotation.Config(sdk = 28)
@@ -215,6 +218,19 @@ public class FormulaEditor2ActivityTest {
             output.recycle();
             input.recycle();
         }
+    }
+
+    @Test
+    public void nestedFormulaInsideFloatingCompositeHasNoCapturedInputs() {
+        WaitBrick child = new WaitBrick(2);
+        RepeatBrick floating = new RepeatBrick(new Formula(2));
+        floating.addBrick(child);
+        floating.setParent(null);
+        assertSame(floating, child.getParent());
+
+        assertTrue(FormulaEditor2Scope.captureInputs(RuntimeEnvironment.getApplication(), child).isEmpty());
+
+        assertSame(floating, child.getParent());
     }
 
 	private FormulaEditor2Activity open(Formula formula) {

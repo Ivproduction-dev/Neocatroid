@@ -10,7 +10,9 @@ import org.catrobat.catroid.content.Script;
 import org.catrobat.catroid.content.Sprite;
 import org.catrobat.catroid.content.UserDefinedScript;
 import org.catrobat.catroid.content.actions.ScriptSequenceAction;
+import org.catrobat.catroid.content.bricks.Brick;
 import org.catrobat.catroid.content.bricks.FormulaBrick;
+import org.catrobat.catroid.content.bricks.ScriptBrick;
 import org.catrobat.catroid.content.bricks.UserDefinedBrick;
 import org.catrobat.catroid.content.bricks.UserDefinedReceiverBrick;
 import org.catrobat.catroid.formulaeditor.UserVariable;
@@ -30,7 +32,14 @@ public final class FormulaEditor2Scope {
 
     public static HashMap<String, String> captureInputs(Context context, FormulaBrick formulaBrick) {
         HashMap<String, String> inputs = new HashMap<>();
-        Script script = formulaBrick.getScript();
+        Brick owner = formulaBrick;
+        while (owner != null && !(owner instanceof ScriptBrick)) {
+            owner = owner.getParent();
+        }
+        if (owner == null) {
+            return inputs;
+        }
+        Script script = owner.getScript();
         if (!(script instanceof UserDefinedScript)) {
             return inputs;
         }

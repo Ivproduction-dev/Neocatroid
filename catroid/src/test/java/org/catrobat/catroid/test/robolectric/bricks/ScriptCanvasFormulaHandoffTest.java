@@ -105,7 +105,7 @@ public class ScriptCanvasFormulaHandoffTest {
 	}
 
 	@Test
-	public void undoAfterEditorResultRestoresPreEditorFormula() throws Exception {
+    public void undoAfterEditorResultRestoresPreEditorFormula() throws Exception {
 		ScriptCanvasActivity activity = canvasController.get();
 		activity.setActiveEditFormula(brick, X_POSITION);
 		Intent result = new Intent().putExtra(FormulaEditor2Activity.EXTRA_RESULT_FORMULA, new Formula(9));
@@ -115,6 +115,24 @@ public class ScriptCanvasFormulaHandoffTest {
 		canvas.undo();
 
 		SetXBrick restored = (SetXBrick) sprite.getScriptList().get(0).getBrickList().get(0);
-		assertEquals(2d, restored.getFormulaWithBrickField(X_POSITION).interpretDouble(null), 0d);
-	}
+        assertEquals(2d, restored.getFormulaWithBrickField(X_POSITION).interpretDouble(null), 0d);
+    }
+
+    @Test
+    public void floatingFormulaFieldCanOpenAndReturnAnEditedTree() throws Exception {
+        SetXBrick floating = new SetXBrick(2);
+        ScriptCanvasActivity activity = canvasController.get();
+        ReflectionHelpers.callInstanceMethod(canvas, "openFormulaEditor2",
+                from(FormulaBrick.class, floating), from(Brick.FormulaField.class, X_POSITION));
+        Intent launch = Shadows.shadowOf(activity).getNextStartedActivityForResult().intent;
+        editorController = Robolectric.buildActivity(FormulaEditor2Activity.class, launch).setup();
+        FormulaEditor2Activity editor = editorController.get();
+
+        ((EditText) editor.findViewById(R.id.formula_editor_edit_field)).setText("2+3");
+        editor.onSupportNavigateUp();
+        ReflectionHelpers.callInstanceMethod(activity, "onActivityResult", from(int.class, 8899),
+                from(int.class, Activity.RESULT_OK), from(Intent.class, Shadows.shadowOf(editor).getResultIntent()));
+
+        assertEquals(5d, floating.getFormulaWithBrickField(X_POSITION).interpretDouble(null), 0d);
+    }
 }
