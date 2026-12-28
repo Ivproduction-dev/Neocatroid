@@ -116,7 +116,7 @@ public class FormulaEditor2ParserTest {
 		Formula edited = FormulaEditor2Parser.parse(context, text, scope);
 
 		assertEquals(value + "y", edited.interpretString(scope));
-		assertEquals(value, original.getRoot().getLeftChild().getValue());
+		assertEquals(value, original.getRoot().leftChild.getValue());
 	}
 
 	@Test
@@ -130,7 +130,7 @@ public class FormulaEditor2ParserTest {
 		Formula parsed = FormulaEditor2Parser.parse(context, FormulaEditor2Parser.textFor(context, original), scope);
 
 		assertEquals(5d, parsed.interpretDouble(scope), 0d);
-		assertEquals(name, parsed.getRoot().getLeftChild().getValue());
+		assertEquals(name, parsed.getRoot().leftChild.getValue());
 	}
 
 	@Test
@@ -145,11 +145,56 @@ public class FormulaEditor2ParserTest {
 
 		Formula displayParsed = FormulaEditor2Parser.parse(context, edited, scope);
 		Formula uniqueParsed = FormulaEditor2Parser.parse(context, "compat_numeric(4)", scope);
+		Formula aliasParsed = FormulaEditor2Parser.parse(context, "my custom number(5)", scope);
 
 		assertEquals(custom.getUniqueName(), displayParsed.getRoot().getValue());
-		assertEquals("3", displayParsed.getRoot().getLeftChild().getValue());
+		assertEquals("3", displayParsed.getRoot().leftChild.getValue());
 		assertEquals(custom.getUniqueName(), uniqueParsed.getRoot().getValue());
-		assertEquals("4", uniqueParsed.getRoot().getLeftChild().getValue());
+		assertEquals("4", uniqueParsed.getRoot().leftChild.getValue());
+		assertEquals(custom.getUniqueName(), aliasParsed.getRoot().getValue());
+		assertEquals("5", aliasParsed.getRoot().leftChild.getValue());
+	}
+
+	@Test
+	public void duplicateDisplayNamesKeepTheEditedFunctionIdentity() {
+		registerCustom("first_numeric", "shared function");
+		CustomFormula second = registerCustom("second_numeric", "shared function");
+		Formula original = new Formula(new FormulaElement(FormulaElement.ElementType.FUNCTION,
+				second.getUniqueName(), null, new FormulaElement(FormulaElement.ElementType.NUMBER, "2", null), null));
+		String edited = FormulaEditor2Parser.textFor(context, original).replace("2", "3");
+
+		Formula parsed = FormulaEditor2Parser.parse(context, edited, scope);
+
+		assertEquals(second.getUniqueName(), parsed.getRoot().getValue());
+		assertEquals("3", parsed.getRoot().leftChild.getValue());
+	}
+
+	@Test(expected = IllegalArgumentException.class)
+	public void ambiguousCustomDisplayNameIsRejected() {
+		registerCustom("first_numeric", "shared function");
+		registerCustom("second_numeric", "shared function");
+
+		FormulaEditor2Parser.parse(context, "shared function(3)", scope);
+	}
+
+	@Test
+	public void customUniqueNamesRemainCaseSensitive() {
+		registerCustom("CustomNumeric", "first function");
+		registerCustom("customnumeric", "second function");
+
+		Formula upper = FormulaEditor2Parser.parse(context, "CustomNumeric(3)", scope);
+		Formula lower = FormulaEditor2Parser.parse(context, "customnumeric(3)", scope);
+
+		assertEquals("CustomNumeric", upper.getRoot().getValue());
+		assertEquals("customnumeric", lower.getRoot().getValue());
+	}
+
+	private CustomFormula registerCustom(String uniqueName, String displayName) {
+		CustomFormula custom = new CustomFormula(uniqueName, displayName, 1,
+				Collections.singletonList("2"), Collections.singletonList(InternTokenType.NUMBER),
+				"compatFn", "test-lib");
+		CustomFormulaManager.INSTANCE.addFormula(custom);
+		return custom;
 	}
 
 	@Test(expected = IllegalArgumentException.class)
