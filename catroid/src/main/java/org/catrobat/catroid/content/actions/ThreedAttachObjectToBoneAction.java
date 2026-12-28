@@ -18,7 +18,9 @@ public class ThreedAttachObjectToBoneAction extends TemporalAction {
     protected void update(float percent) {
         if (scope == null) return;
         var listener = StageActivity.getActiveStageListener();
-        if (listener == null || listener.sceneManager == null) return;
+        if (listener == null) return;
+        var sceneManager = listener.getSceneManager();
+        if (sceneManager == null) return;
 
         try {
             String cId = childId.interpretString(scope);
@@ -30,7 +32,7 @@ public class ThreedAttachObjectToBoneAction extends TemporalAction {
             float oz = offsetZ.interpretFloat(scope);
 
             if (!cId.isEmpty() && !pId.isEmpty() && !bName.isEmpty()) {
-                listener.sceneManager.attachObjectToBone(cId, pId, bName, ox, oy, oz);
+                sceneManager.attachObjectToBone(cId, pId, bName, ox, oy, oz);
             }
         } catch (Exception e) {
             e.printStackTrace();

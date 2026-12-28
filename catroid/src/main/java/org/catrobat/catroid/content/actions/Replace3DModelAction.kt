@@ -24,13 +24,6 @@ class Replace3DModelAction() : TemporalAction() {
             return
         }
 
-        val project = activeScope.project ?: return
-        val projectFile = project.getFile(pathStr)
-        val resolvedPath = if (projectFile != null && projectFile.exists()) {
-            projectFile.absolutePath
-        } else {
-            pathStr
-        }
-        threeDManager.replaceModel(idStr, resolvedPath)
+        threeDManager.replaceModel(idStr, pathStr)
     }
 }

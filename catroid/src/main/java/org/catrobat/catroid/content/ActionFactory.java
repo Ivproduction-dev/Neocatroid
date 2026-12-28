@@ -8148,19 +8148,19 @@ public Action createSetBufferEffectsAction(Sprite sprite, SequenceAction sequenc
         a.setBufferName(bufferName); a.setModeSelection(mode); return a;
     }
 
-    public Action createConfigureLightAction(Sprite sprite, ScriptSequenceAction sequence, Formula objectId, int configType, Formula value) {
+    public Action createConfigureLightAction(Sprite sprite, SequenceAction sequence, Formula objectId, int configType, Formula value) {
         ConfigureLightAction a = action(ConfigureLightAction.class);
         a.setScope(new Scope(ProjectManager.getInstance().getCurrentProject(), sprite, sequence));
         a.setLightId(objectId); a.setConfigTypeSelection(configType); a.setValue(value); return a;
     }
 
-    public Action createConfigureMaterialAction(Sprite sprite, ScriptSequenceAction sequence, Formula objectId, int configType, Formula value) {
+    public Action createConfigureMaterialAction(Sprite sprite, SequenceAction sequence, Formula objectId, int configType, Formula value) {
         ConfigureMaterialAction a = action(ConfigureMaterialAction.class);
         a.setScope(new Scope(ProjectManager.getInstance().getCurrentProject(), sprite, sequence));
         a.setObjectId(objectId); a.setConfigTypeSelection(configType); a.setValue(value); return a;
     }
 
-    public Action createConfigureParticlesAction(Sprite sprite, ScriptSequenceAction sequence, Formula particleId, int configType, Formula value) {
+    public Action createConfigureParticlesAction(Sprite sprite, SequenceAction sequence, Formula particleId, int configType, Formula value) {
         ConfigureParticlesAction a = action(ConfigureParticlesAction.class);
         a.setScope(new Scope(ProjectManager.getInstance().getCurrentProject(), sprite, sequence));
         a.setParticleId(particleId); a.setConfigTypeSelection(configType); a.setValue(value); return a;
@@ -8222,7 +8222,7 @@ public Action createSetBufferEffectsAction(Sprite sprite, SequenceAction sequenc
         a.setTitle(title); a.setText(text); return a;
     }
 
-    public Action createExport3dObjectToGlbAction(Sprite sprite, ScriptSequenceAction sequence, Formula v1, Formula v2) {
+    public Action createExport3dObjectToGlbAction(Sprite sprite, SequenceAction sequence, Formula v1, Formula v2) {
         Export3dObjectToGlbAction a = action(Export3dObjectToGlbAction.class);
         a.setScope(new Scope(ProjectManager.getInstance().getCurrentProject(), sprite, sequence));
         a.setObjectId(v1); a.setDestFileName(v2);
@@ -8330,10 +8330,13 @@ public Action createSetBufferEffectsAction(Sprite sprite, SequenceAction sequenc
         return a;
     }
 
-    public Action createObjectLookAtCorrectAction(Sprite sprite, ScriptSequenceAction sequence, Formula v1, Formula v2, Formula v3, Formula v4) {
+    public Action createObjectLookAtCorrectAction(Sprite sprite, ScriptSequenceAction sequence, Formula objectId, Formula x, Formula y, Formula z) {
         ObjectLookAtCorrectAction a = action(ObjectLookAtCorrectAction.class);
         a.setScope(new Scope(ProjectManager.getInstance().getCurrentProject(), sprite, sequence));
-        a.setObjectId(v1); a.setTargetObjectId(v2);
+        a.setObjectId(objectId);
+        a.setXValue(x);
+        a.setYValue(y);
+        a.setZValue(z);
         return a;
     }
 
@@ -8349,7 +8352,7 @@ public Action createSetBufferEffectsAction(Sprite sprite, SequenceAction sequenc
         a.setRows(rows); a.setCols(cols); a.setSelectedRow(row); a.setFramesCount(frames); a.setSpeed(speed); return a;
     }
 
-    public Action createReplace3DModelAction(Sprite sprite, ScriptSequenceAction sequence, Formula objectId, Formula modelPath) {
+    public Action createReplace3DModelAction(Sprite sprite, SequenceAction sequence, Formula objectId, Formula modelPath) {
         Replace3DModelAction a = action(Replace3DModelAction.class);
         a.setScope(new Scope(ProjectManager.getInstance().getCurrentProject(), sprite, sequence));
         a.setObjectId(objectId); a.setModelPath(modelPath); return a;

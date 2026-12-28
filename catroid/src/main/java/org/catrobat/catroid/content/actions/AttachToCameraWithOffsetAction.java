@@ -27,7 +27,9 @@ public class AttachToCameraWithOffsetAction extends TemporalAction {
         if (started) return;
         if (scope == null) return;
         var listener = StageActivity.getActiveStageListener();
-        if (listener == null || listener.sceneManager == null) return;
+        if (listener == null) return;
+        var sceneManager = listener.getSceneManager();
+        if (sceneManager == null) return;
         started = true;
 
         try {
@@ -38,7 +40,7 @@ public class AttachToCameraWithOffsetAction extends TemporalAction {
             float y = offsetY != null ? offsetY.interpretFloat(scope) : 0f;
             float z = offsetZ != null ? offsetZ.interpretFloat(scope) : 0f;
 
-            listener.sceneManager.attachObjectToCamera(name, x, y, z);
+            sceneManager.attachObjectToCamera(name, x, y, z);
         } catch (InterpretationException e) {
             return;
         }

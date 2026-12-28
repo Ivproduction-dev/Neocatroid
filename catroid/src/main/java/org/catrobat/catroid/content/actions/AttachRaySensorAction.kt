@@ -22,7 +22,6 @@ class AttachRaySensorAction : TemporalAction() {
         val manager = StageActivity.getActiveStageListener()?.threeDManager ?: return
         val name = rayName?.interpretString(s) ?: return
         val objId = objectId?.interpretString(s) ?: return
-        if (name.isEmpty() || objId.isEmpty()) return
 
         manager.attachRaySensor(
             name, objId,

@@ -18,17 +18,22 @@ public class Set3dRotationAction extends TemporalAction {
         var stageListener = StageActivity.getActiveStageListener();
         if (stageListener == null) return;
         var threeDManager = stageListener.getThreeDManager();
-        if (threeDManager == null) return;
+        if (threeDManager == null || threeDManager.isDisposed()) return;
 
         try {
 
             String id = objectId.interpretString(scope);
+            if (id == null || id.isEmpty()) return;
 
             float yAngle = yaw.interpretFloat(scope);
             float pAngle = pitch.interpretFloat(scope);
             float rAngle = roll.interpretFloat(scope);
 
-            threeDManager.setRotation(id, yAngle, pAngle, rAngle);
+            if (threeDManager.hasActiveAI(id)) {
+                threeDManager.setModelRotationOffset(id, yAngle, pAngle, rAngle);
+            } else {
+                threeDManager.setRotation(id, yAngle, pAngle, rAngle);
+            }
         } catch (Exception e) {
             e.printStackTrace();
         }

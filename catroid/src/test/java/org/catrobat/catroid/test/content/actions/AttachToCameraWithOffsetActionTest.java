@@ -46,7 +46,7 @@ public class AttachToCameraWithOffsetActionTest {
 
         sceneManager = Mockito.mock(SceneManager.class);
         StageListener stageListener = Mockito.mock(StageListener.class);
-        stageListener.sceneManager = sceneManager;
+        Mockito.when(stageListener.getSceneManager()).thenReturn(sceneManager);
         PowerMockito.when(StageActivity.getActiveStageListener()).thenReturn(stageListener);
     }
 

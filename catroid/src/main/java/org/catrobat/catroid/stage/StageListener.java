@@ -90,6 +90,8 @@ import org.catrobat.catroid.content.ExitProjectScript;
 import org.catrobat.catroid.content.GlobalManager;
 import org.catrobat.catroid.content.Look;
 import org.catrobat.catroid.content.Project;
+import org.catrobat.catroid.content.RenderTexture;
+import org.catrobat.catroid.content.RenderTextureManager;
 import org.catrobat.catroid.content.Scene;
 import org.catrobat.catroid.content.Script;
 import org.catrobat.catroid.content.SoundBackup;
@@ -155,6 +157,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
+import java.util.function.Supplier;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.VisibleForTesting;
@@ -188,7 +191,7 @@ public class StageListener implements ApplicationListener {
 	private final Runnable redrawPausedFrame = this::requestPausedFrame;
 	private boolean globalScriptsStarted = false;
 	private boolean finished = false;
-	private boolean reloadProject = false;
+	private volatile boolean reloadProject = false;
 	private boolean preloading = false;
 	private boolean preloaded;
 	public boolean firstFrameDrawn = false;
@@ -435,6 +438,7 @@ public class StageListener implements ApplicationListener {
         if (sprites == null) return;
 
         for (Sprite sprite : sprites) {
+            if (globalSceneSprites.contains(sprite)) continue;
             for (Script script : sprite.getScriptList()) {
                 if (script instanceof org.catrobat.catroid.content.BeforeUpdateScript && !script.isCommentedOut()) {
                     ScriptSequenceAction action = sprite.createSequenceAction(script);
@@ -465,6 +469,7 @@ public class StageListener implements ApplicationListener {
         if (sprites == null) return;
 
         for (Sprite sprite : sprites) {
+            if (globalSceneSprites.contains(sprite)) continue;
             for (Script script : sprite.getScriptList()) {
                 if (script instanceof org.catrobat.catroid.content.AfterUpdateScript && !script.isCommentedOut()) {
                     ScriptSequenceAction action = sprite.createSequenceAction(script);
@@ -557,9 +562,11 @@ public class StageListener implements ApplicationListener {
 	private ScreenshotSaver screenshotSaver;
 
 
-	private ThreeDManager threeDManager;
-	private boolean threeDInitScheduled = false;
-	private boolean threeDInitFailed = false;
+	private final Supplier<ThreeDManager> threeDFactory;
+	private Thread renderThread;
+	private volatile ThreeDManager threeDManager;
+	private SceneManager sceneManager;
+	private volatile boolean threeDInitFailed;
 
 	private String neo3DSceneId;
 	private float neo3DLastDragX;
@@ -572,49 +579,76 @@ public class StageListener implements ApplicationListener {
 	private final java.util.Map<org.catrobat.catroid.content.Script, Boolean> neo3DCollisionFired =
 			new java.util.HashMap<>();
 
-	public SceneManager sceneManager;
-
-
 	public ThreeDManager getThreeDManager() {
-		ensureThreeDInitialized();
-		return threeDManager != null && threeDManager.isInitialized() ? threeDManager : null;
+		ThreeDManager current = threeDManager;
+		if (current != null) {
+			return current.isInitialized() && !current.isDisposed() ? current : null;
+		}
+		if (Thread.currentThread() != renderThread || threeDInitFailed || !ThreeDManager.isGraphicsContextUsable()) {
+			return null;
+		}
+		try {
+			current = threeDFactory.get();
+			current.init();
+			if (!current.isInitialized() || current.isDisposed()) {
+				threeDInitFailed = current.isDisposed() || ThreeDManager.isGraphicsContextUsable();
+				return null;
+			}
+			sceneManager = new SceneManager(current);
+			threeDManager = current;
+			return current;
+		} catch (Throwable t) {
+			threeDInitFailed = true;
+			Log.e(TAG, "3D engine initialization failed", t);
+			return null;
+		} finally {
+			if (current != null && current != threeDManager) {
+				disposeThreeDManager(current);
+			}
+		}
 	}
 
-	private void ensureThreeDInitialized() {
-		if (threeDManager == null || threeDManager.isInitialized() || threeDInitFailed) {
-			return;
-		}
-		if (threeDInitScheduled) {
-			return;
-		}
-		threeDInitScheduled = true;
-		if (Gdx.app == null) {
-			threeDInitScheduled = false;
-			return;
-		}
-		Gdx.app.postRunnable(() -> {
-			threeDInitScheduled = false;
-			if (threeDManager == null || threeDManager.isInitialized() || threeDInitFailed) {
-				return;
-			}
-			if (!ThreeDManager.isGraphicsContextUsable()) {
-				return;
-			}
-			try {
-				threeDManager.init();
-			} catch (Throwable t) {
-				threeDInitFailed = true;
-				Log.e("StageListener", "3D engine initialization failed", t);
-			}
-		});
-	}
-
-	private void scheduleThreeDInitialization() {
-		ensureThreeDInitialized();
+	public boolean isThreeDInitializationFailed() {
+		return threeDInitFailed;
 	}
 
 	public SceneManager getSceneManager() {
-		return sceneManager;
+		return getThreeDManager() == null ? null : sceneManager;
+	}
+
+	private static void disposeThreeDManager(ThreeDManager manager) {
+		try {
+			if (!manager.isDisposed()) manager.dispose();
+		} catch (Throwable t) {
+			Log.e(TAG, "3D engine disposal failed", t);
+		}
+	}
+
+	private void releaseThreeD() {
+		if (threeDManager != null) {
+			try {
+				for (RenderTexture target : RenderTextureManager.INSTANCE.getRenderTextures().values()) {
+					if (target.getPipelineOwner() == threeDManager) target.releasePipeline();
+				}
+			} catch (RuntimeException e) {
+				Log.e(TAG, "3D buffer pipeline release failed", e);
+			} finally {
+				disposeThreeDManager(threeDManager);
+			}
+		}
+		sceneManager = null;
+		threeDManager = null;
+		threeDInitFailed = false;
+	}
+
+	private void releaseProjectRendering() {
+		try {
+			RenderTextureManager.INSTANCE.clearAll();
+		} catch (RuntimeException e) {
+			Log.e(TAG, "Render target disposal failed", e);
+		} finally {
+			releaseThreeD();
+		}
 	}
 
 	private com.badlogic.gdx.graphics.g3d.Environment environment;
@@ -632,6 +666,12 @@ public class StageListener implements ApplicationListener {
 	private final GlyphLayout axisLayout = new GlyphLayout();
 
 	public StageListener() {
+		this(ThreeDManager::new);
+	}
+
+	@VisibleForTesting
+	StageListener(Supplier<ThreeDManager> threeDFactory) {
+		this.threeDFactory = threeDFactory;
 		webConnectionHolder = new WebConnectionHolder();
 		StageListenerHolder.INSTANCE.setListener(this);
 	}
@@ -640,6 +680,8 @@ public class StageListener implements ApplicationListener {
 
 	@Override
 	public void create() {
+		renderThread = Thread.currentThread();
+		releaseThreeD();
 		deltaActionTimeDivisor = 10f;
 		resetPreload();
 
@@ -651,12 +693,6 @@ public class StageListener implements ApplicationListener {
 
 		project = ProjectManager.getInstance().getCurrentProject();
 		scene = ProjectManager.getInstance().getCurrentlyPlayingScene();
-
-		threeDManager = new ThreeDManager();
-		threeDInitScheduled = false;
-		threeDInitFailed = false;
-
-		sceneManager = new SceneManager(threeDManager);
 
 		setupNeo3DEngine();
 
@@ -1860,7 +1896,7 @@ public class StageListener implements ApplicationListener {
 		if (newScene == null || scene == null) return;
 
 		stageBackupMap.put(scene.getName(), saveToBackup());
-		resetLeavingSceneVariables();
+		leaveScene();
 		pause();
 
 		scene = newScene;
@@ -1915,7 +1951,7 @@ public class StageListener implements ApplicationListener {
 			stopAllSounds();
 		}
 
-		resetLeavingSceneVariables();
+		leaveScene();
 
 		scene = newScene;
 		ProjectManager.getInstance().setCurrentlyPlayingScene(scene);
@@ -1948,7 +1984,7 @@ public class StageListener implements ApplicationListener {
 		} else if (newScene.firstStart || stageBackupMap.containsKey(newScene.getName())) {
 			retireUnsavedScene();
 		}
-		resetLeavingSceneVariables();
+		leaveScene();
 		if (stopSounds) {
 			stopAllSounds();
 		}
@@ -2053,7 +2089,7 @@ public class StageListener implements ApplicationListener {
 		} else {
 			retireUnsavedScene();
 		}
-		resetLeavingSceneVariables();
+		leaveScene();
 		if (stopSound) {
 			stopAllSounds();
 		}
@@ -2470,7 +2506,8 @@ public class StageListener implements ApplicationListener {
 		}
 	}
 
-	private void resetLeavingSceneVariables() {
+	private void leaveScene() {
+		releaseThreeD();
 		if (scene != null) {
 			scene.resetSceneVariables();
 		}
@@ -2492,8 +2529,6 @@ public class StageListener implements ApplicationListener {
 	public void reloadProject(StageDialog stageDialog) {
 		menuPaused = false;
 		restoreFrameRate();
-		executeExitScriptsSynchronously();
-
 		if (reloadProject) {
 			return;
 		}
@@ -2503,11 +2538,26 @@ public class StageListener implements ApplicationListener {
 			stageActivity.removeAllNativeViews();
 		}
 
-		if (threeDManager != null) {
-			threeDManager = null;
+		CameraManager cameraManager = StageActivity.getActiveCameraManager();
+		if (cameraManager != null) {
+			cameraManager.reset();
 		}
-		threeDInitScheduled = false;
-		threeDInitFailed = false;
+		VibrationManager vibrationManager = StageActivity.getActiveVibrationManager();
+		if (vibrationManager != null) {
+			vibrationManager.reset();
+		}
+		this.stageDialog = stageDialog;
+		reloadProject = true;
+	}
+
+	private void prepareProjectReload() {
+		try {
+			executeExitScriptsSynchronously();
+		} catch (RuntimeException e) {
+			Log.e(TAG, "Exit script failed during restart", e);
+		} finally {
+			releaseProjectRendering();
+		}
 
         if (fastTwoDManager != null) {
             org.catrobat.catroid.fast2d.mirror.MirrorScene.get().clear(fastTwoDManager);
@@ -2522,29 +2572,32 @@ public class StageListener implements ApplicationListener {
 
 		isVmDisplayVisible = false;
 
-		this.stageDialog = stageDialog;
-		if (!ProjectManager.getInstance().getStartScene().getName().equals(scene.getName())) {
-			transitionToScene(ProjectManager.getInstance().getStartScene().getName());
-		}
 		stopProjectListeners();
 		embroideryPatternManager.clear();
 
-		CameraManager cameraManager = StageActivity.getActiveCameraManager();
-		if (cameraManager != null) {
-			cameraManager.reset();
-		}
-		VibrationManager vibrationManager = StageActivity.getActiveVibrationManager();
-		if (vibrationManager != null) {
-			vibrationManager.reset();
-		}
 		TouchUtil.reset();
 		org.catrobat.catroid.content.StateMachineManager.reset();
 		MidiSoundManager.getInstance().reset();
 		removeAllClonedSpritesFromStage();
 
-		UserDataWrapper.resetAllUserData(ProjectManager.getInstance().getCurrentProject());
+		ProjectManager manager = ProjectManager.getInstance();
+		if (project != manager.getCurrentProject()) {
+			project = manager.getCurrentProject();
+			manager.setStartScene(manager.getCurrentlyPlayingScene());
+		}
+		Scene startScene = manager.getStartScene();
+		if (scene != startScene) {
+			retireWorld(scene.detachPhysicsWorld());
+			retireWorld(physicsWorld);
+			scene = startScene;
+			manager.setCurrentlyPlayingScene(scene);
+			sprites = new StageSprites(scene.getSpriteList());
+			spritesVersion++;
+			loadGlobalSprites();
+		}
+		UserDataWrapper.resetAllUserData(project);
 
-		for (Scene scene : ProjectManager.getInstance().getCurrentProject().getSceneList()) {
+		for (Scene scene : project.getSceneList()) {
 			for (Sprite sprite : scene.getSpriteList()) {
 				sprite.resetDrawingState();
 			}
@@ -2553,8 +2606,6 @@ public class StageListener implements ApplicationListener {
 		globalScriptsStarted = false;
 		GlobalManager.Companion.setStopSounds(true);
 		GlobalManager.Companion.setSaveScenes(true);
-
-		reloadProject = true;
 	}
 
 	@Override
@@ -2679,6 +2730,7 @@ public class StageListener implements ApplicationListener {
 
 	@Override
 	public void render() {
+		renderThread = Thread.currentThread();
         if (menuPaused || limitedGraphics != null) limitPausedFrameRate();
         long frameStart = System.nanoTime();
         long swapWaitTime = lastRenderEndNs != 0L ? frameStart - lastRenderEndNs : 0L;
@@ -2695,9 +2747,9 @@ public class StageListener implements ApplicationListener {
         long frameUiActTime = 0;
         long mLogicStart = 0;
         long mRebuildEnd = 0;
-        long mBeforeEnd = 0;
+        long beforeUpdateNs = 0;
         long mSceneEnd = 0;
-        long mAfterEnd = 0;
+        long afterUpdateNs = 0;
         long mTilemapEnd = 0;
         long mLoopEnd = 0;
         long mLogicEnd = 0;
@@ -2760,25 +2812,19 @@ public class StageListener implements ApplicationListener {
             }
 
 			if (reloadProject) {
+				prepareProjectReload();
 				SceneFileAction.cancelScene();
 				NetworkEventDelivery.shutdown(this);
 				ParticleManager.getInstance().resetForNewScene();
 				clearBackups();
 				Look.resetDirtyQueues();
 				TouchingSpriteTrigger.invalidateGrid();
-				if (threeDManager != null && threeDManager.isInitialized()) {
-					threeDManager.dispose();
-				}
 
-			try {
-				RenderManager.INSTANCE.initialize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
-				threeDManager = new ThreeDManager();
-				threeDInitScheduled = false;
-				threeDInitFailed = false;
-			} catch (Exception e) {
-				Log.e("StageListener", "INITIALIZE ERROR: " + e);
-			}
-			sceneManager = new SceneManager(threeDManager);
+				try {
+					RenderManager.INSTANCE.initialize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+				} catch (Exception e) {
+					Log.e(TAG, "Render manager initialization failed", e);
+				}
 			setupNeo3DEngine();
 
 				stage.clear();
@@ -2827,7 +2873,7 @@ public class StageListener implements ApplicationListener {
 			}
 
             Look.clearEffectShader(batch);
-            org.catrobat.catroid.content.RenderTextureManager.INSTANCE.renderAllTargets(batch);
+            RenderTextureManager.INSTANCE.renderAllTargets(batch);
 			batch.setProjectionMatrix(camera.combined);
 			shapeRenderer.setProjectionMatrix(camera.combined);
 
@@ -2881,11 +2927,10 @@ public class StageListener implements ApplicationListener {
 				}
 			}
 
-            float deltaTime = Math.min(Gdx.graphics.getDeltaTime(), 0.05f);
-            float timeScale = GlobalManager.Companion.getGameTimeScale();
-            if (timeScale != 1f) {
-                deltaTime *= Math.max(timeScale, 0f);
-            }
+            float elapsed = Gdx.graphics.getDeltaTime();
+            float timeScale = Math.max(GlobalManager.Companion.getGameTimeScale(), 0f);
+            float frameDelta = elapsed * timeScale;
+            float deltaTime = Math.min(elapsed, 0.05f) * timeScale;
 
             if (!paused) {
                 profileLogicStart = System.nanoTime();
@@ -2894,20 +2939,10 @@ public class StageListener implements ApplicationListener {
                 long logicStartTime = System.nanoTime();
                 if (prof) mRebuildEnd = logicStartTime;
 
-                if (hasBeforeUpdateScripts) {
-                    executeBeforeUpdateScripts(deltaTime);
-                }
-                if (prof) mBeforeEnd = System.nanoTime();
-
                 if (sceneManager != null) {
                     sceneManager.update(deltaTime);
                 }
                 if (prof) mSceneEnd = System.nanoTime();
-
-                if (hasAfterUpdateScripts) {
-                    executeAfterUpdateScripts(deltaTime);
-                }
-                if (prof) mAfterEnd = System.nanoTime();
 
                 int steps = Math.max(1, Math.round(deltaActionTimeDivisor));
                 profileSteps = steps;
@@ -2974,18 +3009,15 @@ public class StageListener implements ApplicationListener {
             if (prof) mVmEnd = System.nanoTime();
             if (!finished) {
                 try {
-                    if (!paused) {
-                        if (threeDManager != null && threeDManager.isInitialized()) {
-                            threeDManager.update(deltaTime);
-                        }
+                    if (!paused && threeDManager != null && threeDManager.isInitialized()) {
+                        threeDManager.update(frameDelta);
                     }
-                    try {
-						if (threeDManager != null && threeDManager.isInitialized()) {
-							threeDManager.render();
-						}
-                    } catch (Exception e) {
-						Log.e("3DRENDER", "ERROR: " + e);
+                    if (!paused && hasBeforeUpdateScripts) {
+                        long start = prof ? System.nanoTime() : 0L;
+                        executeBeforeUpdateScripts(frameDelta);
+                        if (prof) beforeUpdateNs = System.nanoTime() - start;
                     }
+                    renderMain3D();
                     if (BuildConfig.FEATURE_NEO3D_ENABLED
                             && neo3DSceneId != null && !paused && Neo3DFacade.isReady()) {
                         try {
@@ -3125,6 +3157,11 @@ public class StageListener implements ApplicationListener {
 			}
 
 			cameraPositioner.updateCameraPositionForFocusedSprite();
+			if (!finished && !paused && hasAfterUpdateScripts) {
+				long start = prof ? System.nanoTime() : 0L;
+				executeAfterUpdateScripts(frameDelta);
+				if (prof) afterUpdateNs = System.nanoTime() - start;
+			}
 			releaseRetiredWorlds();
 		} catch (Exception e) {
 						Log.e("RENDER_CRASH", "Fatal error during render loop", e);
@@ -3154,10 +3191,10 @@ public class StageListener implements ApplicationListener {
         if (prof) {
             profileSections[PerformanceTracker.SECTION_PRE_LOGIC] = profDiff(mLogicStart, frameStart);
             profileSections[PerformanceTracker.SECTION_REBUILD_CACHES] = profDiff(mRebuildEnd, mLogicStart);
-            profileSections[PerformanceTracker.SECTION_BEFORE_UPDATE] = profDiff(mBeforeEnd, mRebuildEnd);
-            profileSections[PerformanceTracker.SECTION_SCENE_UPDATE] = profDiff(mSceneEnd, mBeforeEnd);
-            profileSections[PerformanceTracker.SECTION_AFTER_UPDATE] = profDiff(mAfterEnd, mSceneEnd);
-            profileSections[PerformanceTracker.SECTION_TILEMAP_PREP] = profDiff(mTilemapEnd, mAfterEnd);
+            profileSections[PerformanceTracker.SECTION_BEFORE_UPDATE] = beforeUpdateNs;
+            profileSections[PerformanceTracker.SECTION_SCENE_UPDATE] = profDiff(mSceneEnd, mRebuildEnd);
+            profileSections[PerformanceTracker.SECTION_AFTER_UPDATE] = afterUpdateNs;
+            profileSections[PerformanceTracker.SECTION_TILEMAP_PREP] = profDiff(mTilemapEnd, mSceneEnd);
             profileSections[PerformanceTracker.SECTION_PHYSICS] = framePhysicsTime;
             profileSections[PerformanceTracker.SECTION_STAGE_ACT] = frameStageActTime;
             profileSections[PerformanceTracker.SECTION_UI_ACT] = frameUiActTime;
@@ -3165,13 +3202,13 @@ public class StageListener implements ApplicationListener {
             profileSections[PerformanceTracker.SECTION_LOOP_MISC] = loopMisc > 0 ? loopMisc : 0L;
             profileSections[PerformanceTracker.SECTION_LOGIC_TAIL] = profDiff(mLogicEnd, mLoopEnd);
             profileSections[PerformanceTracker.SECTION_VM_DRAW] = profDiff(mVmEnd, mVmStart);
-            profileSections[PerformanceTracker.SECTION_THREE_D] = profDiff(mThreeDEnd, mVmEnd);
+            profileSections[PerformanceTracker.SECTION_THREE_D] = Math.max(0L, profDiff(mThreeDEnd, mVmEnd) - beforeUpdateNs);
             profileSections[PerformanceTracker.SECTION_PATHFINDING] = profDiff(mPathEnd, mThreeDEnd);
             profileSections[PerformanceTracker.SECTION_CAMERA] = profDiff(mCameraEnd, mPathEnd);
             profileSections[PerformanceTracker.SECTION_STAGE_DRAW] = profDiff(mStageDrawEnd, mCameraEnd);
             profileSections[PerformanceTracker.SECTION_LIGHTS] = profDiff(mLightsEnd, mStageDrawEnd);
             profileSections[PerformanceTracker.SECTION_UI_DRAW] = profDiff(mUiEnd, mLightsEnd);
-            profileSections[PerformanceTracker.SECTION_TAIL] = profDiff(endRender, mTailStart);
+            profileSections[PerformanceTracker.SECTION_TAIL] = Math.max(0L, profDiff(endRender, mTailStart) - afterUpdateNs);
             if (stage != null && stage.getActors() != null) {
                 profileActors = stage.getActors().size;
             }
@@ -3189,6 +3226,21 @@ public class StageListener implements ApplicationListener {
                 profileSprites,
                 profileClones
         );
+	}
+
+	private void renderMain3D() {
+		if (threeDManager == null || !threeDManager.isInitialized()
+				|| !RenderTextureManager.INSTANCE.isMain3DRenderEnabled()) {
+			return;
+		}
+		try {
+			Gdx.gl.glViewport(0, 0, Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+			threeDManager.render();
+		} catch (Exception e) {
+			Log.e(TAG, "3D render failed", e);
+		} finally {
+			if (viewPort != null) viewPort.apply();
+		}
 	}
 
     private void printPhysicsLabelOnScreen() {
@@ -3474,9 +3526,6 @@ public class StageListener implements ApplicationListener {
 			this.finish();
 		}
 
-		if (threeDManager != null && threeDManager.isInitialized()) {
-			threeDManager.dispose();
-		}
 		teardownNeo3DEngine();
 
 		StageActivity stageActivity = StageActivity.activeStageActivity.get();
@@ -3516,7 +3565,6 @@ public class StageListener implements ApplicationListener {
 
 		GlobalShaderManager.INSTANCE.dispose();
 		GlobalShaderManager.INSTANCE.clear();
-        org.catrobat.catroid.content.RenderTextureManager.INSTANCE.clearAll();
 
 		SoundCacheManager.getInstance().release();
 
@@ -3559,6 +3607,8 @@ public class StageListener implements ApplicationListener {
 		} catch (Throwable t) {
 			Log.e("StageListener", "Error during stage teardown; ignored to prevent app crash on exit", t);
 		} finally {
+			renderThread = null;
+			releaseProjectRendering();
 			Look.resetDirtyQueues();
 			TouchingSpriteTrigger.invalidateGrid();
 		}
@@ -3794,7 +3844,6 @@ public class StageListener implements ApplicationListener {
 
 		boolean paused;
 		boolean finished;
-		boolean reloadProject;
 		boolean flashState;
 		long timeToVibrate;
 
@@ -3827,7 +3876,6 @@ public class StageListener implements ApplicationListener {
 
 		backup.paused = paused;
 		backup.finished = finished;
-		backup.reloadProject = reloadProject;
 		backup.flashState = cameraManager != null && cameraManager.getFlashOn();
 		if (backup.flashState) {
 			cameraManager.disableFlash();
@@ -3885,7 +3933,6 @@ public class StageListener implements ApplicationListener {
 
 		paused = backup.paused;
 		finished = backup.finished;
-		reloadProject = backup.reloadProject;
 		if (backup.flashState && cameraManager != null) {
 			cameraManager.enableFlash();
 		}

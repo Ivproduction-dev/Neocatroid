@@ -12,6 +12,8 @@ public class CastRayAction extends TemporalAction {
     public Formula rayName;
     public Formula fromX, fromY, fromZ;
     public Formula dirX, dirY, dirZ;
+    private final Vector3 from = new Vector3();
+    private final Vector3 dir = new Vector3();
 
     @Override
     protected void update(float percent) {
@@ -25,13 +27,13 @@ public class CastRayAction extends TemporalAction {
             String name = rayName.interpretString(scope);
             if (name.isEmpty()) return;
 
-            Vector3 from = new Vector3(
+            from.set(
                     fromX.interpretFloat(scope),
                     fromY.interpretFloat(scope),
                     fromZ.interpretFloat(scope)
             );
 
-            Vector3 dir = new Vector3(
+            dir.set(
                     dirX.interpretFloat(scope),
                     dirY.interpretFloat(scope),
                     dirZ.interpretFloat(scope)

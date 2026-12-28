@@ -114,7 +114,6 @@ import org.mozilla.javascript.ContextFactory;
 import android.util.Log;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.math.Vector3;
 import com.danvexteam.lunoscript_annotations.LunoClass;
 
 @LunoClass
@@ -859,8 +858,7 @@ public class FormulaElement implements Serializable {
             case GET_3D_POSITION_X: {
                 ThreeDManager manager = getThreeDManager();
                 if (manager == null) return 0.0;
-                Vector3 pos = manager.getPosition(String.valueOf(arg0));
-                return (pos != null) ? pos.x : 0.0;
+                return (double) manager.getPositionX(String.valueOf(arg0));
             }
             case PT_ARGMAX:
                 return MLBridge.nativeArgMax(String.valueOf(arg0));
@@ -1052,11 +1050,11 @@ public class FormulaElement implements Serializable {
                 return MLBridge.nativeGetValueND(String.valueOf(arg0), String.valueOf(arg1));
             case INTERSECT_LIST: {
                 ThreeDManager manager = getThreeDManager();
-                return manager != null ? manager.getIntersectionCollisionsList(String.valueOf(arg0)) : "";
+                return manager != null ? manager.getIntersectionCollisionsList(String.valueOf(arg0)) : 0.0;
             }
             case COLLISION_LIST: {
                 ThreeDManager manager = getThreeDManager();
-                return manager != null ? manager.getPhysicsCollisionsList(String.valueOf(arg0)) : "";
+                return manager != null ? manager.getPhysicsCollisionsList(String.valueOf(arg0)) : 0.0;
             }
             case DELTA: {
                 ThreeDManager manager = getThreeDManager();
@@ -1078,27 +1076,25 @@ public class FormulaElement implements Serializable {
             }
             case GET_CAMERA_ROTATION_YAW: {
                 ThreeDManager manager = getThreeDManager();
-                return (manager != null) ? (double) manager.getCameraRotation().y : 0.0;
+                return (manager != null) ? (double) manager.getCameraYaw() : 0.0;
             }
             case GET_CAMERA_ROTATION_PITCH: {
                 ThreeDManager manager = getThreeDManager();
-                return (manager != null) ? (double) manager.getCameraRotation().x : 0.0;
+                return (manager != null) ? (double) manager.getCameraPitch() : 0.0;
             }
             case GET_CAMERA_ROTATION_ROLL: {
                 ThreeDManager manager = getThreeDManager();
-                return (manager != null) ? (double) manager.getCameraRotation().z : 0.0;
+                return (manager != null) ? (double) manager.getCameraRoll() : 0.0;
             }
             case GET_3D_POSITION_Y: {
                 ThreeDManager manager = getThreeDManager();
                 if (manager == null) return 0.0;
-                Vector3 pos = manager.getPosition(String.valueOf(arg0));
-                return (pos != null) ? pos.y : 0.0;
+                return (double) manager.getPositionY(String.valueOf(arg0));
             }
             case GET_3D_POSITION_Z: {
                 ThreeDManager manager = getThreeDManager();
                 if (manager == null) return 0.0;
-                Vector3 pos = manager.getPosition(String.valueOf(arg0));
-                return (pos != null) ? pos.z : 0.0;
+                return (double) manager.getPositionZ(String.valueOf(arg0));
             }
             case GET_CAMERA_POS_X: {
                 ThreeDManager manager = getThreeDManager();
@@ -1127,44 +1123,37 @@ public class FormulaElement implements Serializable {
             case GET_3D_ROTATION_YAW: {
                 ThreeDManager manager = getThreeDManager();
                 if (manager == null) return 0.0;
-                Vector3 rot = manager.getRotation(String.valueOf(arg0));
-                return (rot != null) ? rot.y : 0.0;
+                return (double) manager.getRotationYaw(String.valueOf(arg0));
             }
             case GET_3D_ROTATION_PITCH: {
                 ThreeDManager manager = getThreeDManager();
                 if (manager == null) return 0.0;
-                Vector3 rot = manager.getRotation(String.valueOf(arg0));
-                return (rot != null) ? rot.x : 0.0;
+                return (double) manager.getRotationPitch(String.valueOf(arg0));
             }
             case GET_3D_ROTATION_ROLL: {
                 ThreeDManager manager = getThreeDManager();
                 if (manager == null) return 0.0;
-                Vector3 rot = manager.getRotation(String.valueOf(arg0));
-                return (rot != null) ? rot.z : 0.0;
+                return (double) manager.getRotationRoll(String.valueOf(arg0));
             }
             case GET_3D_SCALE_X: {
                 ThreeDManager manager = getThreeDManager();
                 if (manager == null) return 0.0;
-                Vector3 scale = manager.getScale(String.valueOf(arg0));
-                return (scale != null) ? scale.x : 0.0;
+                return (double) manager.getScaleX(String.valueOf(arg0));
             }
             case GET_3D_SCALE_Y: {
                 ThreeDManager manager = getThreeDManager();
                 if (manager == null) return 0.0;
-                Vector3 scale = manager.getScale(String.valueOf(arg0));
-                return (scale != null) ? scale.y : 0.0;
+                return (double) manager.getScaleY(String.valueOf(arg0));
             }
             case GET_3D_SCALE_Z: {
                 ThreeDManager manager = getThreeDManager();
                 if (manager == null) return 0.0;
-                Vector3 scale = manager.getScale(String.valueOf(arg0));
-                return (scale != null) ? scale.z : 0.0;
+                return (double) manager.getScaleZ(String.valueOf(arg0));
             }
             case GET_3D_DISTANCE: {
                 ThreeDManager manager = getThreeDManager();
                 if (manager == null) return 0.0;
-                Float dist = manager.getDistance(String.valueOf(arg0), String.valueOf(arg1));
-                return (dist != null) ? dist : 0.0;
+                return (double) manager.distanceBetween(String.valueOf(arg0), String.valueOf(arg1));
             }
             case RAY_DID_HIT2: {
                 Scene scene = ProjectManager.getInstance().getCurrentlyPlayingScene();

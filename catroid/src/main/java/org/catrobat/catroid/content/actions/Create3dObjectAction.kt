@@ -1,12 +1,9 @@
 package org.catrobat.catroid.content.actions
 
-import android.util.Log
 import com.badlogic.gdx.scenes.scene2d.Action
 import org.catrobat.catroid.content.Scope
 import org.catrobat.catroid.formulaeditor.Formula
 import org.catrobat.catroid.stage.StageActivity
-import java.io.File
-
 
 class Create3dObjectAction : Action() {
     var scope: Scope? = null
@@ -15,21 +12,29 @@ class Create3dObjectAction : Action() {
 
     private var started = false
     private var finished = false
+    private var generation = 0L
 
     override fun act(delta: Float): Boolean {
-        if (!started) {
-            started = true
-            try {
-                create()
-            } finally {
-                finished = true
-            }
+        if (started) return finished
+        val listener = StageActivity.getActiveStageListener() ?: return true
+        val engine = listener.threeDManager ?: return listener.isThreeDInitializationFailed
+        val id = objectId?.interpretString(scope).orEmpty()
+        val name = modelPath?.interpretString(scope).orEmpty()
+        if (id.isEmpty() || name.isEmpty()) return true
+
+        val file = scope?.project?.getFile(name)
+        val path = if (file != null && file.isFile) file.absolutePath else name
+        started = true
+        val request = generation
+        engine.createObjectAsync(id, path) {
+            if (generation == request) finished = true
         }
         return finished
     }
 
     override fun restart() {
         super.restart()
+        generation++
         started = false
         finished = false
     }
@@ -39,33 +44,5 @@ class Create3dObjectAction : Action() {
         scope = null
         objectId = null
         modelPath = null
-        started = false
-        finished = false
-    }
-
-    private fun create() {
-        val threeDManager = StageActivity.activeStageActivity.get()?.stageListener?.threeDManager ?: return
-
-        val id = objectId?.interpretString(scope) ?: return
-        val modelFileName = modelPath?.interpretString(scope) ?: return
-
-        if (id.isEmpty() || modelFileName.isEmpty()) {
-            return
-        }
-
-        val project = scope?.project ?: return
-        val projectModelFile = project.getFile(modelFileName)
-        val modelFile = if (projectModelFile != null && projectModelFile.exists()) {
-            projectModelFile
-        } else {
-            File(modelFileName).takeIf { it.isAbsolute && it.exists() }
-        }
-
-        if (modelFile == null || !modelFile.exists()) {
-            return
-        }
-
-        Log.d("3D", modelFile.absolutePath)
-        threeDManager.createObject(id, modelFile.absolutePath)
     }
 }
