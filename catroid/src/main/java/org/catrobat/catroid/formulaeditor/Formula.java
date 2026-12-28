@@ -34,6 +34,7 @@ import org.jetbrains.annotations.NotNull;
 import java.io.Serializable;
 import java.util.Set;
 
+import static org.catrobat.catroid.formulaeditor.common.FormulaElementOperations.normalizeDegeneratedDoubleValues;
 import static org.catrobat.catroid.utils.NumberFormats.trimTrailingCharacters;
 
 import com.danvexteam.lunoscript_annotations.LunoClass;
@@ -138,7 +139,7 @@ public class Formula implements Serializable {
             } catch (Exception ignored) {
             }
         } else if (number == ElementType.STRING) {
-            cachedStringValue = s;
+            cachedStringValue = trimTrailingCharacters(s);
             cachedStringRootValue = s;
             cachedStringValid = true;
             cachedStringFromInit = true;
@@ -151,7 +152,7 @@ public class Formula implements Serializable {
         internFormula = new InternFormula(formulaTree.getInternTokenList());
 
         try {
-            cachedNumberValue = -Double.valueOf(value);
+            cachedNumberValue = (Double) normalizeDegeneratedDoubleValues(-Double.valueOf(value));
             cachedNumberRootType = ElementType.OPERATOR;
             cachedNumberRootValue = formulaTree.getRawValue();
             cachedNumberChild = formulaTree.rightChild;
@@ -260,16 +261,12 @@ public class Formula implements Serializable {
 		if (o instanceof Integer) {
 			return ((Integer) o).doubleValue();
 		}
-		try {
-			return Double.valueOf(String.valueOf(o));
-		} catch (NumberFormatException e) {
-			return 0.0;
-		}
+		return Double.valueOf(String.valueOf(o));
 	}
 
 	private Double assertNotNaN(Double doubleReturnValue) throws InterpretationException {
-		if (doubleReturnValue.isNaN() || doubleReturnValue.isInfinite()) {
-			throw new InterpretationException("NaN/Infinity in interpretDouble()");
+		if (doubleReturnValue.isNaN()) {
+			throw new InterpretationException("NaN in interpretDouble()");
 		}
 		return doubleReturnValue;
 	}
@@ -302,6 +299,10 @@ public class Formula implements Serializable {
 
 	public Object interpretObject(Scope scope) {
 		return formulaTree.interpretRecursive(scope);
+	}
+
+	public Object interpretObjectForLuno(Scope scope) {
+		return FormulaLunoBridge.interpretArgument(formulaTree, scope);
 	}
 
 	public void setRoot(FormulaElement formula) {
@@ -345,7 +346,7 @@ public class Formula implements Serializable {
             try {
                 parsedValue = Double.valueOf(formulaTree.getRawValue());
             } catch (NumberFormatException e) {
-                parsedValue = 0.0;
+                parsedValue = Double.NaN;
             }
             cachedNumberValue = parsedValue;
             cachedNumberRootType = ElementType.NUMBER;
@@ -363,7 +364,7 @@ public class Formula implements Serializable {
                 && formulaTree.rightChild.getRawValue() != null) {
             double parsedValue;
             try {
-                parsedValue = -Double.valueOf(formulaTree.rightChild.getRawValue());
+                parsedValue = (Double) normalizeDegeneratedDoubleValues(-Double.valueOf(formulaTree.rightChild.getRawValue()));
             } catch (NumberFormatException e) {
                 parsedValue = Double.NaN;
             }
@@ -392,9 +393,7 @@ public class Formula implements Serializable {
             return cachedStringValue;
         }
         String rawValue = formulaTree.getRawValue();
-        String processedValue = rawValue != null && rawValue.contains("..")
-                ? rawValue.replace("..", "") : rawValue;
-        cachedStringValue = trimTrailingCharacters(processedValue);
+        cachedStringValue = trimTrailingCharacters(rawValue);
         cachedStringRootValue = rawValue;
         cachedStringValid = true;
         cachedStringFromInit = false;

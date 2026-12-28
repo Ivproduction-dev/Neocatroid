@@ -136,7 +136,6 @@ public class FormulaElement implements Serializable {
     private transient ElementType cachedResolvedType = null;
     private transient Object cachedResolvedObject = null;
     private transient boolean cachedResolvedValid = false;
-    private transient boolean cachedNumberParseFailed = false;
 
     private static org.luaj.vm2.Globals luaGlobals = null;
     private static long cpuPrevTotal = 0;
@@ -497,9 +496,6 @@ public class FormulaElement implements Serializable {
     }
 
     private Object rawInterpretRecursive(Scope scope) {
-        if (scope == null) {
-            return FALSE;
-        }
         if (org.catrobat.catroid.utils.PerformanceTracker.enabled) {
             org.catrobat.catroid.utils.PerformanceTracker.formulaEvaluations.incrementAndGet();
         }
@@ -511,35 +507,25 @@ public class FormulaElement implements Serializable {
                 }
                 return rightChild != null ? rightChild.interpretRecursive(scope) : 0.0;
             case NUMBER:
-                if (isResolvedCacheHit()) {
-                    return cachedNumberParseFailed ? value : cachedResolvedObject;
-                }
-                try {
-                    Double parsedValue = Double.valueOf(value);
-                    cachedNumberParseFailed = false;
-                    storeResolved(parsedValue);
-                    return parsedValue;
-                } catch (NumberFormatException e) {
-                    cachedNumberParseFailed = true;
-                    storeResolved(null);
-                    return value;
-                }
             case STRING:
-                if (!isResolvedCacheHit()) {
-                    storeResolved(value != null && value.contains("..") ? value.replace("..", "") : value);
-                }
-                return cachedResolvedObject;
+                return value;
             case OPERATOR:
                 return tryInterpretOperator(scope, value);
             case FUNCTION:
                 return interpretFunction(value, scope);
             case SENSOR:
+                Sensors sensor = resolveSensor();
+                if (sensor == Sensors.STAGE_WIDTH || sensor == Sensors.STAGE_HEIGHT
+                        || sensor == Sensors.SPEECH_RECOGNITION_LANGUAGE) {
+                    return SensorHandler.getSensorValue(sensor);
+                }
+                if (scope == null) return FALSE;
                 ProjectManager pm1 = ProjectManager.getInstance();
                 Scene currentlyEditedScene = pm1 != null ? pm1.getCurrentlyEditedScene() : null;
                 Project currentProject = pm1 != null ? pm1.getCurrentProject() : null;
                 Sprite sprite = scope.getSprite();
                 if (sprite == null) return 0.0;
-                return interpretSensor(sprite, currentlyEditedScene, currentProject, resolveSensor());
+                return interpretSensor(sprite, currentlyEditedScene, currentProject, sensor);
             case USER_VARIABLE:
                 if (cachedUserVariable == null || cachedScope != scope || (cachedScope != null && cachedScope.getSprite() != scope.getSprite())) {
                     cachedUserVariable = UserDataWrapper.getUserVariable(value, scope);
@@ -555,12 +541,14 @@ public class FormulaElement implements Serializable {
                 return interpretUserList(cachedUserList);
 
             case USER_DEFINED_BRICK_INPUT:
+                if (scope == null) return FALSE;
                 if (cachedBrickInput == null || cachedSequence != scope.getSequence()) {
                     cachedBrickInput = UserDataWrapper.getUserDefinedBrickInput(value, scope.getSequence());
                     cachedSequence = scope.getSequence();
                 }
                 return interpretUserDefinedBrickInput(cachedBrickInput);
             case COLLISION_FORMULA:
+                if (scope == null) return FALSE;
                 ProjectManager pm2 = ProjectManager.getInstance();
                 Scene currentlyPlayingScene = pm2 != null ? pm2.getCurrentlyPlayingScene() : null;
                 StageListener stageListener = StageActivity.getActiveStageListener();
@@ -590,10 +578,10 @@ public class FormulaElement implements Serializable {
             CustomFormula customFormula = CustomFormulaManager.INSTANCE.getFormulaByUniqueName(name);
             if (customFormula != null) {
                 List<Object> actualArguments = new ArrayList<>();
-                if (leftChild != null) actualArguments.add(tryInterpretRecursive(leftChild, scope));
-                if (rightChild != null) actualArguments.add(tryInterpretRecursive(rightChild, scope));
+                if (leftChild != null) actualArguments.add(FormulaLunoBridge.interpretArgument(leftChild, scope));
+                if (rightChild != null) actualArguments.add(FormulaLunoBridge.interpretArgument(rightChild, scope));
                 for (int i = 0; i < additionalChildren.size(); i++) {
-                    actualArguments.add(tryInterpretRecursive(additionalChildren.get(i), scope));
+                    actualArguments.add(FormulaLunoBridge.interpretArgument(additionalChildren.get(i), scope));
                 }
                 return interpretCustomLunoFunction(customFormula, actualArguments, scope);
             } else {
@@ -603,9 +591,6 @@ public class FormulaElement implements Serializable {
     }
 
     private Object interpretFunction(Functions function, Scope scope) {
-        if (scope == null) {
-            return FALSE;
-        }
         if (function == Functions.IF_THEN_ELSE) {
             Double condition = convertArgumentToDouble(tryInterpretRecursive(leftChild, scope));
 
@@ -2403,20 +2388,33 @@ public class FormulaElement implements Serializable {
                 }
                 Double val0 = convertArgumentToDouble(arg0);
                 Double val1 = convertArgumentToDouble(arg1);
-                double d0 = (val0 != null) ? val0 : 0.0;
-                double d1 = (val1 != null) ? val1 : 0.0;
                 if (arg2 == null) {
-                    return formulaFunction.execute(d0, d1);
+                    return formulaFunction.execute(val0, val1);
                 } else {
                     Double val2 = convertArgumentToDouble(arg2);
-                    double d2 = (val2 != null) ? val2 : 0.0;
-                    return formulaFunction.execute(d0, d1, d2);
+                    return formulaFunction.execute(val0, val1, val2);
                 }
             }
         }
 
         Double val0 = convertArgumentToDouble(arg0);
         Double val1 = convertArgumentToDouble(arg1);
+        if (val0 == null && function != Functions.PI && function != Functions.TRUE && function != Functions.FALSE) {
+            return FALSE;
+        }
+        switch (function) {
+            case ARCTAN2:
+            case ROUNDTO:
+            case POWER:
+            case MAX:
+            case MIN:
+            case MOD:
+            case RAND:
+                if (val1 == null) return FALSE;
+                break;
+            default:
+                break;
+        }
         double d0 = (val0 != null) ? val0 : 0.0;
         double d1 = (val1 != null) ? val1 : 0.0;
         double d2 = 0.0;
@@ -2523,12 +2521,15 @@ public class FormulaElement implements Serializable {
     }
 
     private Object interpretFunctionIndexOfItem(Object left, Scope scope) {
-        if (rightChild != null && rightChild.getElementType() == ElementType.USER_LIST) {
-            UserList userList = UserDataWrapper.getUserList(rightChild.value, scope);
-            if (userList == null) {
-                return 0.0;
+        UserList userList = getUserListOfChild(rightChild, scope);
+        if (userList == null || left == null) {
+            return FALSE;
+        }
+        List<Object> items = userList.getValue();
+        for (int i = 0; i < items.size(); i++) {
+            if (interpretOperatorEqual(items.get(i), left)) {
+                return (double) (i + 1);
             }
-            return (double) (userList.getIndexOf(left) + 1);
         }
         return FALSE;
     }
@@ -2600,8 +2601,10 @@ public class FormulaElement implements Serializable {
         UserList userList = listArg instanceof UserList ? (UserList) listArg : getUserListOfChild(leftChild, scope);
         if (userList == null) return "";
         List<Object> list = userList.getValue();
-        int start = (startArg instanceof Number) ? ((Number) startArg).intValue() - 1 : 0;
-        int end = (endArg instanceof Number) ? ((Number) endArg).intValue() : list.size();
+        Double startValue = convertArgumentToDouble(startArg);
+        Double endValue = convertArgumentToDouble(endArg);
+        int start = startValue != null ? startValue.intValue() - 1 : 0;
+        int end = endValue != null ? endValue.intValue() : list.size();
         start = Math.max(0, Math.min(start, list.size()));
         end = Math.max(start, Math.min(end, list.size()));
         StringBuilder sb = new StringBuilder();
@@ -2675,9 +2678,9 @@ public class FormulaElement implements Serializable {
     }
 
     private String interpretFunctionRgbToHex(Object rArg, Object gArg, Object bArg) {
-        int r = (rArg instanceof Number) ? ((Number) rArg).intValue() : 0;
-        int g = (gArg instanceof Number) ? ((Number) gArg).intValue() : 0;
-        int b = (bArg instanceof Number) ? ((Number) bArg).intValue() : 0;
+        int r = rArg != null ? tryParseIntFromObject(rArg) : 0;
+        int g = gArg != null ? tryParseIntFromObject(gArg) : 0;
+        int b = bArg != null ? tryParseIntFromObject(bArg) : 0;
         r = Math.max(0, Math.min(255, r));
         g = Math.max(0, Math.min(255, g));
         b = Math.max(0, Math.min(255, b));
@@ -3390,11 +3393,6 @@ public class FormulaElement implements Serializable {
             return concatToString(leftObject) + concatToString(rightObject);
         }
 
-        if (operator == Operators.PLUS
-                && (leftObject instanceof String || rightObject instanceof String)) {
-            return String.valueOf(leftObject) + String.valueOf(rightObject);
-        }
-
         if (operator == Operators.EQUAL) {
             return booleanToDouble(interpretOperatorEqual(leftObject, rightObject));
         }
@@ -3403,33 +3401,34 @@ public class FormulaElement implements Serializable {
             return booleanToDouble(!(interpretOperatorEqual(leftObject, rightObject)));
         }
 
-        double leftValue = leftObject instanceof Double ? (Double) leftObject : tryInterpretDoubleValue(leftObject);
-        double rightValue = rightObject instanceof Double ? (Double) rightObject : tryInterpretDoubleValue(rightObject);
-
-        double left = !Double.isNaN(leftValue) ? leftValue : 0.0;
-        double right = !Double.isNaN(rightValue) ? rightValue : 0.0;
+        double left = tryInterpretDoubleValue(leftObject);
+        double right = tryInterpretDoubleValue(rightObject);
+        boolean atLeastOneIsNaN = Double.isNaN(left) || Double.isNaN(right);
+        BigDecimal leftDecimal = BigDecimal.valueOf(Double.isFinite(left) ? left : 0d);
+        BigDecimal rightDecimal = BigDecimal.valueOf(Double.isFinite(right) ? right : 0d);
 
         switch (operator) {
             case PLUS:
-                return left + right;
+                return atLeastOneIsNaN ? Double.NaN : leftDecimal.add(rightDecimal, MathContext.DECIMAL128).doubleValue();
             case MINUS:
-                return left - right;
+                return atLeastOneIsNaN ? Double.NaN : leftDecimal.subtract(rightDecimal, MathContext.DECIMAL128).doubleValue();
             case MULT:
-                return left * right;
+                return atLeastOneIsNaN ? Double.NaN : leftDecimal.multiply(rightDecimal, MathContext.DECIMAL128).doubleValue();
             case DIVIDE:
-                return (right == 0.0) ? 0.0 : (left / right);
+                return atLeastOneIsNaN || rightDecimal.signum() == 0 ? Double.NaN
+                        : leftDecimal.divide(rightDecimal, MathContext.DECIMAL128).doubleValue();
             case MOD:
-                return (right == 0.0) ? 0.0 : (left % right);
+                return atLeastOneIsNaN ? Double.NaN : (right == 0.0 ? 0.0 : left % right);
             case POW:
-                return Math.pow(left, right);
+                return atLeastOneIsNaN ? Double.NaN : Math.pow(leftDecimal.doubleValue(), rightDecimal.doubleValue());
             case GREATER_THAN:
-                return booleanToDouble(left > right);
+                return booleanToDouble(Double.compare(left, right) > 0);
             case GREATER_OR_EQUAL:
-                return booleanToDouble(left >= right);
+                return booleanToDouble(Double.compare(left, right) >= 0);
             case SMALLER_THAN:
-                return booleanToDouble(left < right);
+                return booleanToDouble(Double.compare(left, right) < 0);
             case SMALLER_OR_EQUAL:
-                return booleanToDouble(left <= right);
+                return booleanToDouble(Double.compare(left, right) <= 0);
             case LOGICAL_AND:
                 return booleanToDouble(left != FALSE && right != FALSE);
             case LOGICAL_OR:

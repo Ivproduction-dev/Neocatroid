@@ -132,13 +132,6 @@ public class InternFormulaParser {
 	}
 
 	private void normalizeConcatOperatorTokens() {
-		for (int i = 0; i < internTokensToParse.size(); i++) {
-			InternToken token = internTokensToParse.get(i);
-			if (token.isString() && "..".equals(token.getTokenStringValue())) {
-				internTokensToParse.set(i, new InternToken(InternTokenType.OPERATOR, Operators.CONCAT.name()));
-			}
-		}
-
 		int i = 0;
 		while (i < internTokensToParse.size()) {
 			InternToken token = internTokensToParse.get(i);

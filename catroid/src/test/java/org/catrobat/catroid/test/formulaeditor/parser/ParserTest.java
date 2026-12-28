@@ -65,6 +65,8 @@ public class ParserTest {
 		FormulaEditorTestUtil.testSingleToken(InternTokenType.STRING, ".", ".", null);
 		FormulaEditorTestUtil.testSingleToken(InternTokenType.STRING, ".1", ".1", null);
 		FormulaEditorTestUtil.testSingleToken(InternTokenType.STRING, "1.1.1", "1.1.1", null);
+		FormulaEditorTestUtil.testSingleToken(InternTokenType.STRING, "a..b", "a..b", null);
+		FormulaEditorTestUtil.testSingleToken(InternTokenType.STRING, "..", "..", null);
 		FormulaEditorTestUtil.testSingleToken(InternTokenType.STRING, "\"o.o\"", "\"o.o\"", null);
 		FormulaEditorTestUtil.testSingleToken(InternTokenType.STRING, "\'^_^\'", "\'^_^\'", null);
 	}

@@ -48,11 +48,12 @@ import org.catrobat.catroid.camera.Position;
 import org.catrobat.catroid.camera.VisualDetectionHandler;
 import org.catrobat.catroid.cast.CastManager;
 import org.catrobat.catroid.common.CatroidService;
-import org.catrobat.catroid.common.ScreenValues;
 import org.catrobat.catroid.common.ServiceProvider;
 import org.catrobat.catroid.content.LocalServer;
 import org.catrobat.catroid.content.NetworkUtils;
+import org.catrobat.catroid.content.Project;
 import org.catrobat.catroid.content.VolumeManager;
+import org.catrobat.catroid.content.XmlHeader;
 import org.catrobat.catroid.devices.arduino.phiro.Phiro;
 import org.catrobat.catroid.devices.mindstorms.ev3.LegoEV3;
 import org.catrobat.catroid.devices.mindstorms.nxt.LegoNXT;
@@ -336,6 +337,16 @@ public final class SensorHandler implements SensorEventListener, SensorCustomEve
 
 	@NonNull
 	public static Object getSensorValue(Sensors sensor) {
+		if (sensor == Sensors.SPEECH_RECOGNITION_LANGUAGE) {
+			return listeningLanguageSensor != null ? listeningLanguageSensor : "";
+		}
+		if (sensor == Sensors.STAGE_WIDTH || sensor == Sensors.STAGE_HEIGHT) {
+			ProjectManager projectManager = ProjectManager.getInstance();
+			Project project = projectManager != null ? projectManager.getCurrentProject() : null;
+			XmlHeader header = project != null ? project.getXmlHeader() : null;
+			if (header == null) return 0d;
+			return (double) (sensor == Sensors.STAGE_WIDTH ? header.virtualScreenWidth : header.virtualScreenHeight);
+		}
 		if (instance == null || instance.sensorManager == null) {
 			return 0d;
 		}
@@ -508,14 +519,8 @@ public final class SensorHandler implements SensorEventListener, SensorCustomEve
 				return String.valueOf(NfcHandler.getLastNfcTagMessage());
 			case NFC_TAG_ID:
 				return String.valueOf(NfcHandler.getLastNfcTagId());
-			case SPEECH_RECOGNITION_LANGUAGE:
-				return (listeningLanguageSensor != null) ? listeningLanguageSensor : java.util.Locale.getDefault().getLanguage();
 			case USER_LANGUAGE:
 				return userLocaleTag;
-			case STAGE_WIDTH:
-				return (double) ScreenValues.currentScreenResolution.getWidth();
-			case STAGE_HEIGHT:
-				return (double) ScreenValues.currentScreenResolution.getHeight();
 
 		case MICRO:
 			Integer volume = VolumeManager.Companion.getVolume();

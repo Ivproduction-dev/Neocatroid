@@ -67,11 +67,13 @@ object FormulaElementOperations {
 
     @JvmStatic
     fun interpretOperatorEqual(left: Any, right: Any): Boolean {
-        if (left is Double && right is Double) {
-            return equalsDoubleIEEE754(left, right)
+        val leftValue = if (left is Boolean) Conversions.booleanToDouble(left) else left
+        val rightValue = if (right is Boolean) Conversions.booleanToDouble(right) else right
+        if (leftValue is Double && rightValue is Double) {
+            return equalsDoubleIEEE754(leftValue, rightValue)
         }
-        val leftString = left.toString()
-        val rightString = right.toString()
+        val leftString = leftValue.toString()
+        val rightString = rightValue.toString()
         if (leftString == rightString) return true
         val a = leftString.toDoubleOrNull() ?: return false
         val b = rightString.toDoubleOrNull() ?: return false
@@ -80,19 +82,8 @@ object FormulaElementOperations {
 
     @JvmStatic
     fun listContains(items: List<*>, needle: Any): Boolean {
-        val text = needle.toString()
-        val number = if (needle is Double) needle else text.toDoubleOrNull()
         for (item in items) {
-            if (number == null) {
-                if (item.toString() == text) return true
-                continue
-            }
-            val candidate = when (item) {
-                is Int -> item.toDouble()
-                is Double -> item
-                else -> item.toString().toDoubleOrNull() ?: continue
-            }
-            if (equalsDoubleIEEE754(candidate, number)) return true
+            if (item != null && interpretOperatorEqual(item, needle)) return true
         }
         return false
     }
@@ -117,8 +108,8 @@ object FormulaElementOperations {
             is Boolean -> Conversions.booleanToDouble(value)
             is Int -> value.toDouble()
             is Double -> when (value) {
-                Double.NEGATIVE_INFINITY -> Double.NaN
-                Double.POSITIVE_INFINITY -> Double.NaN
+                Double.NEGATIVE_INFINITY -> -Double.MAX_VALUE
+                Double.POSITIVE_INFINITY -> Double.MAX_VALUE
                 else -> value
             }
             else -> 0.0

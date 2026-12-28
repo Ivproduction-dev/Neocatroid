@@ -55,7 +55,7 @@ class CustomAction : TemporalAction() {
 
             parameterFormulas.forEach { formula ->
                 val result = try {
-                    formula.interpretObject(scope)
+                    formula.interpretObjectForLuno(scope)
                 } catch (e: Exception) {
                     Log.e("CustomAction", "Не удалось вычислить аргумент для блока ${definition.id}: ${e.message}", e)
                     null
