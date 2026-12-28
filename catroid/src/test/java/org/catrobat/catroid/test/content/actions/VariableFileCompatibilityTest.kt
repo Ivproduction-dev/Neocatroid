@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.util.SparseArray
 import org.catrobat.catroid.content.actions.ReadVariableFromFileAction
 import org.catrobat.catroid.content.actions.WriteVariableToFileAction
 import org.catrobat.catroid.formulaeditor.Formula
@@ -27,6 +28,7 @@ import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Robolectric
 import org.robolectric.annotation.Config
 import java.io.File
 import java.io.ByteArrayOutputStream
@@ -39,11 +41,14 @@ class VariableFileCompatibilityTest {
     @get:Rule val temporary = TemporaryFolder()
     private var previousHandler: Handler? = null
     private var previousActivity: WeakReference<StageActivity>? = null
+    private var previousIntentListeners: SparseArray<StageActivity.IntentListener>? = null
 
     @Before
     fun setUp() {
         previousHandler = StageActivity.messageHandler
         previousActivity = StageActivity.activeStageActivity
+        previousIntentListeners = StageActivity.intentListeners
+        StageActivity.intentListeners = SparseArray()
         StageActivity.messageHandler = null
     }
 
@@ -51,6 +56,7 @@ class VariableFileCompatibilityTest {
     fun tearDown() {
         StageActivity.messageHandler = previousHandler
         StageActivity.activeStageActivity = previousActivity
+        StageActivity.intentListeners = previousIntentListeners
     }
 
     @Test
@@ -144,6 +150,42 @@ class VariableFileCompatibilityTest {
         reader.onIntentResult(7, Activity.RESULT_CANCELED, null)
 
         assertTrue(reader.act(0f))
+    }
+
+    @Test
+    @Config(sdk = [31])
+    fun stageDeliversCancellationWithoutIntentToWaitingWriter() {
+        StageActivity.messageHandler = Handler(Looper.getMainLooper())
+        val activity = Robolectric.buildActivity(StageActivity::class.java).get()
+        val writer = WriteVariableToFileAction().apply {
+            formula = Formula("score")
+            userVariable = UserVariable("score", 3.0)
+        }
+        assertFalse(writer.act(0f))
+        StageActivity.intentListeners.put(7421, writer)
+
+        activity.onActivityResult(7421, Activity.RESULT_CANCELED, null)
+
+        assertTrue(writer.act(0f))
+        assertEquals(0, StageActivity.intentListeners.size())
+    }
+
+    @Test
+    @Config(sdk = [31])
+    fun stageDeliversCancellationWithoutIntentToWaitingReader() {
+        StageActivity.messageHandler = Handler(Looper.getMainLooper())
+        val activity = Robolectric.buildActivity(StageActivity::class.java).get()
+        val reader = ReadVariableFromFileAction().apply {
+            formula = Formula("score")
+            userVariable = UserVariable("score")
+        }
+        assertFalse(reader.act(0f))
+        StageActivity.intentListeners.put(7422, reader)
+
+        activity.onActivityResult(7422, Activity.RESULT_CANCELED, null)
+
+        assertTrue(reader.act(0f))
+        assertEquals(0, StageActivity.intentListeners.size())
     }
 
     @Test
