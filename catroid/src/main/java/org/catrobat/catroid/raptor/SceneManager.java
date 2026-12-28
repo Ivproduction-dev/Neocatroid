@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 
 public class SceneManager {
@@ -46,6 +47,8 @@ public class SceneManager {
     private final Map<String, GameObject> gameObjects = new ConcurrentHashMap<>();
     private static final long LOADING_BUDGET_NANOS = 1_000_000L;
     private final ArrayDeque<GameObject> loadingQueue = new ArrayDeque<>();
+    private final AtomicInteger pendingSceneRequests = new AtomicInteger();
+    private final Set<File> activePrefabFiles = new HashSet<>();
     private final Thread renderThread = Thread.currentThread();
 
     private boolean isEditorMode = false;
@@ -102,6 +105,11 @@ public class SceneManager {
     }
 
     public void setEditorMode(boolean isEditor) {
+        if (isEditorMode == isEditor) return;
+        for (GameObject go : gameObjects.values()) {
+            AudioComponent audio = go.getComponent(AudioComponent.class);
+            if (audio != null && (audio.hasStarted || audio.isPreviewPlaying)) resetAudio(go);
+        }
         this.isEditorMode = isEditor;
     }
 
@@ -128,6 +136,7 @@ public class SceneManager {
         Json json = new Json();
         json.setIgnoreUnknownFields(true);
         json.setUsePrototypes(false);
+        json.setElementType(GameObject.class, "components", Component.class);
 
         json.addClassTag("ParticleSystem3D", ParticleSystem3DComponent.class);
         json.addClassTag("MinMaxCurve", ParticleSystem3DComponent.MinMaxCurve.class);
@@ -410,53 +419,19 @@ public class SceneManager {
             return;
         }
 
+        if (!activePrefabFiles.add(file)) return;
         try {
-            String sceneJson = Gdx.files.absolute(file.getAbsolutePath()).readString();
-            SceneData prefabData = json.fromJson(SceneData.class, sceneJson);
-
-            if (!validScene(prefabData)) return;
-
-            java.util.Map<String, String> idMap = new java.util.HashMap<>();
-            List<GameObject> roots = new ArrayList<>();
-
+            SceneData prefabData = readScene(new FileHandle(file));
+            if (prefabData == null) return;
+            registerScene(prefabData, false, rootGo);
             for (GameObject go : prefabData.gameObjects) {
-                String newId = generateUniqueName(rootGo.id + "_prefab_" + go.id, idMap.values());
-                idMap.put(go.id, newId);
-                go.id = newId;
-                go.name = "[Prefab] " + go.name;
-                go.isPrefabInstance = true;
-
-                if (go.parentId == null) roots.add(go);
-            }
-
-            for (GameObject go : prefabData.gameObjects) {
-                if (go.parentId != null) {
-                    go.parentId = idMap.get(go.parentId);
-                } else {
-                    go.parentId = rootGo.id;
-                }
-
-                List<String> newChildren = new ArrayList<>();
-                for (String child : go.childrenIds) {
-                    if (idMap.containsKey(child)) newChildren.add(idMap.get(child));
-                }
-                go.childrenIds = newChildren;
-
-                gameObjects.put(go.id, go);
                 prefabComp.spawnedInstances.add(go.id);
-            }
-
-            for (GameObject r : roots) {
-                if (!rootGo.childrenIds.contains(r.id)) {
-                    rootGo.childrenIds.add(r.id);
-                }
-            }
-
-            for (GameObject go : prefabData.gameObjects) {
                 rebuildGameObject_internal(go);
             }
         } catch (Exception e) {
             Gdx.app.error("Prefab", "Error loading prefab", e);
+        } finally {
+            activePrefabFiles.remove(file);
         }
     }
 
@@ -492,7 +467,13 @@ public class SceneManager {
 
         if (fromPhysics) {
             ModelInstance model = engine.getModelInstance(go.id);
-            if (model != null && !engine.hasActiveAI(go.id)) model.transform.set(go.transform.worldTransform);
+            if (model != null) {
+                if (engine.hasActiveAI(go.id)) {
+                    model.transform.setTranslation(go.transform.worldTransform.getTranslation(tmpPos));
+                } else {
+                    model.transform.set(go.transform.worldTransform);
+                }
+            }
         } else {
             engine.setWorldTransform(go.id, go.transform.worldTransform);
             go.transform.sleepingBody = null;
@@ -533,7 +514,19 @@ public class SceneManager {
 
 
     public void loadAndReplaceScene(FileHandle fileHandle) {
-        postToEngine(() -> loadSceneFromData(readScene(fileHandle)));
+        requestScene(fileHandle, false, false);
+    }
+
+    private void requestScene(FileHandle fileHandle, boolean additive, boolean incremental) {
+        if (engine.isDisposed() || Gdx.app == null) return;
+        pendingSceneRequests.incrementAndGet();
+        Gdx.app.postRunnable(() -> {
+            try {
+                if (!engine.isDisposed()) installScene(readScene(fileHandle), additive, incremental);
+            } finally {
+                pendingSceneRequests.decrementAndGet();
+            }
+        });
     }
 
     private boolean isCurrent(GameObject go) {
@@ -571,6 +564,10 @@ public class SceneManager {
                     || go.transform.position == null || go.transform.rotation == null || go.transform.scale == null) {
                 return false;
             }
+            PhysicsComponent physics = go.getComponent(PhysicsComponent.class);
+            if (physics != null && physics.colliders == null) physics.colliders = new ArrayList<>();
+            KeyframeComponent animation = go.getComponent(KeyframeComponent.class);
+            if (animation != null && animation.keyframes == null) animation.keyframes = new ArrayList<>();
         }
         return true;
     }
@@ -606,45 +603,66 @@ public class SceneManager {
         if (!additive || (data.skyboxPath != null && !data.skyboxPath.isEmpty())) setSkybox(data.skyboxPath);
     }
 
-    private void registerScene(SceneData data, boolean additive) {
+    private static void remapTargets(GameObject go, Map<String, String> ids) {
+        AIComponent ai = go.getComponent(AIComponent.class);
+        if (ai != null) ai.targetId = ids.getOrDefault(ai.targetId, ai.targetId);
+        ParticleSystem3DComponent particles = go.getComponent(ParticleSystem3DComponent.class);
+        if (particles == null || particles.subEmitters == null || particles.subEmitters.entries == null) return;
+        for (ParticleSystem3DComponent.SubEmitterEntry entry : particles.subEmitters.entries) {
+            if (entry != null) entry.subEmitterObjectId = ids.getOrDefault(entry.subEmitterObjectId, entry.subEmitterObjectId);
+        }
+    }
+
+    private void registerScene(SceneData data, boolean additive, GameObject prefabRoot) {
         Map<String, String> ids = new HashMap<>();
         Set<String> reserved = new HashSet<>();
         for (GameObject go : data.gameObjects) {
             String oldId = go.id;
-            go.id = generateUniqueName(oldId, reserved);
+            String base = prefabRoot == null ? oldId : prefabRoot.id + "_prefab_" + oldId;
+            go.id = generateUniqueName(base, reserved);
             reserved.add(go.id);
             if (oldId != null) ids.putIfAbsent(oldId, go.id);
-            if (additive || !go.id.equals(oldId) || go.name == null || go.name.isEmpty()) go.name = go.id;
+            if (prefabRoot != null) {
+                go.name = "[Prefab] " + (go.name == null ? go.id : go.name);
+                go.isPrefabInstance = true;
+            } else if (additive || !go.id.equals(oldId) || go.name == null || go.name.isEmpty()) {
+                go.name = go.id;
+            }
         }
         for (GameObject go : data.gameObjects) {
-            go.parentId = ids.getOrDefault(go.parentId, go.parentId);
+            String fallback = prefabRoot == null ? go.parentId : prefabRoot.id;
+            go.parentId = ids.getOrDefault(go.parentId, fallback);
             List<String> children = new ArrayList<>();
             for (String id : go.childrenIds) {
                 String child = ids.get(id);
                 if (child != null && !child.equals(go.id) && !children.contains(child)) children.add(child);
             }
             go.childrenIds = children;
-            AIComponent ai = go.getComponent(AIComponent.class);
-            if (ai != null) ai.targetId = ids.getOrDefault(ai.targetId, ai.targetId);
-            ParticleSystem3DComponent particles = go.getComponent(ParticleSystem3DComponent.class);
-            if (particles != null && particles.subEmitters != null && particles.subEmitters.entries != null) {
-                for (ParticleSystem3DComponent.SubEmitterEntry entry : particles.subEmitters.entries) {
-                    entry.subEmitterObjectId = ids.getOrDefault(entry.subEmitterObjectId, entry.subEmitterObjectId);
-                }
-            }
+            remapTargets(go, ids);
             go.pendingRebuild = true;
             gameObjects.put(go.id, go);
+        }
+        for (GameObject go : data.gameObjects) {
+            for (String childId : go.childrenIds) {
+                GameObject child = findGameObject(childId);
+                if (child != null && (child.parentId == null || (prefabRoot != null && prefabRoot.id.equals(child.parentId)))) {
+                    child.parentId = go.id;
+                }
+            }
         }
         Set<String> linked = new HashSet<>();
         Set<String> path = new HashSet<>();
         for (GameObject go : data.gameObjects) {
             path.clear();
             GameObject ancestor = go;
-            while (ancestor != null && !linked.contains(ancestor.id)) {
+            while (ancestor != null && reserved.contains(ancestor.id) && !linked.contains(ancestor.id)) {
                 path.add(ancestor.id);
                 GameObject parent = findGameObject(ancestor.parentId);
                 if (parent == null || path.contains(parent.id)) {
-                    ancestor.parentId = null;
+                    ancestor.parentId = prefabRoot == null ? null : prefabRoot.id;
+                    if (prefabRoot != null && !prefabRoot.childrenIds.contains(ancestor.id)) {
+                        prefabRoot.childrenIds.add(ancestor.id);
+                    }
                     break;
                 }
                 if (!parent.childrenIds.contains(ancestor.id)) parent.childrenIds.add(ancestor.id);
@@ -665,7 +683,7 @@ public class SceneManager {
         if (engine.isDisposed() || !validScene(data)) return;
         if (!additive) clearScene_internal();
         applySceneSettings(data, additive);
-        registerScene(data, additive);
+        registerScene(data, additive, null);
         for (GameObject go : data.gameObjects) {
             if (incremental) loadingQueue.addLast(go);
             else rebuildGameObject_internal(go);
@@ -684,7 +702,7 @@ public class SceneManager {
     }
 
     public boolean isLoading() {
-        return !engine.isDisposed() && !loadingQueue.isEmpty();
+        return !engine.isDisposed() && (pendingSceneRequests.get() > 0 || !loadingQueue.isEmpty());
     }
 
     private void createRenderableForGameObject(GameObject go) {
@@ -777,8 +795,9 @@ public class SceneManager {
         if (go.parentId != null) {
             GameObject parent = findGameObject(go.parentId);
             if (parent != null) {
-                parent.childrenIds.remove(oldId);
-                parent.childrenIds.add(newName);
+                int index = parent.childrenIds.indexOf(oldId);
+                if (index >= 0) parent.childrenIds.set(index, newName);
+                else parent.childrenIds.add(newName);
             }
         }
 
@@ -796,6 +815,14 @@ public class SceneManager {
 
         gameObjects.put(go.id, go);
 
+        Map<String, String> renamed = java.util.Collections.singletonMap(oldId, newName);
+        for (GameObject owner : gameObjects.values()) {
+            remapTargets(owner, renamed);
+            PrefabComponent prefab = owner.getComponent(PrefabComponent.class);
+            if (prefab != null && prefab.spawnedInstances != null) {
+                java.util.Collections.replaceAll(prefab.spawnedInstances, oldId, newName);
+            }
+        }
         for (BoneAttachment att : activeAttachments) {
             if (att.childId.equals(oldId)) {
                 att.childId = newName;
@@ -839,6 +866,8 @@ public class SceneManager {
         }
 
         for (GameObject copy : newObjects) {
+            remapTargets(copy, oldIdToNewId);
+            copy.pendingRebuild = true;
             gameObjects.put(copy.id, copy);
         }
         postToEngine(() -> {
@@ -975,20 +1004,23 @@ public class SceneManager {
 
     public void setSkybox(String texturePath) {
         this.skyboxPath = texturePath;
-        postToEngine(() -> {
-            if (!java.util.Objects.equals(texturePath, skyboxPath)) return;
-            if (texturePath != null && !texturePath.isEmpty()) {
-                File textureFile = ProjectManager.getInstance().getCurrentProject().getFile(texturePath);
-                if (textureFile != null && textureFile.exists()) {
-                    engine.setSkybox(textureFile.getAbsolutePath());
-                } else {
-                    Gdx.app.error("SceneManager", "Skybox texture not found, clearing: " + texturePath);
-                    engine.setSkybox(null);
-                }
+        if (Thread.currentThread() == renderThread) applySkybox(texturePath);
+        else postToEngine(() -> applySkybox(texturePath));
+    }
+
+    private void applySkybox(String texturePath) {
+        if (engine.isDisposed() || !java.util.Objects.equals(texturePath, skyboxPath)) return;
+        if (texturePath != null && !texturePath.isEmpty()) {
+            File textureFile = ProjectManager.getInstance().getCurrentProject().getFile(texturePath);
+            if (textureFile != null && textureFile.isFile()) {
+                engine.setSkybox(textureFile.getAbsolutePath());
             } else {
+                Gdx.app.error("SceneManager", "Skybox texture not found, clearing: " + texturePath);
                 engine.setSkybox(null);
             }
-        });
+        } else {
+            engine.setSkybox(null);
+        }
     }
 
     public void removeGameObject(GameObject go) {
@@ -1048,15 +1080,17 @@ public class SceneManager {
 
 
     public void setRenderComponent(GameObject go, String modelFileName) {
+        if (!isCurrent(go)) return;
+        RenderComponent render = go.getComponent(RenderComponent.class);
+        if (render == null) {
+            render = new RenderComponent();
+            go.addComponent(render);
+        }
+        render.modelFileName = modelFileName;
+        RenderComponent requested = render;
         postForObject(go, () -> {
-            RenderComponent render = go.getComponent(RenderComponent.class);
-            if (render == null) {
-                render = new RenderComponent();
-                go.addComponent(render);
-            }
-            render.modelFileName = modelFileName;
-
-            if (go.pendingRebuild) return;
+            if (go.pendingRebuild || go.getComponent(RenderComponent.class) != requested
+                    || !java.util.Objects.equals(requested.modelFileName, modelFileName)) return;
             resetAudio(go);
             rebuildModel(go);
         });
@@ -1114,6 +1148,7 @@ public class SceneManager {
 
 
     public void setPhysicsComponent(GameObject go, PhysicsComponent component) {
+        if (!isCurrent(go)) return;
         boolean editing = go.getComponent(PhysicsComponent.class) == component;
         postForObject(go, () -> {
             if (editing && go.getComponent(PhysicsComponent.class) != component) return;
@@ -1130,6 +1165,11 @@ public class SceneManager {
 
 
     public void setLightComponent(GameObject go, LightComponent lightData) {
+        if (!isCurrent(go)) return;
+        if (lightData == null) {
+            removeLightComponent(go);
+            return;
+        }
         boolean editing = go.getComponent(LightComponent.class) == lightData;
         postForObject(go, () -> {
             if (editing && go.getComponent(LightComponent.class) != lightData) return;
@@ -1146,13 +1186,16 @@ public class SceneManager {
     }
 
     public void setCameraComponent(GameObject go, CameraComponent cameraData) {
+        if (!isCurrent(go)) return;
         boolean editing = go.getComponent(CameraComponent.class) == cameraData;
         postForObject(go, () -> {
             if (editing && go.getComponent(CameraComponent.class) != cameraData) return;
             boolean wasCameraBefore = go.hasComponent(CameraComponent.class);
             go.replaceComponent(CameraComponent.class, cameraData);
 
-            if (!wasCameraBefore) {
+            if (cameraData == null) {
+                engine.removeEditorProxy(go.id);
+            } else if (!wasCameraBefore) {
                 engine.createCameraProxy(go.id);
             }
 
@@ -1290,7 +1333,7 @@ public class SceneManager {
 
 
     public void loadScene(FileHandle fileHandle) {
-        postToEngine(() -> queueScene(readScene(fileHandle)));
+        requestScene(fileHandle, false, true);
     }
 
     public void queueScene(SceneData data) {
@@ -1373,6 +1416,8 @@ public class SceneManager {
     }
 
     public void rebuildGameObject(GameObject go) {
+        if (!isCurrent(go) || go.pendingRebuild || Gdx.app == null) return;
+        go.pendingRebuild = true;
         postForObject(go, () -> rebuildGameObject_internal(go));
     }
 
@@ -1510,6 +1555,7 @@ public class SceneManager {
     }
 
     public void setMaterialComponent(GameObject go, MaterialComponent component) {
+        if (!isCurrent(go)) return;
         boolean editing = go.getComponent(MaterialComponent.class) == component;
         postForObject(go, () -> {
             if (editing && go.getComponent(MaterialComponent.class) != component) return;
@@ -1532,9 +1578,13 @@ public class SceneManager {
     public void setObjectActive(GameObject go, boolean active) {
         if (!isCurrent(go)) return;
         if (Thread.currentThread() != renderThread) {
-            postForObject(go, () -> setObjectActive(go, active));
+            postForObject(go, () -> applyActiveState(go, active));
             return;
         }
+        applyActiveState(go, active);
+    }
+
+    private void applyActiveState(GameObject go, boolean active) {
         go.isActive = active;
         updateAncestors(go);
         updateTransformRecursive(go, findGameObject(go.parentId), false);
@@ -1653,6 +1703,8 @@ public class SceneManager {
         GameObject newRoot = cloneRecursiveInternal(original, newObjects, oldToNewId, newName);
 
         for (GameObject go : newObjects) {
+            remapTargets(go, oldToNewId);
+            go.pendingRebuild = true;
             gameObjects.put(go.id, go);
         }
 
@@ -1694,7 +1746,7 @@ public class SceneManager {
 
 
     public void loadAndAddScene(FileHandle fileHandle) {
-        postToEngine(() -> installScene(readScene(fileHandle), true, true));
+        requestScene(fileHandle, true, true);
     }
 
     public void bakeByPrefix(String prefix, String newId) {

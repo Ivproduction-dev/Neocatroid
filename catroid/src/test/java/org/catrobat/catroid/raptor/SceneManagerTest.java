@@ -93,6 +93,31 @@ public class SceneManagerTest {
     }
 
     @Test
+    public void renameAndDuplicateKeepInternalTargetsInTheirOwnHierarchy() {
+        GameObject root = scene.createGameObject("actor");
+        GameObject child = scene.createGameObject("target");
+        scene.setParentInternal(child, root);
+        AIComponent ai = new AIComponent();
+        ai.targetId = child.id;
+        root.addComponent(ai);
+        ParticleSystem3DComponent particles = new ParticleSystem3DComponent();
+        ParticleSystem3DComponent.SubEmitterEntry entry = new ParticleSystem3DComponent.SubEmitterEntry();
+        entry.subEmitterObjectId = child.id;
+        particles.subEmitters.entries.add(entry);
+        root.addComponent(particles);
+        assertTrue(scene.renameGameObject(child, "spark"));
+        assertEquals("spark", ai.targetId);
+        assertEquals("spark", entry.subEmitterObjectId);
+        GameObject copy = scene.duplicateGameObject(root);
+        String newTarget = copy.childrenIds.get(0);
+        assertFalse(child.id.equals(newTarget));
+        assertEquals(newTarget, copy.getComponent(AIComponent.class).targetId);
+        assertEquals(newTarget, copy.getComponent(ParticleSystem3DComponent.class)
+                .subEmitters.entries.get(0).subEmitterObjectId);
+        assertEquals("spark", entry.subEmitterObjectId);
+    }
+
+    @Test
     public void changingAndRemovingModelKeepsHierarchy() {
         GameObject parent = scene.createGameObject("parent");
         GameObject child = scene.createGameObject("child");
