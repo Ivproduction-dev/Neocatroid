@@ -58,7 +58,8 @@ class LoadGameAction : TemporalAction() {
             for (userList in project.userLists) {
                 val stored = projectVariables.optJSONArray(userList.name)
                 if (stored != null) {
-                    applyList(userList, stored)
+                    val numericItems = root.optJSONObject("projectListNumericItems")?.optJSONArray(userList.name)
+                    applyList(userList, stored, numericItems)
                 }
             }
         }
@@ -78,20 +79,33 @@ class LoadGameAction : TemporalAction() {
                 val stored = listEntry.optJSONArray("items") ?: continue
                 for (userList in sprite.userLists) {
                     if (userList.name == name) {
-                        applyList(userList, stored)
+                        applyList(userList, stored, listEntry.optJSONArray("numericItems"))
                     }
                 }
             }
         }
     }
 
-    private fun applyList(userList: org.catrobat.catroid.formulaeditor.UserList, stored: JSONArray) {
-        val restored = ArrayList<Any>()
+    private fun applyList(
+        userList: org.catrobat.catroid.formulaeditor.UserList,
+        stored: JSONArray,
+        numericItems: JSONArray?
+    ) {
+        val restored = ArrayList<Any?>()
+        val types = ArrayList<Boolean>()
+        val aligned = numericItems?.length() == stored.length()
         for (i in 0 until stored.length()) {
-            restored.add(parseValue(stored.opt(i)))
+            val raw = stored.opt(i)
+            restored.add(when (raw) {
+                JSONObject.NULL -> null
+                is Number -> raw.toDouble()
+                else -> raw
+            })
+            if (aligned) {
+                types.add(numericItems?.opt(i) == true)
+            }
         }
-        userList.value?.clear()
-        userList.value?.addAll(restored)
+        userList.setValue(restored, types)
     }
 
     private fun parseValue(raw: Any?): Any = when (raw) {

@@ -101,6 +101,7 @@ public final class BackpackListManager {
 		getBackpack().backpackedScriptSounds.remove(scriptGroup);
 		getBackpack().backpackedVariableValues.remove(scriptGroup);
 		getBackpack().backpackedListValues.remove(scriptGroup);
+		getBackpack().backpackedListSnapshots.remove(scriptGroup);
 	}
 
 	public HashMap<String, List<SoundInfo>> getBackpackedScriptSounds() {

@@ -2535,16 +2535,7 @@ public class FormulaElement implements Serializable {
     }
 
     private Object interpretFunctionListItem(Object left, Scope scope) {
-        if (left == null) return "";
-        UserList userList = getUserListOfChild(rightChild, scope);
-        if (userList == null) return "";
-
-        Integer idxOpt = tryParseIntFromObject(left);
-        if (idxOpt == null) return "";
-
-        int index = idxOpt - 1;
-        if (index < 0 || index >= userList.getValue().size()) return "";
-        return userList.getValue().get(index);
+        return FormulaEvaluation.listItem(rightChild, left, scope).getValue();
     }
 
     private Object interpretFunctionGetItem(Object indexObj, Object listNameObj, Scope scope) {

@@ -6,8 +6,7 @@ import org.catrobat.catroid.CatroidApplication
 import org.catrobat.catroid.ProjectManager
 import org.catrobat.catroid.content.Scope
 import org.catrobat.catroid.formulaeditor.Formula
-import org.catrobat.catroid.formulaeditor.UserList
-import org.catrobat.catroid.formulaeditor.UserVariable
+import org.catrobat.catroid.formulaeditor.UserListSnapshot
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -42,13 +41,18 @@ class SaveGameAction : TemporalAction() {
         root.put("sceneName", scene.name ?: "")
 
         val variables = JSONObject()
+        val listNumericItems = JSONObject()
         for (variable in project.userVariables) {
             variables.put(variable.name ?: continue, stringify(variable.value))
         }
         for (userList in project.userLists) {
-            variables.put(userList.name ?: continue, listToJson(userList))
+            val name = userList.name ?: continue
+            val snapshot = UserListSnapshot(userList)
+            variables.put(name, JSONArray(snapshot.values))
+            listNumericItems.put(name, JSONArray(snapshot.numericItems))
         }
         root.put("projectVariables", variables)
+        root.put("projectListNumericItems", listNumericItems)
 
         val spritesObject = JSONObject()
         for (sprite in scene.spriteList) {
@@ -58,9 +62,11 @@ class SaveGameAction : TemporalAction() {
             }
             val lists = JSONArray()
             for (userList in sprite.userLists) {
+                val snapshot = UserListSnapshot(userList)
                 val entry = JSONObject()
                 entry.put("name", userList.name)
-                entry.put("items", listToJson(userList))
+                entry.put("items", JSONArray(snapshot.values))
+                entry.put("numericItems", JSONArray(snapshot.numericItems))
                 lists.put(entry)
             }
             if (lists.length() > 0) {
@@ -70,14 +76,6 @@ class SaveGameAction : TemporalAction() {
         }
         root.put("sprites", spritesObject)
         return root
-    }
-
-    private fun listToJson(userList: UserList): JSONArray {
-        val array = JSONArray()
-        for (item in userList.value ?: emptyList()) {
-            array.put(stringify(item))
-        }
-        return array
     }
 
     private fun stringify(value: Any?): String = when (value) {

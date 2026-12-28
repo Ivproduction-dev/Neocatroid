@@ -24,39 +24,11 @@ package org.catrobat.catroid.formulaeditor;
 
 import org.catrobat.catroid.content.Scope;
 
-import static org.catrobat.catroid.formulaeditor.common.Conversions.convertArgumentToDouble;
-import static org.catrobat.catroid.formulaeditor.common.FormulaElementOperations.normalizeDegeneratedDoubleValues;
-
 final class FormulaLunoBridge {
     private FormulaLunoBridge() {
     }
 
     static Object interpretArgument(FormulaElement element, Scope scope) {
-        switch (element.getElementType()) {
-            case NUMBER:
-                Object literal = element.interpretRecursive(scope);
-                try {
-                    return normalizeDegeneratedDoubleValues(Double.valueOf(String.valueOf(literal)));
-                } catch (NumberFormatException exception) {
-                    return literal;
-                }
-            case BRACKET:
-                FormulaElement child = element.additionalChildren.isEmpty() ? element.rightChild
-                        : element.additionalChildren.get(element.additionalChildren.size() - 1);
-                return child != null ? interpretArgument(child, scope) : 0.0;
-            case FUNCTION:
-                if (Functions.getFunctionByValue(element.getValue()) == Functions.IF_THEN_ELSE) {
-                    Double condition = convertArgumentToDouble(element.leftChild != null
-                            ? element.leftChild.interpretRecursive(scope) : null);
-                    if (condition == null || condition.isNaN()) return Double.NaN;
-                    FormulaElement branch = condition != 0 ? element.rightChild
-                            : (element.additionalChildren.isEmpty() ? null : element.additionalChildren.get(0));
-                    return branch != null ? interpretArgument(branch, scope) : 0.0;
-                }
-                break;
-            default:
-                break;
-        }
-        return element.interpretRecursive(scope);
+        return FormulaEvaluation.interpret(element, scope).forLuno();
     }
 }

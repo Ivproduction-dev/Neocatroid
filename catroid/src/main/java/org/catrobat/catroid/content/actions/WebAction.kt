@@ -83,14 +83,17 @@ abstract class WebAction : Action(), WebRequestListener {
         }
     }
 
+    @Synchronized
     fun grantPermission() {
         permissionStatus = PermissionStatus.GRANTED
     }
 
+    @Synchronized
     fun denyPermission() {
         permissionStatus = PermissionStatus.DENIED
     }
 
+    @Synchronized
     override fun act(delta: Float): Boolean {
         if (url == null && !interpretUrl()) {
             return true
@@ -157,6 +160,7 @@ abstract class WebAction : Action(), WebRequestListener {
     }
 
     @CallSuper
+    @Synchronized
     override fun restart() {
         StageActivity.activeStageActivity?.get()?.stageListener?.webConnectionHolder?.removeConnection(webConnection)
         webConnection = null
@@ -166,6 +170,7 @@ abstract class WebAction : Action(), WebRequestListener {
     }
 
     @CallSuper
+    @Synchronized
     override fun onCancelledCall() {
         webConnection = null
         url = null

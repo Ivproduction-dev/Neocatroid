@@ -25,7 +25,7 @@ package org.catrobat.catroid.formulaeditor;
 import com.danvexteam.lunoscript_annotations.LunoClass;
 
 import java.io.Serializable;
-import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 
@@ -37,21 +37,21 @@ public class UserList implements Serializable, UserData<List<Object>> {
 	private String name;
 	private int initialIndex = -1;
 	private UUID deviceListKey;
-	private transient List<Object> list;
+	private transient UserListValues list;
 
 	public UserList() {
-		list = new ArrayList<>();
+		list = new UserListValues();
 	}
 
 	public UserList(final String name) {
 		this.name = name;
-		this.list = new ArrayList<>();
+		this.list = new UserListValues();
 		this.deviceListKey = UUID.randomUUID();
 	}
 
 	public UserList(final String name, final List<Object> value) {
 		this.name = name;
-		this.list = value;
+		this.list = new UserListValues(value);
 		this.deviceListKey = UUID.randomUUID();
 	}
 
@@ -61,7 +61,7 @@ public class UserList implements Serializable, UserData<List<Object>> {
 
 	private UserList(UserList userList, UUID key) {
 		this.name = userList.name;
-		this.list = new ArrayList<>(userList.list);
+		this.list = new UserListValues(userList.getValue());
 		this.deviceListKey = key;
 	}
 
@@ -89,25 +89,64 @@ public class UserList implements Serializable, UserData<List<Object>> {
 
 	@Override
 	public List<Object> getValue() {
+		return values();
+	}
+
+	private UserListValues values() {
+		if (list == null) {
+			list = new UserListValues();
+		}
 		return list;
 	}
 
 	@Override
 	public void setValue(List<Object> list) {
-		this.list = list;
+		this.list = new UserListValues(list);
+	}
+
+	public void setValue(List<Object> values, List<Boolean> numericItems) {
+		this.list = new UserListValues(values, numericItems);
+	}
+
+	FormulaEvaluation getItemWithType(int index) {
+		return values().getWithType(index);
+	}
+
+	public void addEvaluatedItem(FormulaEvaluation value) {
+		values().addEvaluated(values().size(), value);
+	}
+
+	public void insertEvaluatedItem(int index, FormulaEvaluation value) {
+		values().addEvaluated(index, value);
+	}
+
+	public void replaceEvaluatedItem(int index, FormulaEvaluation value) {
+		values().setEvaluated(index, value);
+	}
+
+	public void reverseItems() {
+		values().reverse();
+	}
+
+	public void shuffleItems() {
+		values().shuffle();
+	}
+
+	public void sortItems(Comparator<? super Object> comparator) {
+		values().sort(comparator);
 	}
 
 	public void addListItem(Object listItem) {
-		this.list.add(listItem);
+		getValue().add(listItem);
 	}
 
 	public int getIndexOf(Object listItem) {
-		return this.list.indexOf(listItem);
+		return getValue().indexOf(listItem);
 	}
 
 	@Override
 	public void reset() {
-		list.clear();
+		getValue().clear();
 	}
 
 	@Override

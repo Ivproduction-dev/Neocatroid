@@ -13,6 +13,7 @@ import org.catrobat.catroid.content.Project
 import org.catrobat.catroid.content.Scope
 import org.catrobat.catroid.content.Sprite
 import org.catrobat.catroid.content.actions.CreateVideoAction
+import org.catrobat.catroid.content.actions.CreateSwitchAction
 import org.catrobat.catroid.content.actions.QueryBaseAction
 import org.catrobat.catroid.formulaeditor.Formula
 import org.catrobat.catroid.formulaeditor.UserVariable
@@ -130,6 +131,34 @@ class NeoAsyncActionInterpretationTest {
         assertTrue(action.act(0f))
 
         verify(invalidTolerance, times(3)).interpretDouble(scope)
+        verifyZeroInteractions(activity)
+    }
+
+    @Test
+    fun emptySwitchPositionFinishesWithoutSchedulingUiWork() {
+        val action = CreateSwitchAction().apply {
+            scope = this@NeoAsyncActionInterpretationTest.scope
+            viewId = Formula("switch")
+            x = Formula("")
+        }
+
+        assertSequenceContinues(action)
+
+        verifyZeroInteractions(activity)
+    }
+
+    @Test
+    fun invalidSwitchSizeFinishesAgainAfterRestart() {
+        val action = CreateSwitchAction().apply {
+            scope = this@NeoAsyncActionInterpretationTest.scope
+            viewId = Formula("switch")
+            width = Formula("wide")
+        }
+
+        assertTrue(action.act(0f))
+        action.restart()
+        assertSequenceContinues(action)
+
         verifyZeroInteractions(activity)
     }
 

@@ -35,7 +35,6 @@ import org.catrobat.catroid.formulaeditor.UserData;
 
 import java.io.BufferedOutputStream;
 import java.io.File;
-import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.FileReader;
 import java.io.IOException;
@@ -79,8 +78,16 @@ public abstract class DeviceUserDataAccessor {
 			userData.reset();
 			return false;
 		}
-		userData.setValue(deviceMap.get(userData.getDeviceKey()));
+		return restoreValue(userData, deviceMap.get(userData.getDeviceKey()));
+	}
+
+	protected boolean restoreValue(UserData userData, Object storedValue) {
+		userData.setValue(storedValue);
 		return true;
+	}
+
+	protected Object getStoredValue(UserData userData) {
+		return userData.getValue();
 	}
 
 	public void writeUserData(UserData userData) {
@@ -97,7 +104,7 @@ public abstract class DeviceUserDataAccessor {
 					deviceVariableMap = new HashMap<>();
 				}
 
-				deviceVariableMap.put(userData.getDeviceKey(), userData.getValue());
+				deviceVariableMap.put(userData.getDeviceKey(), getStoredValue(userData));
 				writeMapToJson(deviceVariableMap);
 			} catch (IOException e) {
 				Log.e(TAG, e.getMessage());

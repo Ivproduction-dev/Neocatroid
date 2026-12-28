@@ -3,9 +3,9 @@ package org.catrobat.catroid.ui.formulaeditor;
 import android.content.Context;
 
 import org.catrobat.catroid.content.Scope;
-import org.catrobat.catroid.formulaeditor.Formula;
 import org.catrobat.catroid.formulaeditor.CustomFormula;
 import org.catrobat.catroid.formulaeditor.CustomFormulaManager;
+import org.catrobat.catroid.formulaeditor.Formula;
 import org.catrobat.catroid.formulaeditor.FormulaElement;
 import org.catrobat.catroid.formulaeditor.Functions;
 import org.catrobat.catroid.formulaeditor.InternFormulaParser;
@@ -59,11 +59,7 @@ public final class FormulaEditor2Parser {
 		for (Operators operator : Operators.values()) {
 			register(operator, OPERATOR);
 		}
-		for (CustomFormula formula : CustomFormulaManager.INSTANCE.getFormulas()) {
-			InternToken token = new InternToken(FUNCTION_NAME, formula.getUniqueName());
-			symbols.put(formula.getUniqueName(), token);
-			symbols.putIfAbsent(formula.getDisplayName(), token);
-		}
+		registerCustomFunctions();
 		alias("*", Operators.MULT);
 		alias("/", Operators.DIVIDE);
 		alias("%", Operators.MOD);
@@ -87,25 +83,25 @@ public final class FormulaEditor2Parser {
 	}
 
 	public static String textFor(Context context, Formula formula) {
-		List<InternToken> tokens = new ArrayList<>();
-		for (InternToken source : formula.getRoot().getInternTokenList()) {
-			InternToken token = source.deepCopy();
-			if (token.isString() || token.isUserVariable()) {
-				token.setTokenStringValue(escape(token.getTokenStringValue(), token.isString() ? '\'' : '"'));
-			}
-			tokens.add(token);
-		}
-		InternToExternGenerator generator = new InternToExternGenerator(context);
-		generator.generateExternStringAndMapping(tokens);
-		return generator.getGeneratedExternFormulaString().trim();
+		return FormulaEditor2Text.format(context, formula);
 	}
 
 	public static String quoteString(String value) {
-		return "'" + escape(value, '\'') + "'";
+		return FormulaEditor2Text.quoteString(value);
 	}
 
-	private static String escape(String value, char quote) {
-		return value.replace("\\", "\\\\").replace(String.valueOf(quote), "\\" + quote);
+	private void registerCustomFunctions() {
+		List<CustomFormula> custom = CustomFormulaManager.INSTANCE.getFormulas();
+		for (CustomFormula formula : custom) {
+			symbols.put(formula.getUniqueName(), new InternToken(FUNCTION_NAME, formula.getUniqueName()));
+		}
+		for (CustomFormula formula : custom) {
+			String displayName = formula.getDisplayName();
+			boolean unique = custom.stream().filter(item -> item.getDisplayName().equalsIgnoreCase(displayName)).count() == 1;
+			if (unique && symbols.keySet().stream().noneMatch(name -> name.equalsIgnoreCase(displayName))) {
+				symbols.put(displayName, new InternToken(FUNCTION_NAME, formula.getUniqueName()));
+			}
+		}
 	}
 
 	private void register(Enum<?> symbol, InternTokenType type) {
@@ -219,6 +215,11 @@ public final class FormulaEditor2Parser {
 			if (!name.isEmpty() && text.regionMatches(true, index, name, 0, name.length())
 					&& (end == text.length() || !isNameCharacter(name.charAt(name.length() - 1))
 						|| !isNameCharacter(text.charAt(end)))) {
+				InternToken token = symbols.get(name);
+				if (token.isFunctionName() && CustomFormulaManager.INSTANCE
+						.getFormulaByUniqueName(token.getTokenStringValue()) != null && !text.startsWith(name, index)) {
+					continue;
+				}
 				return name;
 			}
 		}
