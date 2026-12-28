@@ -170,5 +170,6 @@ abstract class WebAction : Action(), WebRequestListener {
         webConnection = null
         url = null
         requestStatus = RequestStatus.NOT_SENT
+        permissionStatus = PermissionStatus.UNKNOWN
     }
 }

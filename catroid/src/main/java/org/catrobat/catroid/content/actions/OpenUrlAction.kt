@@ -26,6 +26,7 @@ package org.catrobat.catroid.content.actions
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.os.FileUriExposedException
 import android.util.Log
 import okhttp3.Response
 import org.catrobat.catroid.stage.StageActivity
@@ -58,6 +59,8 @@ class OpenUrlAction : WebAction() {
             Log.w(javaClass.simpleName, "No application can open this URL", exception)
         } catch (exception: SecurityException) {
             Log.w(javaClass.simpleName, "Opening this URL was denied", exception)
+        } catch (exception: FileUriExposedException) {
+            Log.w(javaClass.simpleName, "File URI cannot be opened outside this application", exception)
         }
     }
 

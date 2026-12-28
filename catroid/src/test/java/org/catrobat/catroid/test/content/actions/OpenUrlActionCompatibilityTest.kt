@@ -3,6 +3,7 @@ package org.catrobat.catroid.test.content.actions
 import android.app.Application
 import android.content.Intent
 import android.os.Handler
+import android.os.FileUriExposedException
 import android.os.Looper
 import android.os.Message
 import okhttp3.Response
@@ -26,6 +27,7 @@ import org.mockito.ArgumentCaptor
 import org.mockito.ArgumentMatchers.any
 import org.mockito.Mockito.mock
 import org.mockito.Mockito.doAnswer
+import org.mockito.Mockito.doThrow
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.robolectric.RobolectricTestRunner
@@ -107,6 +109,39 @@ class OpenUrlActionCompatibilityTest {
         assertTrue(action.act(0f))
 
         verify(activity, never()).startActivity(any(Intent::class.java))
+    }
+
+    @Test
+    fun cancelledHttpPermissionDoesNotAuthorizeAnotherApplicationLink() {
+        val action = OpenUrlAction().apply {
+            formula = Formula("https://catrobat.org/")
+            url = "https://catrobat.org/"
+            requestStatus = WebAction.RequestStatus.WAITING
+            grantPermission()
+        }
+        action.onCancelledCall()
+        action.formula = Formula("sms:123")
+
+        assertFalse(action.act(0f))
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertEquals("sms:123", action.url)
+        assertEquals(StageActivity.SHOW_DIALOG, messages.single().what)
+        verify(activity, never()).startActivity(any(Intent::class.java))
+    }
+
+    @Test
+    fun fileUriPlatformRejectionCompletesAction() {
+        doThrow(FileUriExposedException("File URI cannot leave this process"))
+            .`when`(activity).startActivity(any(Intent::class.java))
+        val action = OpenUrlAction().apply {
+            formula = Formula("file:///sdcard/Download/score.txt")
+            grantPermission()
+        }
+
+        assertTrue(action.act(0f))
+
+        verify(activity).startActivity(any(Intent::class.java))
     }
 
     @Test
