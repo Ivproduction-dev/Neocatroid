@@ -17,8 +17,6 @@ import org.catrobat.catroid.content.bricks.brickspinner.UserVariableBrickTextInp
 import org.catrobat.catroid.formulaeditor.Formula;
 import org.catrobat.catroid.formulaeditor.UserVariable;
 import org.catrobat.catroid.ui.UiUtils;
-import org.catrobat.catroid.utils.LockUtils;
-import org.catrobat.catroid.utils.ToastUtil;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -167,25 +165,6 @@ public class WhenNeo3DRayHitBrick extends FormulaBrick implements ScriptBrick,
     @Override
     public void onItemSelected(Integer spinnerId, @Nullable UserVariable item) {
         int slot = spinnerSlots.containsKey(spinnerId) ? spinnerSlots.get(spinnerId) : 0;
-        UserVariable previous = script.getVariable(slot);
-        if (previous != null && previous.isLocked()) {
-            AppCompatActivity activity = UiUtils.getActivityFromView(view);
-            if (activity != null) {
-                LockUtils.requestPassword(activity, R.string.variable_locked_enter_password,
-                        password -> {
-                            if (previous.verifyLock(password)) {
-                                script.setVariable(slot, item);
-                            } else {
-                                ToastUtil.showError(activity, R.string.brick_wrong_password);
-                                BrickSpinner<UserVariable> spinner = spinners.get(spinnerId);
-                                if (spinner != null) {
-                                    spinner.setSelection(previous);
-                                }
-                            }
-                        });
-            }
-            return;
-        }
         script.setVariable(slot, item);
     }
 

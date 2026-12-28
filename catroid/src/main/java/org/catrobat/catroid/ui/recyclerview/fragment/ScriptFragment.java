@@ -120,7 +120,6 @@ import org.catrobat.catroid.ui.recyclerview.util.UniqueNameProvider;
 import org.catrobat.catroid.ui.settingsfragments.SettingsFragment;
 import org.catrobat.catroid.utils.SnackbarUtil;
 import org.catrobat.catroid.utils.ToastUtil;
-import org.catrobat.catroid.utils.LockUtils;
 
 import java.io.File;
 import java.io.IOException;
@@ -1813,10 +1812,9 @@ case R.string.brick_context_dialog_system_info:
 			return;
 		}
 		List<Brick> group = collectLockGroups(selectedBricks);
-		List<UserVariable> lockedVars = collectLockedVariables(selectedBricks);
-		if (isGroupLocked(group) || !lockedVars.isEmpty()) {
+		if (isGroupLocked(group)) {
 			showPasswordDialog(R.string.brick_context_dialog_delete_brick, password -> {
-				if (verifyGroup(group, password) && LockUtils.verifyVariables(lockedVars, password)) {
+				if (verifyGroup(group, password)) {
 					proceedDelete(selectedBricks);
 				} else {
 					ToastUtil.showError(getContext(), R.string.brick_wrong_password);
@@ -1825,19 +1823,6 @@ case R.string.brick_context_dialog_system_info:
 			return;
 		}
 		proceedDelete(selectedBricks);
-	}
-
-	private List<UserVariable> collectLockedVariables(List<Brick> bricks) {
-		List<UserVariable> result = new ArrayList<>();
-		for (Brick brick : bricks) {
-			if (brick instanceof UserVariableBrickInterface) {
-				UserVariable var = ((UserVariableBrickInterface) brick).getUserVariable();
-				if (var != null && var.isLocked() && !result.contains(var)) {
-					result.add(var);
-				}
-			}
-		}
-		return result;
 	}
 
 	private void proceedDelete(List<Brick> selectedBricks) {
@@ -1982,11 +1967,6 @@ case R.string.brick_context_dialog_system_info:
 		undoBrickPosition = adapter.getPosition(brick);
 	}
 
-	private static final java.util.concurrent.ExecutorService UNDO_SNAPSHOT_EXECUTOR =
-			java.util.concurrent.Executors.newSingleThreadExecutor(
-					Runnable -> new Thread(Runnable, "UndoSnapshot"));
-	private final java.util.concurrent.atomic.AtomicBoolean undoSnapshotInFlight =
-			new java.util.concurrent.atomic.AtomicBoolean(false);
 	private int codeAnalysisGeneration = 0;
 
 	public boolean copyProjectForUndoOption() {
@@ -2000,6 +1980,9 @@ case R.string.brick_context_dialog_system_info:
 		currentSceneName = projectManager.getCurrentlyEditedScene().getName();
 
 		Project project = projectManager.getCurrentProject();
+		if (!XstreamSerializer.getInstance().saveProject(project)) {
+			return false;
+		}
 		File currentCodeFile = new File(project.getDirectory(), CODE_XML_FILE_NAME);
 		File undoCodeFile = new File(project.getDirectory(), UNDO_CODE_XML_FILE_NAME);
 
@@ -2007,24 +1990,12 @@ case R.string.brick_context_dialog_system_info:
 			if (currentCodeFile.exists()) {
 				StorageOperations.transferData(currentCodeFile, undoCodeFile);
 				saveVariables();
+				return true;
 			}
-		} catch (Exception exception) {
+		} catch (IOException exception) {
 			Log.e(TAG, "Undo snapshot failed.", exception);
 		}
-
-		if (!undoSnapshotInFlight.compareAndSet(false, true)) {
-			return true;
-		}
-		UNDO_SNAPSHOT_EXECUTOR.execute(() -> {
-			try {
-				XstreamSerializer.getInstance().saveProject(project);
-			} catch (Exception exception) {
-				Log.e(TAG, "Undo snapshot save failed.", exception);
-			} finally {
-				undoSnapshotInFlight.set(false);
-			}
-		});
-		return true;
+		return false;
 	}
 
 	public void loadProjectAfterUndoOption() {

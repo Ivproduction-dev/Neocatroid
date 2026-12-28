@@ -55,7 +55,6 @@ public class BrickSpinner<T extends Nameable> implements AdapterView.OnItemSelec
 	private BrickSpinnerAdapter adapter;
 	private Integer spinnerid;
 	private T previousItem;
-	private boolean userInteracted;
 
 	private OnItemSelectedListener<T> onItemSelectedListener;
 
@@ -80,13 +79,11 @@ public class BrickSpinner<T extends Nameable> implements AdapterView.OnItemSelec
 		}
 		spinner.setSelection(0);
 		spinner.setOnTouchListener((v, event) -> {
-			if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-				userInteracted = true;
-				if (adapter.getCount() == 1 && adapter.getItem(0) instanceof NewOption
-						&& onItemSelectedListener != null) {
+			if (adapter.getCount() == 1 && adapter.getItem(0) instanceof NewOption) {
+				if (event.getActionMasked() == MotionEvent.ACTION_UP && onItemSelectedListener != null) {
 					onItemSelectedListener.onNewOptionSelected(spinnerid);
-					return true;
 				}
+				return true;
 			}
 			return false;
 		});
@@ -109,46 +106,13 @@ public class BrickSpinner<T extends Nameable> implements AdapterView.OnItemSelec
 			return;
 		}
 
-		if (!userInteracted) {
-			applySilently(view, item);
-			return;
-		}
-
-		if (item.getClass().equals(NewOption.class)) {
-			spinner.setOnItemSelectedListener(null);
-			int prevPos = previousItem != null ? adapter.getPosition(previousItem) : 0;
-			if (prevPos == -1) prevPos = 0;
-			spinner.setSelection(prevPos);
-			spinner.setOnItemSelectedListener(this);
-			onItemSelectedListener.onNewOptionSelected(spinnerid);
-			return;
-		}
-
-		if (item.getClass().equals(EditOption.class)) {
-			spinner.setOnItemSelectedListener(null);
-			int prevPos = previousItem != null ? adapter.getPosition(previousItem) : 0;
-			if (prevPos == -1) prevPos = 0;
-			spinner.setSelection(prevPos);
-			spinner.setOnItemSelectedListener(this);
-			onItemSelectedListener.onEditOptionSelected(spinnerid);
+		if (item instanceof NewOption || item instanceof EditOption) {
 			return;
 		}
 
 		onSelectionChanged(view, item);
 
 		if (item.getClass().equals(StringOption.class)) {
-			onItemSelectedListener.onStringOptionSelected(spinnerid, item.getName());
-			return;
-		}
-		onItemSelectedListener.onItemSelected(spinnerid, (T) item);
-	}
-
-	private void applySilently(View view, Nameable item) {
-		if (item.getClass().equals(NewOption.class) || item.getClass().equals(EditOption.class)) {
-			return;
-		}
-		previousItem = (T) item;
-		if (item instanceof StringOption) {
 			onItemSelectedListener.onStringOptionSelected(spinnerid, item.getName());
 			return;
 		}
@@ -185,7 +149,9 @@ public class BrickSpinner<T extends Nameable> implements AdapterView.OnItemSelec
 		position = consolidateSpinnerSelection(position);
 
 		spinner.setSelection(position);
-		onSelectionSet(adapter.getItem(position));
+		if (position < adapter.getCount()) {
+			onSelectionSet(adapter.getItem(position));
+		}
 		spinner.setOnItemSelectedListener(this);
 	}
 
@@ -201,8 +167,8 @@ public class BrickSpinner<T extends Nameable> implements AdapterView.OnItemSelec
 		if (position < adapter.getCount()) {
 			spinner.setSelection(position);
 			onSelectionSet(adapter.getItem(position));
-			spinner.setOnItemSelectedListener(this);
 		}
+		spinner.setOnItemSelectedListener(this);
 	}
 
 	public Object getSelection() {
@@ -225,6 +191,11 @@ public class BrickSpinner<T extends Nameable> implements AdapterView.OnItemSelec
 	}
 
 	private void onSelectionSet(Nameable selectedItem) {
+		if (selectedItem == null) {
+			return;
+		}
+		previousItem = selectedItem instanceof NewOption || selectedItem instanceof EditOption
+				? null : (T) selectedItem;
 		if (onItemSelectedListener != null) {
 			if (selectedItem.getClass().equals(NewOption.class) || selectedItem.getClass().equals(EditOption.class)) {
 				onItemSelectedListener.onItemSelected(spinnerid, null);
@@ -240,7 +211,7 @@ public class BrickSpinner<T extends Nameable> implements AdapterView.OnItemSelec
 
 	private void showUndo(View view) {
 		ScriptFragment scriptFragment = getScriptFragment(view);
-		if (scriptFragment.copyProjectForUndoOption()) {
+		if (scriptFragment != null && scriptFragment.copyProjectForUndoOption()) {
 			scriptFragment.showUndo(true);
 			if (onItemSelectedListener instanceof Brick) {
 				scriptFragment.setUndoBrickPosition((Brick) onItemSelectedListener);
@@ -295,6 +266,16 @@ public class BrickSpinner<T extends Nameable> implements AdapterView.OnItemSelec
 			if (item != null) {
 				((TextView) convertView).setText(item.getName());
 			}
+			convertView.setOnTouchListener((view, event) -> {
+				if (event.getActionMasked() == MotionEvent.ACTION_DOWN && onItemSelectedListener != null) {
+					if (item instanceof NewOption) {
+						onItemSelectedListener.onNewOptionSelected(spinnerid);
+					} else if (item instanceof EditOption) {
+						onItemSelectedListener.onEditOptionSelected(spinnerid);
+					}
+				}
+				return false;
+			});
 			return convertView;
 		}
 

@@ -1572,8 +1572,8 @@ if (brick instanceof VisualPlacementBrick) {
 		org.catrobat.catroid.formulaeditor.Formula current =
 				formulaBrick.getFormulaWithBrickField(field);
 		intent.putExtra(
-				org.catrobat.catroid.ui.formulaeditor.FormulaEditor2Activity.EXTRA_FORMULA_STRING,
-				current == null ? "" : current.getTrimmedFormulaString(getContext()));
+				org.catrobat.catroid.ui.formulaeditor.FormulaEditor2Activity.EXTRA_FORMULA,
+				current.clone());
 		activity.startActivityForResult(intent, 8899);
 	}
 

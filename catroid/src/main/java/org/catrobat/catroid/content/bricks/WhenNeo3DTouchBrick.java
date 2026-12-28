@@ -17,8 +17,6 @@ import org.catrobat.catroid.content.bricks.brickspinner.UserVariableBrickTextInp
 import org.catrobat.catroid.formulaeditor.Formula;
 import org.catrobat.catroid.formulaeditor.UserVariable;
 import org.catrobat.catroid.ui.UiUtils;
-import org.catrobat.catroid.utils.LockUtils;
-import org.catrobat.catroid.utils.ToastUtil;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -121,24 +119,6 @@ public class WhenNeo3DTouchBrick extends FormulaBrick implements ScriptBrick,
 
     @Override
     public void onItemSelected(Integer spinnerId, @Nullable UserVariable item) {
-        if (userVariable != null && userVariable.isLocked()) {
-            AppCompatActivity activity = UiUtils.getActivityFromView(view);
-            if (activity != null) {
-                final UserVariable previous = userVariable;
-                LockUtils.requestPassword(activity, R.string.variable_locked_enter_password,
-                        password -> {
-                            if (previous.verifyLock(password)) {
-                                setVariable(item);
-                            } else {
-                                ToastUtil.showError(activity, R.string.brick_wrong_password);
-                                if (spinner != null) {
-                                    spinner.setSelection(previous);
-                                }
-                            }
-                        });
-            }
-            return;
-        }
         setVariable(item);
     }
 

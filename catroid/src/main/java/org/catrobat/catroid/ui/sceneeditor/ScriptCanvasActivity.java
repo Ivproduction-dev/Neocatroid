@@ -553,6 +553,7 @@ canvas = new ScriptCanvasView(this);
 	private Brick.FormulaField activeFormulaField = null;
 
 	public void setActiveEditFormula(FormulaBrick brick, Brick.FormulaField field) {
+		canvas.snapshot();
 		this.activeFormulaBrick = brick;
 		this.activeFormulaField = field;
 	}
@@ -561,13 +562,12 @@ canvas = new ScriptCanvasView(this);
 	protected void onActivityResult(int requestCode, int resultCode, Intent data) {
 		super.onActivityResult(requestCode, resultCode, data);
 		if (requestCode == REQUEST_FORMULA_EDITOR_2 && resultCode == RESULT_OK && data != null) {
-			String res = data.getStringExtra(org.catrobat.catroid.ui.formulaeditor.FormulaEditor2Activity.EXTRA_RESULT_FORMULA_STRING);
-			if (res != null && activeFormulaBrick != null && activeFormulaField != null) {
+			org.catrobat.catroid.formulaeditor.Formula resultFormula =
+					(org.catrobat.catroid.formulaeditor.Formula) data.getSerializableExtra(
+							org.catrobat.catroid.ui.formulaeditor.FormulaEditor2Activity.EXTRA_RESULT_FORMULA);
+			if (resultFormula != null && activeFormulaBrick != null && activeFormulaField != null) {
 				try {
-					org.catrobat.catroid.formulaeditor.Formula formula =
-							new org.catrobat.catroid.formulaeditor.Formula(res);
-					canvas.snapshot();
-					activeFormulaBrick.setFormulaWithBrickField(activeFormulaField, formula);
+					activeFormulaBrick.setFormulaWithBrickField(activeFormulaField, resultFormula.clone());
 					canvas.rebuild();
 					Toast.makeText(this, R.string.script_canvas_formula_updated, Toast.LENGTH_SHORT).show();
 				} catch (RuntimeException e) {

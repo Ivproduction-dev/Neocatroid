@@ -35,7 +35,6 @@ import org.catrobat.catroid.content.bricks.Brick
 import org.catrobat.catroid.content.bricks.FormulaBrick
 import org.catrobat.catroid.formulaeditor.Formula
 import org.catrobat.catroid.formulaeditor.Functions
-import org.catrobat.catroid.formulaeditor.InternFormulaParser
 import org.catrobat.catroid.formulaeditor.Sensors
 import org.catrobat.catroid.ui.neopaint.ColorPickerDialog
 import org.catrobat.catroid.ui.recyclerview.fragment.CategoryListFragment
@@ -47,6 +46,8 @@ class FormulaEditor2Activity : AppCompatActivity() {
     companion object {
         const val EXTRA_FORMULA_STRING = "extra_formula_string"
         const val EXTRA_RESULT_FORMULA_STRING = "extra_result_formula_string"
+        const val EXTRA_FORMULA = "extra_formula"
+        const val EXTRA_RESULT_FORMULA = "extra_result_formula"
         const val EXTRA_BRICK_NAME = "extra_brick_name"
         private const val SAVE_STATE_FORMULA = "save_state_formula"
         private const val SAVE_STATE_CURSOR = "save_state_cursor"
@@ -82,6 +83,8 @@ class FormulaEditor2Activity : AppCompatActivity() {
 
     private var formulaBrick: FormulaBrick? = null
     private var currentFormulaField: Brick.FormulaField? = null
+    private var originalFormula: Formula? = null
+    private var originalFormulaText = ""
 
     private data class FormulaState(
         val text: String,
@@ -92,7 +95,6 @@ class FormulaEditor2Activity : AppCompatActivity() {
     private val backCallback = object : OnBackPressedCallback(true) {
         override fun handleOnBackPressed() {
             if (hasUnsavedChanges) {
-                hasUnsavedChanges = false
                 applyFormula()
             } else {
                 isEnabled = false
@@ -120,23 +122,25 @@ class FormulaEditor2Activity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, backCallback)
 
+        originalFormula = (intent.getSerializableExtra(EXTRA_FORMULA) as? Formula)?.clone()
+        originalFormulaText = originalFormula?.let { FormulaEditor2Parser.textFor(this, it) }
+            ?: intent.getStringExtra(EXTRA_FORMULA_STRING).orEmpty()
         if (savedInstanceState != null) {
             formulaInput.setText(savedInstanceState.getString(SAVE_STATE_FORMULA, ""))
             currentFieldIndex = savedInstanceState.getInt(SAVE_STATE_FIELD_INDEX, 0)
             val cursor = savedInstanceState.getInt(SAVE_STATE_CURSOR, formulaInput.length())
             formulaInput.setSelection(cursor.coerceAtMost(formulaInput.length()))
         } else {
-            val intentFormula = intent.getStringExtra(EXTRA_FORMULA_STRING) ?: ""
-            formulaFields.clear()
-            formulaFields.add(intentFormula)
-            formulaInput.setText(intentFormula)
+            formulaInput.setText(originalFormulaText)
             formulaInput.setSelection(formulaInput.length())
         }
+        formulaFields.clear()
+        formulaFields.add(formulaInput.text.toString())
 
         val initialFormula = formulaInput.text.toString()
         val initialCursor = formulaInput.selectionStart
-        pushState(FormulaState(initialFormula, initialCursor, currentFieldIndex), isInitial = true)
-        hasUnsavedChanges = false
+        pushState(FormulaState(initialFormula, initialCursor, currentFieldIndex))
+        hasUnsavedChanges = initialFormula != originalFormulaText
 
         formulaInput.addTextChangedListener(object : TextWatcher {
             private var beforeText = ""
@@ -155,9 +159,10 @@ class FormulaEditor2Activity : AppCompatActivity() {
                         formulaFields[currentFieldIndex] = newText
                     }
                 }
-                handler.removeCallbacks(validationRunnable ?: return)
-                validationRunnable = Runnable { validateFormula(newText) }
-                handler.postDelayed(validationRunnable!!, DEBOUNCE_MS)
+                validationRunnable?.let { handler.removeCallbacks(it) }
+                val validation = Runnable { validateFormula(newText) }
+                validationRunnable = validation
+                handler.postDelayed(validation, DEBOUNCE_MS)
                 applySyntaxHighlighting()
             }
         })
@@ -178,6 +183,11 @@ class FormulaEditor2Activity : AppCompatActivity() {
         backCallback.isEnabled = false
     }
 
+    override fun onDestroy() {
+        validationRunnable?.let { handler.removeCallbacks(it) }
+        super.onDestroy()
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(SAVE_STATE_FORMULA, formulaInput.text.toString())
@@ -185,11 +195,9 @@ class FormulaEditor2Activity : AppCompatActivity() {
         outState.putInt(SAVE_STATE_FIELD_INDEX, currentFieldIndex)
     }
 
-    private fun pushState(state: FormulaState, isInitial: Boolean = false) {
-        if (!isInitial) {
-            undoStack.add(state)
-            if (undoStack.size > MAX_UNDO_STACK) undoStack.removeAt(0)
-        }
+    private fun pushState(state: FormulaState) {
+        undoStack.add(state)
+        if (undoStack.size > MAX_UNDO_STACK) undoStack.removeAt(0)
         redoStack.clear()
         updateUndoRedoButtons()
     }
@@ -216,6 +224,10 @@ class FormulaEditor2Activity : AppCompatActivity() {
         currentFieldIndex = state.fieldIndex
         formulaInput.setSelection(state.cursor.coerceAtMost(formulaInput.length()))
         suppressHistoryPush = false
+        hasUnsavedChanges = state.text != originalFormulaText
+        if (currentFieldIndex < formulaFields.size) {
+            formulaFields[currentFieldIndex] = state.text
+        }
         applySyntaxHighlighting()
         validateFormula(state.text)
     }
@@ -413,14 +425,8 @@ class FormulaEditor2Activity : AppCompatActivity() {
             clearErrorHighlight()
             return
         }
-        if (!isFormulaShapeValid(text)) {
-            errorText.text = getString(R.string.formula_editor_2_check_brackets)
-            errorText.visibility = View.VISIBLE
-            highlightError()
-            return
-        }
         try {
-            Formula(text)
+            parseFormula(text)
             errorText.visibility = View.GONE
             clearErrorHighlight()
         } catch (e: RuntimeException) {
@@ -429,15 +435,6 @@ class FormulaEditor2Activity : AppCompatActivity() {
             errorText.visibility = View.VISIBLE
             highlightErrorAtPosition(text)
         }
-    }
-
-    private fun highlightError() {
-        val text = formulaInput.text
-        text.setSpan(
-            BackgroundColorSpan(HIGHLIGHT_ERROR_COLOR),
-            0, text.length,
-            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-        )
     }
 
     private fun highlightErrorAtPosition(text: String) {
@@ -767,7 +764,8 @@ class FormulaEditor2Activity : AppCompatActivity() {
             .setTitle(R.string.formula_editor_string)
             .setView(layout)
             .setPositiveButton(android.R.string.ok) { _, _ ->
-                insertAtCursor("\"" + input.text.toString() + "\"")
+                val value = input.text.toString().replace("\\", "\\\\").replace("'", "\\'")
+                insertAtCursor("'$value'")
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
@@ -857,30 +855,23 @@ class FormulaEditor2Activity : AppCompatActivity() {
             .show()
     }
 
-    private fun isFormulaShapeValid(value: String): Boolean {
-        val text = value.trim()
-        if (text.isEmpty()) return false
-        var depth = 0
-        for (char in text) {
-            when (char) {
-                '(' -> depth++
-                ')' -> {
-                    depth--
-                    if (depth < 0) return false
-                }
-            }
+    private fun currentScope(): Scope? {
+        val manager = ProjectManager.getInstance()
+        val sprite = manager.currentSprite ?: return null
+        return Scope(manager.currentProject, sprite, null)
+    }
+
+    private fun parseFormula(text: String): Formula {
+        originalFormula?.let {
+            if (text.trim() == originalFormulaText.trim()) return it.clone()
         }
-        return depth == 0
+        return FormulaEditor2Parser.parse(this, text, currentScope())
     }
 
     private fun applyFormula() {
         val result = formulaInput.text.toString()
-        if (!isFormulaShapeValid(result)) {
-            Toast.makeText(this, R.string.formula_editor_2_check_brackets, Toast.LENGTH_SHORT).show()
-            return
-        }
-        try {
-            Formula(result)
+        val formula = try {
+            parseFormula(result)
         } catch (_: RuntimeException) {
             Toast.makeText(this, R.string.formula_editor_2_invalid_formula, Toast.LENGTH_SHORT).show()
             return
@@ -888,6 +879,7 @@ class FormulaEditor2Activity : AppCompatActivity() {
         hasUnsavedChanges = false
         val returnIntent = Intent().apply {
             putExtra(EXTRA_RESULT_FORMULA_STRING, result)
+            putExtra(EXTRA_RESULT_FORMULA, formula)
         }
         setResult(Activity.RESULT_OK, returnIntent)
         finish()
@@ -1057,17 +1049,11 @@ class FormulaEditor2Activity : AppCompatActivity() {
             Toast.makeText(this, R.string.formula_editor_2_no_formula, Toast.LENGTH_SHORT).show()
             return
         }
-        if (!isFormulaShapeValid(text)) {
-            Toast.makeText(this, R.string.formula_editor_2_check_brackets, Toast.LENGTH_SHORT).show()
-            return
-        }
         try {
-            val formula = Formula(text)
-            val project = ProjectManager.getInstance().currentProject
-            val sprite = ProjectManager.getInstance().currentSprite
-            val scope = Scope(project!!, sprite!!, null)
-            val result = formula.getUserFriendlyString(null, scope)
-            AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            val formula = parseFormula(text)
+            val result = formula.getUserFriendlyString(
+                org.catrobat.catroid.utils.ShowTextUtils.AndroidStringProvider(this), currentScope())
+            android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle(R.string.formula_editor_2_compute)
                 .setMessage("= $result")
                 .setPositiveButton(android.R.string.ok, null)
@@ -1082,7 +1068,9 @@ class FormulaEditor2Activity : AppCompatActivity() {
             ?.map { it.name } ?: emptyList()
         val spriteVars = ProjectManager.getInstance().currentSprite?.getUserVariables()
             ?.map { it.name } ?: emptyList()
-        return (spriteVars + projectVars).distinct()
+        val sceneVars = ProjectManager.getInstance().currentlyEditedScene?.sceneVariables
+            ?.map { it.name } ?: emptyList()
+        return (spriteVars + sceneVars + projectVars).distinct().map { "\"$it\"" }
     }
 
     private fun listNameTokens(): List<String> {
@@ -1090,7 +1078,7 @@ class FormulaEditor2Activity : AppCompatActivity() {
             ?.map { it.name } ?: emptyList()
         val spriteLists = ProjectManager.getInstance().currentSprite?.getUserLists()
             ?.map { it.name } ?: emptyList()
-        return (spriteLists + projectLists).distinct()
+        return (spriteLists + projectLists).distinct().map { "*$it*" }
     }
 }
 

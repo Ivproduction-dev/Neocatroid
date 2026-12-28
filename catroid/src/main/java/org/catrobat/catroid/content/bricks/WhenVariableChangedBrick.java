@@ -13,17 +13,20 @@ import org.catrobat.catroid.content.WhenVariableChangedScript;
 import org.catrobat.catroid.content.actions.ScriptSequenceAction;
 import org.catrobat.catroid.content.bricks.brickspinner.BrickSpinner;
 import org.catrobat.catroid.content.bricks.brickspinner.NewOption;
+import org.catrobat.catroid.content.bricks.brickspinner.UserVariableBrickTextInputDialogBuilder;
 import org.catrobat.catroid.formulaeditor.UserVariable;
 
 import com.badlogic.gdx.scenes.scene2d.Action;
 
 import org.catrobat.catroid.content.ActionFactory;
 import org.catrobat.catroid.utils.LoopUtil;
+import org.catrobat.catroid.ui.UiUtils;
 
 import java.util.ArrayList;
 import java.util.List;
 
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AppCompatActivity;
 
 public class WhenVariableChangedBrick extends BrickBaseType implements CompositeBrick, ScriptBrick {
 
@@ -162,12 +165,20 @@ public class WhenVariableChangedBrick extends BrickBaseType implements Composite
             varItems.addAll(editedScene.getSceneVariables());
         }
         varItems.addAll(ProjectManager.getInstance().getCurrentProject().getUserVariables());
+        varItems.addAll(ProjectManager.getInstance().getCurrentProject().getMultiplayerVariables());
 
         varSpinner = new BrickSpinner<>(R.id.when_var_changed_spinner, view, varItems);
         varSpinner.setSelection(script.getMonitoredVariable());
         varSpinner.setOnItemSelectedListener(new BrickSpinner.OnItemSelectedListener<UserVariable>() {
             @Override
             public void onNewOptionSelected(Integer spinnerId) {
+                AppCompatActivity activity = UiUtils.getActivityFromView(view);
+                if (activity != null) {
+                    new UserVariableBrickTextInputDialogBuilder(
+                            ProjectManager.getInstance().getCurrentProject(),
+                            ProjectManager.getInstance().getCurrentSprite(),
+                            script.getMonitoredVariable(), activity, varSpinner).show();
+                }
             }
 
             @Override

@@ -230,6 +230,12 @@ public abstract class FormulaBrick extends BrickBaseType implements View.OnClick
 	public Brick clone() throws CloneNotSupportedException {
 		FormulaBrick clone = (FormulaBrick) super.clone();
 		clone.formulaMap = formulaMap.clone();
+		clone.defaultFormulaMap = new java.util.concurrent.ConcurrentHashMap<>();
+		if (defaultFormulaMap != null) {
+			for (Map.Entry<FormulaField, Formula> entry : defaultFormulaMap.entrySet()) {
+				clone.defaultFormulaMap.put(entry.getKey(), entry.getValue().clone());
+			}
+		}
 		clone.migrateAllLegacyFormulaFields();
 		return clone;
 	}
@@ -430,21 +436,12 @@ public abstract class FormulaBrick extends BrickBaseType implements View.OnClick
 
 	private void saveCodeFile(View view) {
 		ScriptFragment scriptFragment = getScriptFragment(view);
-		if (scriptFragment == null) {
-			return;
-		}
-		final FormulaBrick self = this;
-		new Thread(() -> {
-			if (scriptFragment.copyProjectForUndoOption()) {
-				androidx.fragment.app.FragmentActivity activity = scriptFragment.getActivity();
-				if (activity instanceof SpriteActivity) {
-					activity.runOnUiThread(() -> {
-						((SpriteActivity) activity).setUndoMenuItemVisibility(true);
-						scriptFragment.setUndoBrickPosition(self);
-					});
-				}
+		if (scriptFragment != null && scriptFragment.copyProjectForUndoOption()) {
+			if (scriptFragment.getActivity() instanceof SpriteActivity) {
+				((SpriteActivity) scriptFragment.getActivity()).setUndoMenuItemVisibility(true);
 			}
-		}, "UndoSnapshot").start();
+			scriptFragment.setUndoBrickPosition(this);
+		}
 	}
 
 	private ScriptFragment getScriptFragment(View view) {
