@@ -11,6 +11,8 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 class EffectRenderer(settings: EffectSettings, private val area: Rect) {
+    private val coverage = settings.coverage
+    private val includeBackground = coverage == EffectCoverage.CANVAS
     private val width = area.width()
     private val height = area.height()
     private val batch = (65536 / width.coerceAtLeast(1)).coerceIn(1, 32)
@@ -32,13 +34,20 @@ class EffectRenderer(settings: EffectSettings, private val area: Rect) {
         noise?.size ?: 1, noise?.density ?: 0, noise?.seed ?: 0, glitch?.rgbShift ?: -1,
         glitch?.interference ?: 0, glitch?.scanlines ?: 0, glitch?.seed ?: 0,
         vignette?.shape?.ordinal ?: -1, vignette?.color ?: 0, centerX.toBits(), centerY.toBits(),
-        radius.toBits(), softness.toBits(), strength.toBits(), if (vignette?.inverted == true) 1 else 0, 0)
+        radius.toBits(), softness.toBits(), strength.toBits(), if (vignette?.inverted == true) 1 else 0, 0,
+        when (coverage) {
+            EffectCoverage.LEGACY -> 0
+            EffectCoverage.DRAWING -> 1
+            EffectCoverage.CANVAS -> 2
+        })
 
     fun filter(bitmap: Bitmap) = render(bitmap, bitmap, bitmap, false)
     fun overlay(bitmap: Bitmap) = render(null, bitmap, bitmap, true)
 
     internal fun render(source: Bitmap?, target: Bitmap, lock: Any, overlay: Boolean) {
-        val emptyLayer = source != null && synchronized(lock) { source.isEmptyLayer() }
+        val emptyLayer = source != null && coverage != EffectCoverage.DRAWING && synchronized(lock) {
+            source.isEmptyLayer(area.takeIf { includeBackground })
+        }
         val block = IntArray(width * min(batch, height))
         val local = target.width == width && target.height == height
         for (y in 0 until height step batch) {
@@ -84,7 +93,10 @@ class EffectRenderer(settings: EffectSettings, private val area: Rect) {
             if (!overlay && (tone != null || noise != null)) {
                 for (x in 0 until width) {
                     var p = pixels[base + x]
-                    if (p ushr 24 == 0) continue
+                    if (p ushr 24 == 0) {
+                        if (includeBackground && noise != null) pixels[base + x] = noise.grainAt(x, y)
+                        continue
+                    }
                     if (tone != null) {
                         val luma = (77 * Color.red(p) + 150 * Color.green(p) + 29 * Color.blue(p)) shr 8
                         p = blend(p, palette[luma], toneAlpha)
@@ -101,17 +113,24 @@ class EffectRenderer(settings: EffectSettings, private val area: Rect) {
             if (glitch != null) pixels.copyInto(scratch, 0, base, base + width)
             for (x in 0 until width) {
                 var p = pixels[base + x]
-                if (p ushr 24 == 0) continue
+                if (!includeBackground && p ushr 24 == 0) continue
                 if (glitch != null) {
                     val center = x + shifts[y]
                     val delta = if (glitch.interference == 0) 0 else
                         ((sample(x, y, glitch.seed) and 255) - 128) * glitch.interference / 100
-                    p = Color.argb(Color.alpha(p),
+                    p = if (includeBackground) shiftedPixel(scratch, center, glitch.rgbShift, brightness, delta)
+                    else Color.argb(Color.alpha(p),
                         (Color.red(visible(center + glitch.rgbShift, p)) * brightness / 100 + delta).channel(),
                         (Color.green(visible(center, p)) * brightness / 100 + delta).channel(),
                         (Color.blue(visible(center - glitch.rgbShift, p)) * brightness / 100 + delta).channel())
                 }
-                pixels[base + x] = if (tint == null) p else blend(p, tint.color, tint.alphaAt(x, dy))
+                if (tint != null) {
+                    val alpha = tint.alphaAt(x, dy)
+                    p = if (includeBackground && Color.alpha(p) < 255) {
+                        ColorUtils.compositeColors(ColorUtils.setAlphaComponent(tint.color, alpha), p)
+                    } else blend(p, tint.color, alpha)
+                }
+                pixels[base + x] = p
             }
         }
     }
@@ -181,7 +200,8 @@ class EffectRenderer(settings: EffectSettings, private val area: Rect) {
                 (Color.green(pixel) + g * amount / 100).channel(), (Color.blue(pixel) + b * amount / 100).channel())
             Noise.Mode.FILM -> {
                 val light = (Color.red(pixel) + Color.green(pixel) + Color.blue(pixel)) / 3
-                (r + g + b) * amount * (160 - abs(128 - light)) / 32000
+                if (coverage == EffectCoverage.LEGACY) (r + g + b) * amount * (160 - abs(128 - light)) / 32000
+                else (r + g + b) * amount / 150
             }
         }
         return Color.argb(Color.alpha(pixel), (Color.red(pixel) + delta).channel(),

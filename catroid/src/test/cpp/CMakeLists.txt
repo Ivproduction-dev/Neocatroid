@@ -19,3 +19,13 @@ target_link_libraries(box2d_tests PRIVATE box2d)
 
 enable_testing()
 add_test(NAME Box2D32 COMMAND box2d_tests)
+
+add_library(paint_filters SHARED "${main}/cpp/paint_filters.cpp")
+target_compile_features(paint_filters PRIVATE cxx_std_17)
+target_compile_options(paint_filters PRIVATE -ffp-contract=off)
+target_include_directories(paint_filters PRIVATE ${JNI_INCLUDE_DIRS})
+add_custom_target(paint_filters_test ALL
+    COMMAND "${Java_JAVAC_EXECUTABLE}" -d . "${CMAKE_CURRENT_SOURCE_DIR}/NativeFilters.java"
+    DEPENDS paint_filters VERBATIM)
+add_test(NAME PaintFilters COMMAND "${Java_JAVA_EXECUTABLE}" -ea -cp .
+    org.catrobat.catroid.paintroid.tools.effects.NativeFilters "$<TARGET_FILE:paint_filters>")

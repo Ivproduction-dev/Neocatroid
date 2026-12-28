@@ -18,6 +18,7 @@ import org.catrobat.catroid.paintroid.tools.ToolPaint
 import org.catrobat.catroid.paintroid.tools.ToolType
 import org.catrobat.catroid.paintroid.tools.Workspace
 import org.catrobat.catroid.paintroid.tools.effects.Effect
+import org.catrobat.catroid.paintroid.tools.effects.EffectCoverage
 import org.catrobat.catroid.paintroid.tools.effects.EffectsPreview
 import org.catrobat.catroid.paintroid.tools.effects.EffectsState
 import org.catrobat.catroid.paintroid.tools.options.EffectsToolOptionsView
@@ -27,6 +28,7 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 private const val BUNDLE_EFFECTS = "PAINTROID_EFFECTS"
+private const val BUNDLE_EDITED = "PAINTROID_EFFECTS_EDITED"
 
 class EffectsTool(
     private val options: EffectsToolOptionsView,
@@ -50,6 +52,8 @@ class EffectsTool(
     private var movingBox = false
     private val boxAtTouchDown = Bundle()
     private var stateAtTouchDown = state
+    private var edited = false
+    private var editedAtTouchDown = false
     private val preview = EffectsPreview(workspace.layerModel, workspace::invalidate)
     private val marker = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
 
@@ -71,13 +75,19 @@ class EffectsTool(
     }
 
     override fun update(next: EffectsState, rebuildControls: Boolean) {
-        if (Effect.MONO in next.settings.enabled && Effect.MONO !in state.settings.enabled &&
-            workspace.bitmapOfCurrentLayer?.let(preview::isEmpty) == true) {
-            contextCallback.showNotification(R.string.pocketpaint_empty_layer_hint)
-        }
+        val selectedMono = Effect.MONO in next.settings.enabled && Effect.MONO !in state.settings.enabled
+        val toggledCombineOnly = next.combine != state.combine && next.settings == state.settings
+        edited = next.settings.enabled.isNotEmpty() && (edited || !toggledCombineOnly)
         comparing = false
         state = next
+        if (selectedMono && workspace.bitmapOfCurrentLayer?.let { preview.isEmpty(it, selection()) } == true) {
+            showEmptyHint()
+        }
         refresh(rebuildControls)
+    }
+
+    private fun showEmptyHint() {
+        contextCallback.showNotification(if (state.selectionOnly) R.string.pocketpaint_fx_empty_area else R.string.pocketpaint_empty_layer_hint)
     }
 
     private fun refresh(rebuildControls: Boolean) {
@@ -110,10 +120,12 @@ class EffectsTool(
         )
     }
 
+    private fun selection() = if (state.selectionOnly) area() else null
+
     private fun command(): EffectsCommand? {
         val settings = state.settings
         if (!settings.editsLayer && !settings.addsLayer) return null
-        val selection = if (state.selectionOnly) area() else null
+        val selection = selection()
         if (selection?.isEmpty == true) return null
         return EffectsCommand(settings, selection)
     }
@@ -133,14 +145,22 @@ class EffectsTool(
         applyPendingEffect()
     }
 
+    // Opening the panel shows a sample vignette. Only explicit confirmation should keep that sample.
+    internal fun hasPendingChanges() = edited && command() != null
+
     internal fun applyPendingEffect(): Boolean {
         val command = command() ?: return true
         val layer = workspace.layerModel.currentLayer ?: return false
         if (comparing) return false
-        if (!layer.isVisible) return true
+        if (!layer.isVisible) {
+            contextCallback.showNotification(R.string.no_tools_on_hidden_layer)
+            return false
+        }
         val withoutTone = command.settings.copy(enabled = command.settings.enabled - Effect.MONO)
-        if (!withoutTone.editsLayer && !withoutTone.addsLayer && preview.isEmpty(layer.bitmap)) {
-            contextCallback.showNotification(R.string.pocketpaint_empty_layer_hint)
+        if (!withoutTone.addsLayer && (!withoutTone.editsLayer || withoutTone.coverage == EffectCoverage.DRAWING) &&
+            preview.isEmpty(layer.bitmap, command.selection)) {
+            showEmptyHint()
+            dismissPreview()
             return true
         }
         if (command.settings.addsLayer && workspace.layerModel.layerCount >= MAX_LAYERS) {
@@ -174,6 +194,7 @@ class EffectsTool(
             centerY = ((point.y - bounds.top) / bounds.height()).coerceIn(0f, 1f)
         )
         state = state.copy(settings = settings.copy(vignette = vignette))
+        edited = true
         workspace.invalidate()
     }
 
@@ -181,6 +202,7 @@ class EffectsTool(
         if (coordinate == null) return false
         if (comparing) showOriginal(false)
         stateAtTouchDown = state
+        editedAtTouchDown = edited
         val center = center(area())
         movingCenter = editingCenter() && (!state.selectionOnly ||
             hypot(coordinate.x - center.x, coordinate.y - center.y) <= getInverselyProportionalSizeForZoom(20f))
@@ -196,7 +218,10 @@ class EffectsTool(
     override fun handleMove(coordinate: PointF?, shouldAnimate: Boolean): Boolean {
         if (coordinate == null || (!movingCenter && !movingBox)) return false
         interactive = true
-        if (movingBox) return super.handleMove(coordinate, shouldAnimate)
+        if (movingBox) {
+            edited = true
+            return super.handleMove(coordinate, shouldAnimate)
+        }
         placeCenter(coordinate)
         return true
     }
@@ -236,6 +261,7 @@ class EffectsTool(
         if (stateChange == Tool.StateChange.MOVE_CANCELED) {
             if (movingBox) super.onRestoreInstanceState(boxAtTouchDown)
             if (movingCenter) state = stateAtTouchDown
+            if (movingBox || movingCenter) edited = editedAtTouchDown
             handleUp(null)
         } else {
             workspace.bitmapOfCurrentLayer?.let(options::setSource)
@@ -245,11 +271,15 @@ class EffectsTool(
     override fun onSaveInstanceState(bundle: Bundle?) {
         super.onSaveInstanceState(bundle)
         bundle?.putSerializable(BUNDLE_EFFECTS, state)
+        bundle?.putBoolean(BUNDLE_EDITED, edited)
     }
 
     override fun onRestoreInstanceState(bundle: Bundle?) {
         super.onRestoreInstanceState(bundle)
-        val restored = bundle?.getSerializable(BUNDLE_EFFECTS) as? EffectsState ?: return
-        update(restored)
+        bundle ?: return
+        val restored = bundle.getSerializable(BUNDLE_EFFECTS) as? EffectsState ?: return
+        state = restored
+        edited = bundle.getBoolean(BUNDLE_EDITED)
+        refresh(true)
     }
 }

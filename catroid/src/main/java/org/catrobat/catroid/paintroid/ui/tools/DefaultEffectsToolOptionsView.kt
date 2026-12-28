@@ -62,7 +62,8 @@ class DefaultEffectsToolOptionsView(root: ViewGroup, private val activity: Fragm
             callback.update(if (next.combine) next else next.select(next.selected), false)
         }
         panel.findViewById<View>(R.id.pocketpaint_fx_reset).setOnClickListener {
-            callback.update(EffectsState(selected = callback.state.selected, settings = EffectSettings(emptySet())))
+            val reset = EffectsState(selected = callback.state.selected)
+            callback.update(reset.copy(settings = reset.settings.copy(enabled = emptySet())))
             scroll.scrollTo(0, 0)
         }
         setupComparison()

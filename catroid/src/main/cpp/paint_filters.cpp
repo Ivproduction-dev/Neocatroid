@@ -9,7 +9,11 @@
 
 namespace {
 using Pixel = uint32_t;
+#if defined(__clang__)
 using Channels = uint32_t __attribute__((ext_vector_type(4)));
+#else
+using Channels = uint32_t __attribute__((vector_size(16)));
+#endif
 
 class Words {
     JNIEnv* env;
@@ -44,8 +48,9 @@ inline Pixel average(Channels sum, unsigned count) {
 enum Parameter {
     ToneAlpha, NoiseMode, NoiseAmount, NoiseSize, NoiseDensity, NoiseSeed,
     RgbShift, Interference, Scanlines, GlitchSeed, Shape, Tint, CenterX, CenterY,
-    Radius, Softness, Strength, Inverted, Overlay, ParameterCount
+    Radius, Softness, Strength, Inverted, Overlay, Coverage, ParameterCount
 };
+enum CoverageMode { Legacy = 0, Drawing = 1, Canvas = 2 };
 
 float asFloat(jint bits) {
     float value;
@@ -79,13 +84,34 @@ inline Pixel grain(Pixel p, Pixel bits, const jint* params) {
     if (int(bits >> 24) * 100 >= params[NoiseDensity] * 256) return p;
     const int r = blue(bits) - 128, g = green(bits) - 128, b = red(bits) - 128;
     const int amount = params[NoiseAmount];
+    if (!(p >> 24)) {
+        const Pixel alpha = Pixel(amount * 2) << 24;
+        if (params[NoiseMode] == 2) return rgb(alpha, r + 128, g + 128, b + 128);
+        const int gray = params[NoiseMode] == 0 ? (r + g + b + 384) / 3 : r + 128;
+        return rgb(alpha, gray, gray, gray);
+    }
     if (params[NoiseMode] == 2) {
         return rgb(p, red(p) + r * amount / 100, green(p) + g * amount / 100, blue(p) + b * amount / 100);
     }
     const int light = (red(p) + green(p) + blue(p)) / 3;
     const int delta = params[NoiseMode] == 1 ? r * amount / 100 :
-        (r + g + b) * amount * (160 - std::abs(128 - light)) / 32000;
+        params[Coverage] == Legacy ? (r + g + b) * amount * (160 - std::abs(128 - light)) / 32000 :
+        (r + g + b) * amount / 150;
     return rgb(p, red(p) + delta, green(p) + delta, blue(p) + delta);
+}
+
+inline Pixel tintPixel(Pixel p, int alpha, const jint* params) {
+    const Pixel tint = params[Tint];
+    if (params[Overlay]) return (Pixel(alpha) << 24) | (tint & 0xffffff);
+    const int background = p >> 24;
+    if (params[Coverage] != Canvas || background == 255) return background ? blend(p, tint, alpha) : p;
+    // Match ColorUtils.compositeColors for a partially transparent destination.
+    const int out = 255 - (255 - background) * (255 - alpha) / 255;
+    if (!out) return 0;
+    const auto channel = [&](int src, int dst) {
+        return (255 * src * alpha + dst * background * (255 - alpha)) / (out * 255);
+    };
+    return rgb(Pixel(out) << 24, channel(red(tint), red(p)), channel(green(tint), green(p)), channel(blue(tint), blue(p)));
 }
 
 inline int vignetteAlpha(int x, float dy, int width, int height, const jint* params) {
@@ -125,6 +151,10 @@ void vignetteRow(Pixel* row, int width, int height, int y, const jint* params) {
             vst1q_u32(row + x, (alpha << 24) | Pixel(params[Tint] & 0xffffff));
         } else {
             const auto p = vld1q_u32(row + x);
+            if (params[Coverage] == Canvas && vminvq_u32(p >> 24) != 255) {
+                for (int i = 0; i < 4; ++i) row[x + i] = tintPixel(p[i], alpha[i], params);
+                continue;
+            }
             const auto channel = [&](uint32x4_t value, Pixel tint) {
                 const auto sum = (value & 255u) * (255u - alpha) + tint * alpha + 127u;
                 return (sum + 1u + (sum >> 8)) >> 8;
@@ -137,11 +167,7 @@ void vignetteRow(Pixel* row, int width, int height, int y, const jint* params) {
 #endif
     for (; x < width; ++x) {
         const Pixel alpha = vignetteAlpha(x, dy, width, height, params);
-        if (params[Overlay]) {
-            row[x] = (alpha << 24) | (params[Tint] & 0xffffff);
-        } else if (row[x] >> 24) {
-            row[x] = blend(row[x], params[Tint], alpha);
-        }
+        row[x] = tintPixel(row[x], alpha, params);
     }
 }
 
@@ -152,8 +178,8 @@ void filterRow(Pixel* row, int width, int height, int y, const jint* params,
         const int size = std::max(1, params[NoiseSize]);
         for (int x = 0; x < width; ++x) {
             Pixel p = row[x];
-            if (!(p >> 24)) continue;
-            if (params[ToneAlpha]) {
+            if (!(p >> 24) && params[Coverage] != Canvas) continue;
+            if (params[ToneAlpha] && (p >> 24)) {
                 const int luma = (77 * red(p) + 150 * green(p) + 29 * blue(p)) >> 8;
                 p = blend(p, tone[luma], params[ToneAlpha]);
             }
@@ -167,16 +193,25 @@ void filterRow(Pixel* row, int width, int height, int y, const jint* params,
         const int brightness = y % 2 ? 100 - params[Scanlines] : 100;
         for (int x = 0; x < width; ++x) {
             const Pixel p = row[x];
-            if (!(p >> 24)) continue;
+            if (!(p >> 24) && params[Coverage] != Canvas) continue;
             const int center = x + shifts[y];
             const int delta = (blue(sample(x, y, params[GlitchSeed])) - 128) * params[Interference] / 100;
-            const auto visible = [&](int index) {
+            const bool moveAlpha = params[Coverage] == Canvas;
+            const auto sampleAt = [&](int index) {
                 const Pixel value = scratch[std::clamp(index, 0, width - 1)];
-                return value >> 24 ? value : p;
+                return moveAlpha || (value >> 24) ? value : p;
             };
-            row[x] = rgb(p, red(visible(center + shift)) * brightness / 100 + delta,
-                            green(visible(center)) * brightness / 100 + delta,
-                            blue(visible(center - shift)) * brightness / 100 + delta);
+            const Pixel r = sampleAt(center + shift), g = sampleAt(center), b = sampleAt(center - shift);
+            const int alpha = moveAlpha ? std::max({r >> 24, g >> 24, b >> 24}) : p >> 24;
+            if (!alpha) {
+                row[x] = 0;
+                continue;
+            }
+            const auto channel = [&](Pixel pixel, int value) {
+                if (moveAlpha) value = 255 - (255 - value) * int(pixel >> 24) / alpha;
+                return value * brightness / 100 + delta;
+            };
+            row[x] = rgb(Pixel(alpha) << 24, channel(r, red(r)), channel(g, green(g)), channel(b, blue(b)));
         }
     }
     if (params[Shape] >= 0) vignetteRow(row, width, height, y, params);

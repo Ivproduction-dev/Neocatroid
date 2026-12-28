@@ -20,6 +20,7 @@ import org.catrobat.catroid.paintroid.colorpicker.ColorHistory
 import org.catrobat.catroid.paintroid.colorpicker.ColorPickerDialog
 import org.catrobat.catroid.paintroid.colorpicker.OnColorPickedListener
 import org.catrobat.catroid.paintroid.tools.effects.Effect
+import org.catrobat.catroid.paintroid.tools.effects.EffectCoverage
 import org.catrobat.catroid.paintroid.tools.effects.EffectSettings
 import org.catrobat.catroid.paintroid.tools.effects.Glitch
 import org.catrobat.catroid.paintroid.tools.effects.Noise
@@ -43,6 +44,11 @@ internal class EffectControls(
 
     fun show(effect: Effect) {
         root.removeAllViews()
+        if (effect != Effect.MONO) {
+            check(R.string.pocketpaint_fx_include_background, settings.coverage == EffectCoverage.CANVAS) { enabled ->
+                change(settings.copy(coverage = if (enabled) EffectCoverage.CANVAS else EffectCoverage.DRAWING))
+            }
+        }
         when (effect) {
             Effect.VIGNETTE -> vignette()
             Effect.MONO -> tone()

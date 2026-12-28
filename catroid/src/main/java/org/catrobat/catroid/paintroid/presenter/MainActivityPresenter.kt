@@ -125,8 +125,11 @@ open class MainActivityPresenter(
     private var resetPerspectiveAfterNextCommand = false
     private var isExport = false
     private var wasImageLoaded = false
-    private val isImageUnchanged: Boolean
-        get() = !commandManager.isUndoAvailable
+    private val pendingEffect: EffectsTool?
+        get() = (toolController.currentTool as? EffectsTool)?.takeIf { it.hasPendingChanges() }
+
+    private val canDiscardImage: Boolean
+        get() = pendingEffect == null && !commandManager.isBusy && (model.isSaved || !commandManager.isUndoAvailable)
 
     override val bitmap: Bitmap?
         get() = workspace.bitmapOfAllLayers
@@ -182,7 +185,7 @@ open class MainActivityPresenter(
 
     override fun newImageClicked() {
         checkIfClippingToolNeedsAdjustment()
-        if (isImageUnchanged || model.isSaved) {
+        if (canDiscardImage) {
             onNewImage()
             setFirstCheckBoxInLayerMenu()
         } else {
@@ -201,7 +204,7 @@ open class MainActivityPresenter(
     }
 
     private fun showSecurityQuestionBeforeExit() {
-        if ((isImageUnchanged || model.isSaved) && (!model.isOpenedFromCatroid || !wasImageLoaded)) {
+        if (canDiscardImage && (!model.isOpenedFromCatroid || !wasImageLoaded)) {
             finishActivity()
         } else if (model.isOpenedFromCatroid) {
             saveBeforeFinish()
@@ -240,10 +243,7 @@ open class MainActivityPresenter(
     }
 
     override fun shareImageClicked() {
-        checkIfClippingToolNeedsAdjustment()
-        view.refreshDrawingSurface()
-        val bitmap: Bitmap? = workspace.bitmapOfAllLayers
-        navigator.startShareImageActivity(bitmap)
+        withAppliedTools { navigator.startShareImageActivity(workspace.bitmapOfAllLayers) }
     }
 
     private fun showLikeUsDialogIfFirstTimeSave() {
@@ -373,7 +373,7 @@ open class MainActivityPresenter(
             }
         } else {
             if (requestCode == PERMISSION_REQUEST_CODE_REPLACE_PICTURE) {
-                if (isImageUnchanged || model.isSaved) {
+                if (canDiscardImage) {
                     navigator.startLoadImageActivity(REQUEST_CODE_LOAD_PICTURE)
                     setFirstCheckBoxInLayerMenu()
                 } else {
@@ -537,7 +537,7 @@ open class MainActivityPresenter(
                         checkForDefaultFilename()
                     }
                     PERMISSION_REQUEST_CODE_REPLACE_PICTURE ->
-                        if (isImageUnchanged || model.isSaved) {
+                        if (canDiscardImage) {
                             navigator.startLoadImageActivity(REQUEST_CODE_LOAD_PICTURE)
                         } else {
                             navigator.showSaveBeforeLoadImageDialog()
@@ -581,18 +581,23 @@ open class MainActivityPresenter(
         }
     }
 
-    override fun saveImageConfirmClicked(requestCode: Int, uri: Uri?) {
+    private fun withAppliedTools(action: () -> Unit) {
+        if (pendingEffect?.applyPendingEffect() == false) return
         checkIfClippingToolNeedsAdjustment()
         commandManager.afterPendingCommands {
             view.refreshDrawingSurface()
+            action()
+        }
+    }
+
+    override fun saveImageConfirmClicked(requestCode: Int, uri: Uri?) {
+        withAppliedTools {
             interactor.saveImage(this, requestCode, workspace.layerModel, commandSerializer, uri, context)
         }
     }
 
     override fun saveCopyConfirmClicked(requestCode: Int, uri: Uri?) {
-        checkIfClippingToolNeedsAdjustment()
-        commandManager.afterPendingCommands {
-            view.refreshDrawingSurface()
+        withAppliedTools {
             interactor.saveCopy(this, requestCode, workspace.layerModel, commandSerializer, uri, context)
         }
     }
@@ -833,7 +838,7 @@ open class MainActivityPresenter(
         bottomBarViewHolder.hide()
         if (toolController.toolType === toolType && toolController.hasToolOptionsView()) {
             toolController.toggleToolOptionsView()
-        } else {
+        } else if (pendingEffect?.applyPendingEffect() != false) {
             checkForImplicitToolApplication()
             switchTool(toolType)
         }

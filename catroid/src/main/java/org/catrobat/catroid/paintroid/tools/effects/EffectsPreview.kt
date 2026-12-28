@@ -14,6 +14,7 @@ class EffectsPreview(private val lock: Any = Any(), invalidate: (() -> Unit)? = 
     private var original = IntArray(0)
     private var generation = 0
     private val content = LayerContent()
+    private var coverage: EffectCoverage? = null
     private var emptyLayer = false
     private var overlayKey: Pair<Rect, Vignette>? = null
     private var overlayPixels = IntArray(0)
@@ -25,8 +26,8 @@ class EffectsPreview(private val lock: Any = Any(), invalidate: (() -> Unit)? = 
         var pixels = IntArray(0)
     }
 
-    internal fun isEmpty(source: Bitmap) = synchronized(lock) {
-        !source.isRecycled && content.isEmpty(source)
+    internal fun isEmpty(source: Bitmap, area: Rect? = null) = synchronized(lock) {
+        !source.isRecycled && content.isEmpty(source, area)
     }
 
     fun prepare(source: Bitmap, command: EffectsCommand, adjusting: Boolean) {
@@ -42,11 +43,13 @@ class EffectsPreview(private val lock: Any = Any(), invalidate: (() -> Unit)? = 
         val settings = key.command.settings.scaled(key.scale)
         if (settings.editsLayer) {
             val source = input.read(key) ?: return false
-            if (generation != source.generationId || generation == 0) {
+            if (generation != source.generationId || generation == 0 || coverage != settings.coverage) {
                 stages.forEach { it.parameters = null }
                 if (original.size < size) original = IntArray(size)
                 source.getPixels(original, 0, key.width, 0, 0, key.width, key.height)
-                emptyLayer = (0 until size).none { original[it] ushr 24 != 0 } && isEmpty(key.source)
+                coverage = settings.coverage
+                emptyLayer = coverage != EffectCoverage.DRAWING && (0 until size).none { original[it] ushr 24 != 0 } &&
+                    isEmpty(key.source, key.area.takeIf { coverage == EffectCoverage.CANVAS })
                 generation = source.generationId
             }
             var pixels = original
@@ -107,10 +110,12 @@ class EffectsPreview(private val lock: Any = Any(), invalidate: (() -> Unit)? = 
 
     private fun EffectSettings.scaled(scale: Float) = if (scale == 1f) this else copy(
         noise = noise.copy(size = (noise.size * scale).roundToInt().coerceAtLeast(1)),
-        glitch = glitch.copy(rgbShift = (glitch.rgbShift * scale).roundToInt(),
+        glitch = glitch.copy(rgbShift = glitch.rgbShift.scaledDistance(scale),
             thickness = (glitch.thickness * scale).roundToInt().coerceAtLeast(1),
-            offset = (glitch.offset * scale).roundToInt())
+            offset = glitch.offset.scaledDistance(scale))
     )
+
+    private fun Int.scaledDistance(scale: Float) = if (this == 0) 0 else (this * scale).roundToInt().coerceAtLeast(1)
 
     fun drawLayer(canvas: Canvas, source: Bitmap, paint: Paint) {
         if (!queue.draw { frame ->

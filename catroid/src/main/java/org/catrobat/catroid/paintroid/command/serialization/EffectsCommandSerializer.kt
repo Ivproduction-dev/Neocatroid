@@ -6,6 +6,7 @@ import com.esotericsoftware.kryo.io.Input
 import com.esotericsoftware.kryo.io.Output
 import org.catrobat.catroid.paintroid.command.implementation.EffectsCommand
 import org.catrobat.catroid.paintroid.tools.effects.Effect
+import org.catrobat.catroid.paintroid.tools.effects.EffectCoverage
 import org.catrobat.catroid.paintroid.tools.effects.EffectSettings
 import org.catrobat.catroid.paintroid.tools.effects.Glitch
 import org.catrobat.catroid.paintroid.tools.effects.Noise
@@ -13,6 +14,11 @@ import org.catrobat.catroid.paintroid.tools.effects.Tone
 import org.catrobat.catroid.paintroid.tools.effects.Vignette
 
 class EffectsCommandSerializer(version: Int) : VersionSerializer<EffectsCommand>(version) {
+    private companion object {
+        // A legacy command starts this field with a nonnegative effect count.
+        const val WITH_COVERAGE = -1
+    }
+
     override fun write(kryo: Kryo, output: Output, command: EffectsCommand) {
         val settings = command.settings
         with(output) {
@@ -22,6 +28,10 @@ class EffectsCommandSerializer(version: Int) : VersionSerializer<EffectsCommand>
                 writeInt(it.top)
                 writeInt(it.right)
                 writeInt(it.bottom)
+            }
+            if (settings.coverage != EffectCoverage.LEGACY) {
+                writeInt(WITH_COVERAGE)
+                writeString(settings.coverage.name)
             }
             writeInt(settings.enabled.size)
             settings.enabled.forEach { writeString(it.name) }
@@ -68,7 +78,9 @@ class EffectsCommandSerializer(version: Int) : VersionSerializer<EffectsCommand>
     override fun readCurrentVersion(kryo: Kryo, input: Input, type: Class<out EffectsCommand>): EffectsCommand =
         with(input) {
             val selection = if (readBoolean()) Rect(readInt(), readInt(), readInt(), readInt()) else null
-            val count = readInt()
+            val header = readInt()
+            val coverage = if (header == WITH_COVERAGE) EffectCoverage.valueOf(readString()) else EffectCoverage.LEGACY
+            val count = if (header == WITH_COVERAGE) readInt() else header
             require(count in 0..Effect.values().size)
             val enabled = List(count) { Effect.valueOf(readString()) }.toSet()
             val vignette = Vignette(
@@ -81,7 +93,7 @@ class EffectsCommandSerializer(version: Int) : VersionSerializer<EffectsCommand>
             )
             val noise = Noise(Noise.Mode.valueOf(readString()), percent(), readInt().coerceIn(1, 32), percent(), readInt())
             val glitch = Glitch(percent(), percent(), readInt().coerceIn(1, 100), percent(), percent(), percent(), readInt())
-            EffectsCommand(EffectSettings(enabled, vignette, tone, noise, glitch), selection)
+            EffectsCommand(EffectSettings(enabled, vignette, tone, noise, glitch, coverage), selection)
         }
 
     private fun Input.percent() = readInt().coerceIn(0, 100)

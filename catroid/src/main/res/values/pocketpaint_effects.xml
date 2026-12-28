@@ -1,7 +1,9 @@
 <resources>
     <string name="pocketpaint_empty_layer_hint">This layer is empty. Draw something or add an image to this layer.</string>
     <string name="button_effects">Effects</string>
-    <string name="help_content_effects">Choose an effect and adjust it on the canvas. Drag to move the vignette center. Turn on Area to move or resize a selection. Combine lets you enable several effects; tap the current tab again to turn it off. Hold the eye to compare. Tap the checkmark to apply or go back to discard.</string>
+    <string name="help_content_effects">Choose an effect and adjust it on the canvas. Drag to move the vignette center. Use Area to limit the effect. Turn off Include transparent background to keep the outline of your drawing. Combine lets you use several effects; tap the active tab again to turn it off. Hold the eye to compare. Tap the checkmark to apply or go back to discard. Saving or switching tools applies your changes.</string>
+    <string name="pocketpaint_fx_include_background">Include transparent background</string>
+    <string name="pocketpaint_fx_empty_area">The selection is empty. Move it over the drawing.</string>
     <string name="pocketpaint_fx_vignette">Vignette</string>
     <string name="pocketpaint_fx_mono">B&amp;W</string>
     <string name="pocketpaint_fx_noise">Noise</string>

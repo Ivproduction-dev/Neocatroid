@@ -5,6 +5,9 @@ import java.io.Serializable
 
 enum class Effect { VIGNETTE, MONO, NOISE, GLITCH }
 
+// Older commands generated pixels only when the entire layer was empty.
+enum class EffectCoverage { LEGACY, DRAWING, CANVAS }
+
 data class Vignette(
     val amount: Int = 70,
     val radius: Int = 55,
@@ -63,7 +66,8 @@ data class EffectSettings(
     val vignette: Vignette = Vignette(),
     val tone: Tone = Tone(),
     val noise: Noise = Noise(),
-    val glitch: Glitch = Glitch()
+    val glitch: Glitch = Glitch(),
+    val coverage: EffectCoverage = EffectCoverage.LEGACY
 ) : Serializable {
     val addsLayer: Boolean
         get() = Effect.VIGNETTE in enabled && vignette.separateLayer && vignette.amount > 0 && Color.alpha(vignette.color) > 0
@@ -84,7 +88,7 @@ data class EffectsState(
     val selected: Effect = Effect.VIGNETTE,
     val combine: Boolean = false,
     val selectionOnly: Boolean = false,
-    val settings: EffectSettings = EffectSettings()
+    val settings: EffectSettings = EffectSettings(coverage = EffectCoverage.CANVAS)
 ) : Serializable {
     fun select(effect: Effect): EffectsState {
         val enabled = when {
