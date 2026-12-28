@@ -22,10 +22,13 @@
  */
 package org.catrobat.catroid.common;
 
+import com.google.gson.annotations.SerializedName;
+
 import org.catrobat.catroid.content.Scene;
 import org.catrobat.catroid.content.Script;
 import org.catrobat.catroid.content.Sprite;
 import org.catrobat.catroid.content.bricks.UserDefinedBrick;
+import org.catrobat.catroid.formulaeditor.UserListSnapshot;
 
 import java.io.Serializable;
 import java.util.HashMap;
@@ -53,4 +56,7 @@ public class Backpack implements Serializable {
 	public HashMap<String, HashMap<String, String>> backpackedVariableValues = new HashMap<>();
 
 	public HashMap<String, HashMap<String, String>> backpackedListValues = new HashMap<>();
+
+	@SerializedName("backpackedListSnapshots")
+	public HashMap<String, HashMap<String, UserListSnapshot>> backpackedListSnapshots = new HashMap<>();
 }

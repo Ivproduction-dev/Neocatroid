@@ -52,6 +52,7 @@ import org.catrobat.catroid.formulaeditor.FormulaElement.ElementType.USER_VARIAB
 import org.catrobat.catroid.formulaeditor.UserData
 import org.catrobat.catroid.formulaeditor.UserDataWrapper
 import org.catrobat.catroid.formulaeditor.UserList
+import org.catrobat.catroid.formulaeditor.UserListSnapshot
 import org.catrobat.catroid.formulaeditor.UserVariable
 import org.catrobat.catroid.ui.controller.BackpackListManager
 import org.catrobat.catroid.ui.recyclerview.util.UniqueNameProvider
@@ -66,6 +67,11 @@ class ScriptController {
 
     private val renamedUserVariables = HashMap<String, String>()
     private val renamedUserLists = HashMap<String, String>()
+
+    private class PackedListValues {
+        val csv = HashMap<String, String>()
+        val snapshots = HashMap<String, UserListSnapshot>()
+    }
 
     companion object {
         val TAG: String = ScriptController::class.java.simpleName
@@ -146,7 +152,7 @@ class ScriptController {
         val userDefinedBrickListToPack: MutableList<UserDefinedBrick> = ArrayList()
         val soundsToPack: MutableList<SoundInfo> = ArrayList()
         val variableValues: MutableMap<String, String> = HashMap()
-        val listValues: MutableMap<String, String> = HashMap()
+        val listValues = PackedListValues()
 
         bricksToPack?.forEach { brick ->
             if (brick is ScriptBrick) {
@@ -199,8 +205,9 @@ class ScriptController {
         if (variableValues.isNotEmpty()) {
             backpackListManager.getBackpackedVariableValues()[groupName] = HashMap(variableValues)
         }
-        if (listValues.isNotEmpty()) {
-            backpackListManager.getBackpackedListValues()[groupName] = HashMap(listValues)
+        if (listValues.csv.isNotEmpty()) {
+            backpackListManager.getBackpackedListValues()[groupName] = listValues.csv
+            backpackListManager.backpack.backpackedListSnapshots[groupName] = listValues.snapshots
         }
 
         backpackListManager.saveBackpack()
@@ -226,7 +233,7 @@ class ScriptController {
         }
     }
 
-    private fun collectVariableValues(brick: Brick, variableValues: MutableMap<String, String>, listValues: MutableMap<String, String>) {
+    private fun collectVariableValues(brick: Brick, variableValues: MutableMap<String, String>, listValues: PackedListValues) {
         when (brick) {
             is UserVariableBrickInterface -> brick.userVariable?.let { variable ->
                 if (!variableValues.containsKey(variable.name)) {
@@ -234,8 +241,9 @@ class ScriptController {
                 }
             }
             is UserListBrick -> brick.userList?.let { list ->
-                if (!listValues.containsKey(list.name)) {
-                    listValues[list.name] = list.getValue()?.joinToString(",") { escapeCsvValue(it) } ?: ""
+                if (!listValues.csv.containsKey(list.name)) {
+                    listValues.csv[list.name] = list.getValue()?.joinToString(",") { escapeCsvValue(it) } ?: ""
+                    listValues.snapshots[list.name] = UserListSnapshot(list)
                 }
             }
         }
@@ -248,7 +256,7 @@ class ScriptController {
         }
     }
 
-    private fun collectValuesFromFormula(element: org.catrobat.catroid.formulaeditor.FormulaElement, variableValues: MutableMap<String, String>, listValues: MutableMap<String, String>) {
+    private fun collectValuesFromFormula(element: org.catrobat.catroid.formulaeditor.FormulaElement, variableValues: MutableMap<String, String>, listValues: PackedListValues) {
         when (element.elementType) {
             USER_VARIABLE -> {
                 val name = element.value ?: return
@@ -259,9 +267,12 @@ class ScriptController {
             }
             USER_LIST -> {
                 val name = element.value ?: return
-                if (!listValues.containsKey(name)) {
+                if (!listValues.csv.containsKey(name)) {
                     val list = findListByName(name)
-                    listValues[name] = list?.value?.joinToString(",") ?: ""
+                    listValues.csv[name] = list?.value?.joinToString(",") ?: ""
+                    if (list != null) {
+                        listValues.snapshots[name] = UserListSnapshot(list)
+                    }
                 }
             }
             else -> {
@@ -523,6 +534,7 @@ class ScriptController {
     private fun restoreVariableValues(brick: Brick, scriptName: String) {
         val backpackedVarValues = backpackListManager.getBackpackedVariableValues()[scriptName] ?: emptyMap()
         val backpackedListValues = backpackListManager.getBackpackedListValues()[scriptName] ?: emptyMap()
+        val backpackedListSnapshots = backpackListManager.backpack.backpackedListSnapshots[scriptName] ?: emptyMap()
 
         when (brick) {
             is UserVariableBrickInterface -> brick.userVariable?.let { variable ->
@@ -534,7 +546,10 @@ class ScriptController {
             }
             is UserListBrick -> brick.userList?.let { list ->
                 val originalName = renamedUserLists.entries.find { it.value == list.name }?.key ?: list.name
-                if (backpackedListValues.containsKey(originalName)) {
+                val snapshot = backpackedListSnapshots[originalName]
+                if (snapshot != null) {
+                    snapshot.restoreTo(list)
+                } else if (backpackedListValues.containsKey(originalName)) {
                     val savedValue = backpackedListValues[originalName]!!
                     if (savedValue.isNotEmpty()) {
                         list.setValue(parseCsvList(savedValue))
