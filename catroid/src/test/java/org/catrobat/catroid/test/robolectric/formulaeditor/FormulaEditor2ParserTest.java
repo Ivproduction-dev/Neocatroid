@@ -30,6 +30,7 @@ import java.util.List;
 import static org.catrobat.catroid.formulaeditor.FormulaElement.ElementType.OPERATOR;
 import static org.catrobat.catroid.formulaeditor.FormulaElement.ElementType.STRING;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 28)
@@ -50,6 +51,7 @@ public class FormulaEditor2ParserTest {
 		ProjectManager.getInstance().setCurrentlyEditedScene(project.getDefaultScene());
 		scope = new Scope(project, sprite, null);
 		originalCustomFormulas = new ArrayList<>(CustomFormulaManager.INSTANCE.getFormulas());
+		CustomFormulaManager.INSTANCE.getFormulas().clear();
 	}
 
 	@After
@@ -182,11 +184,78 @@ public class FormulaEditor2ParserTest {
 		registerCustom("CustomNumeric", "first function");
 		registerCustom("customnumeric", "second function");
 
-		Formula upper = FormulaEditor2Parser.parse(context, "CustomNumeric(3)", scope);
-		Formula lower = FormulaEditor2Parser.parse(context, "customnumeric(3)", scope);
+		for (String quote : new String[] {"", "`"}) {
+			Formula upper = FormulaEditor2Parser.parse(context, quote + "CustomNumeric" + quote + "(3)", scope);
+			Formula lower = FormulaEditor2Parser.parse(context, quote + "customnumeric" + quote + "(3)", scope);
 
-		assertEquals("CustomNumeric", upper.getRoot().getValue());
-		assertEquals("customnumeric", lower.getRoot().getValue());
+			assertEquals("CustomNumeric", upper.getRoot().getValue());
+			assertEquals("customnumeric", lower.getRoot().getValue());
+		}
+	}
+
+	@Test
+	@Config(qualifiers = "en")
+	public void customIdentifierCannotReplaceLocalizedBuiltin() {
+		registerCustom("sine", "custom sine");
+		registerCustom("SiNe", "another custom sine");
+		String text = FormulaEditor2Parser.textFor(context, numericFunction(Functions.SIN.name(), "2"));
+		assertTrue(text.contains("sine"));
+
+		for (String argument : new String[] {"2", "3"}) {
+			Formula parsed = FormulaEditor2Parser.parse(context, text.replace("2", argument), scope);
+			assertEquals(FormulaElement.ElementType.FUNCTION, parsed.getRoot().getElementType());
+			assertEquals(Functions.SIN.name(), parsed.getRoot().getValue());
+			assertEquals(argument, parsed.getRoot().leftChild.getValue());
+		}
+		assertEquals(Functions.SIN.name(), FormulaEditor2Parser.parse(context, "SINE(4)", scope).getRoot().getValue());
+	}
+
+	@Test
+	public void quotedCustomIdentifiersRoundTripAfterArgumentEdit() {
+		String[][] identifiers = {
+				{"sine", "`sine`"},
+				{"SiNe", "`SiNe`"},
+				{"*", "`*`"},
+				{"3d_distance", "`3d_distance`"},
+				{"my '\" / \\ `distance", "`my '\" / \\\\ \\`distance`"},
+				{"", "``"},
+				{" spaced name ", "` spaced name `"}
+		};
+		for (String[] identifier : identifiers) {
+			registerCustom(identifier[0], "custom number");
+			String text = FormulaEditor2Parser.textFor(context, numericFunction(identifier[0], "2"));
+			assertTrue(text.contains(identifier[1]));
+
+			Formula parsed = FormulaEditor2Parser.parse(context, text.replace("2", "3"), scope);
+
+			assertEquals(FormulaElement.ElementType.FUNCTION, parsed.getRoot().getElementType());
+			assertEquals(identifier[0], parsed.getRoot().getInternTokenList().get(0).getTokenStringValue());
+			assertEquals("3", parsed.getRoot().leftChild.getValue());
+		}
+	}
+
+	@Test(expected = IllegalArgumentException.class)
+	public void quotedCustomIdentifierWithDifferentCaseIsRejected() {
+		registerCustom("CustomNumeric", "custom number");
+
+		FormulaEditor2Parser.parse(context, "`CUSTOMNUMERIC`(3)", scope);
+	}
+
+	@Test(expected = IllegalArgumentException.class)
+	public void quotedBuiltinIsNotAcceptedAsCustomIdentifier() {
+		FormulaEditor2Parser.parse(context, "`SIN`(3)", scope);
+	}
+
+	@Test(expected = IllegalArgumentException.class)
+	public void unclosedCustomIdentifierIsRejected() {
+		registerCustom("compat_numeric", "custom number");
+
+		FormulaEditor2Parser.parse(context, "`compat_numeric(3)", scope);
+	}
+
+	private Formula numericFunction(String name, String value) {
+		return new Formula(new FormulaElement(FormulaElement.ElementType.FUNCTION, name, null,
+				new FormulaElement(FormulaElement.ElementType.NUMBER, value, null), null));
 	}
 
 	private CustomFormula registerCustom(String uniqueName, String displayName) {

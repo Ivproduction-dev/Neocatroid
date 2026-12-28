@@ -10,6 +10,8 @@ import org.catrobat.catroid.formulaeditor.InternToken;
 import java.util.ArrayList;
 import java.util.List;
 
+import static org.catrobat.catroid.formulaeditor.InternTokenType.USER_DEFINED_BRICK_INPUT;
+
 final class FormulaEditor2Text {
 
 	private FormulaEditor2Text() {
@@ -20,15 +22,17 @@ final class FormulaEditor2Text {
 		List<InternToken> tokens = new ArrayList<>();
 		StringBuilder text = new StringBuilder();
 		for (InternToken source : formula.getRoot().getInternTokenList()) {
-			if (source.isFunctionName() && CustomFormulaManager.INSTANCE
-					.getFormulaByUniqueName(source.getTokenStringValue()) != null) {
+			String literal = literalFor(source);
+			if (literal != null) {
 				appendTokens(text, generator, tokens);
-				text.append(' ').append(source.getTokenStringValue()).append(' ');
+				text.append(' ').append(literal).append(' ');
 				continue;
 			}
 			InternToken token = source.deepCopy();
 			if (token.isString() || token.isUserVariable()) {
 				token.setTokenStringValue(escape(token.getTokenStringValue(), token.isString() ? '\'' : '"'));
+			} else if (token.isUserList() || token.getInternTokenType() == USER_DEFINED_BRICK_INPUT) {
+				token.setTokenStringValue(escape(token.getTokenStringValue(), token.isUserList() ? '*' : ']'));
 			}
 			tokens.add(token);
 		}
@@ -38,6 +42,21 @@ final class FormulaEditor2Text {
 
 	static String quoteString(String value) {
 		return "'" + escape(value, '\'') + "'";
+	}
+
+	private static String literalFor(InternToken token) {
+		String value = token.getTokenStringValue();
+		switch (token.getInternTokenType()) {
+			case NUMBER:
+				return value;
+			case COLLISION_FORMULA:
+				return FormulaEditor2DelimitedValue.COLLISION_PREFIX + quoteString(value) + ")";
+			case FUNCTION_NAME:
+				return CustomFormulaManager.INSTANCE.getFormulaByUniqueName(value) == null
+						? null : "`" + escape(value, '`') + "`";
+			default:
+				return null;
+		}
 	}
 
 	private static String escape(String value, char quote) {

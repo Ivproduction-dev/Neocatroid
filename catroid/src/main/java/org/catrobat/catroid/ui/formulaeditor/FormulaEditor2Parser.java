@@ -27,6 +27,7 @@ import java.util.regex.Pattern;
 
 import static org.catrobat.catroid.formulaeditor.InternTokenType.BRACKET_CLOSE;
 import static org.catrobat.catroid.formulaeditor.InternTokenType.BRACKET_OPEN;
+import static org.catrobat.catroid.formulaeditor.InternTokenType.COLLISION_FORMULA;
 import static org.catrobat.catroid.formulaeditor.InternTokenType.FUNCTION_NAME;
 import static org.catrobat.catroid.formulaeditor.InternTokenType.FUNCTION_PARAMETERS_BRACKET_CLOSE;
 import static org.catrobat.catroid.formulaeditor.InternTokenType.FUNCTION_PARAMETERS_BRACKET_OPEN;
@@ -35,6 +36,7 @@ import static org.catrobat.catroid.formulaeditor.InternTokenType.NUMBER;
 import static org.catrobat.catroid.formulaeditor.InternTokenType.OPERATOR;
 import static org.catrobat.catroid.formulaeditor.InternTokenType.SENSOR;
 import static org.catrobat.catroid.formulaeditor.InternTokenType.STRING;
+import static org.catrobat.catroid.formulaeditor.InternTokenType.USER_DEFINED_BRICK_INPUT;
 import static org.catrobat.catroid.formulaeditor.InternTokenType.USER_LIST;
 import static org.catrobat.catroid.formulaeditor.InternTokenType.USER_VARIABLE;
 
@@ -59,7 +61,6 @@ public final class FormulaEditor2Parser {
 		for (Operators operator : Operators.values()) {
 			register(operator, OPERATOR);
 		}
-		registerCustomFunctions();
 		alias("*", Operators.MULT);
 		alias("/", Operators.DIVIDE);
 		alias("%", Operators.MOD);
@@ -70,6 +71,7 @@ public final class FormulaEditor2Parser {
 		alias("&&", Operators.LOGICAL_AND);
 		alias("||", Operators.LOGICAL_OR);
 		alias("!", Operators.LOGICAL_NOT);
+		registerCustomFunctions();
 	}
 
 	public static Formula parse(Context context, String text, Scope scope) {
@@ -92,8 +94,12 @@ public final class FormulaEditor2Parser {
 
 	private void registerCustomFunctions() {
 		List<CustomFormula> custom = CustomFormulaManager.INSTANCE.getFormulas();
+		List<String> standardNames = new ArrayList<>(symbols.keySet());
 		for (CustomFormula formula : custom) {
-			symbols.put(formula.getUniqueName(), new InternToken(FUNCTION_NAME, formula.getUniqueName()));
+			String uniqueName = formula.getUniqueName();
+			if (standardNames.stream().noneMatch(name -> name.equalsIgnoreCase(uniqueName))) {
+				symbols.put(uniqueName, new InternToken(FUNCTION_NAME, uniqueName));
+			}
 		}
 		for (CustomFormula formula : custom) {
 			String displayName = formula.getDisplayName();
@@ -129,24 +135,30 @@ public final class FormulaEditor2Parser {
 				index++;
 				continue;
 			}
-			if (character == '\'' || character == '"') {
-				StringBuilder value = new StringBuilder();
-				int end = index + 1;
-				while (end < text.length() && text.charAt(end) != character) {
-					char next = text.charAt(end++);
-					if (next == '\\' && end < text.length()
-							&& (text.charAt(end) == character || text.charAt(end) == '\\')) {
-						next = text.charAt(end++);
-					}
-					value.append(next);
-				}
-				if (end == text.length()) {
-					throw new IllegalArgumentException("Unclosed string");
-				}
-				InternTokenType type = character == '"' && UserDataWrapper.getUserVariable(value.toString(), scope) != null
+			if (text.startsWith(FormulaEditor2DelimitedValue.COLLISION_PREFIX, index)) {
+				FormulaEditor2DelimitedValue target = FormulaEditor2DelimitedValue.readCollision(text, index);
+				tokens.add(new InternToken(COLLISION_FORMULA, target.value));
+				index = target.end;
+				continue;
+			}
+			if (character == '[') {
+				FormulaEditor2DelimitedValue input = FormulaEditor2DelimitedValue.readRequired(text, index, ']');
+				tokens.add(new InternToken(USER_DEFINED_BRICK_INPUT, input.value));
+				index = input.end;
+				continue;
+			}
+			if (character == '\'' || character == '"' || character == '`') {
+				FormulaEditor2DelimitedValue quoted = FormulaEditor2DelimitedValue.readRequired(text, index, character);
+				InternTokenType type = character == '"' && UserDataWrapper.getUserVariable(quoted.value, scope) != null
 						? USER_VARIABLE : STRING;
-				tokens.add(new InternToken(type, value.toString()));
-				index = end + 1;
+				if (character == '`') {
+					if (CustomFormulaManager.INSTANCE.getFormulaByUniqueName(quoted.value) == null) {
+						throw new IllegalArgumentException("Unknown custom formula");
+					}
+					type = FUNCTION_NAME;
+				}
+				tokens.add(new InternToken(type, quoted.value));
+				index = quoted.end;
 				continue;
 			}
 			if (character == '(') {
@@ -177,10 +189,10 @@ public final class FormulaEditor2Parser {
 				continue;
 			}
 			if (character == '*' && expectsOperand(tokens)) {
-				int end = text.indexOf('*', index + 1);
-				if (end > index && UserDataWrapper.getUserList(text.substring(index + 1, end), scope) != null) {
-					tokens.add(new InternToken(USER_LIST, text.substring(index + 1, end)));
-					index = end + 1;
+				FormulaEditor2DelimitedValue list = FormulaEditor2DelimitedValue.read(text, index, '*');
+				if (list != null && UserDataWrapper.getUserList(list.value, scope) != null) {
+					tokens.add(new InternToken(USER_LIST, list.value));
+					index = list.end;
 					continue;
 				}
 			}
