@@ -1,24 +1,34 @@
 package org.catrobat.catroid.raptor;
 
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.Graphics;
+import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.PerspectiveCamera;
 import com.badlogic.gdx.graphics.g3d.Model;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
+import com.badlogic.gdx.graphics.glutils.FrameBuffer;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.utils.GdxNativesLoader;
 
 import org.catrobat.catroid.raptor.culling.Render3Culling;
+import org.catrobat.catroid.raptor.render3.Render3Pipeline;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
 import java.lang.reflect.Field;
 import java.util.Map;
 
+import static org.catrobat.catroid.test.utils.Reflection.setPrivateField;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 public class RenderBoundsTest {
     @BeforeClass
@@ -62,6 +72,41 @@ public class RenderBoundsTest {
         assertEquals(2f, engine.getObjectBounds("tree").getWidth(), 0f);
         engine.enableRender3(false);
         assertFalse(engine.isRender3Enabled());
+    }
+
+    @Test
+    public void textureCameraDrawsWithoutChangingMainCameraLodOrLighting() throws Exception {
+        ThreeDManager engine = new ThreeDManager();
+        PerspectiveCamera main = new PerspectiveCamera(60f, 640, 480);
+        PerspectiveCamera secondary = new PerspectiveCamera(60f, 256, 256);
+        secondary.position.z = 500f;
+        FrameBuffer target = mock(FrameBuffer.class);
+        when(target.getWidth()).thenReturn(256);
+        when(target.getHeight()).thenReturn(256);
+        Render3Pipeline pipeline = mock(Render3Pipeline.class);
+        net.mgsx.gltf.scene3d.scene.SceneManager renderer = mock(net.mgsx.gltf.scene3d.scene.SceneManager.class);
+        Graphics graphics = Gdx.graphics;
+        GL20 gl = Gdx.gl;
+        try {
+            Gdx.graphics = mock(Graphics.class);
+            Gdx.gl = mock(GL20.class);
+            setPrivateField(engine, "initialized", true);
+            setPrivateField(engine, "camera", main);
+            setPrivateField(engine, "sceneManager", renderer);
+            setPrivateField(engine, "realisticMode", true);
+            setPrivateField(engine, "render3Mode", true);
+            setPrivateField(engine, "render3Pipeline", pipeline);
+            engine.renderSceneForCustomCamera(secondary, target, false);
+            verify(renderer).renderColors();
+            verify(target).end();
+            verifyNoInteractions(pipeline);
+            assertSame(main, engine.getCamera());
+        } finally {
+            Gdx.gl = gl;
+            Gdx.graphics = graphics;
+            setPrivateField(engine, "sceneManager", null);
+            engine.dispose();
+        }
     }
 
     @Test
