@@ -6283,7 +6283,6 @@ public class ThreeDManager implements Disposable {
             customCamera.viewportWidth = width;
             customCamera.viewportHeight = height;
             customCamera.update();
-            if (render3Mode) render3Pipeline.prepare(customCamera, sceneManager, sceneObjects, inactiveRenderObjects);
             if (realisticMode && sceneManager != null) {
                 sceneManager.setCamera(customCamera);
                 sceneManager.updateViewport(width, height);
