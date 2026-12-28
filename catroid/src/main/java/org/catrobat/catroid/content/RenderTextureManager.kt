@@ -2,28 +2,25 @@ package org.catrobat.catroid.content
 
 import android.util.Log
 import com.badlogic.gdx.Gdx
+import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.graphics.GL20
-import com.badlogic.gdx.graphics.Mesh
 import com.badlogic.gdx.graphics.OrthographicCamera
 import com.badlogic.gdx.graphics.PerspectiveCamera
 import com.badlogic.gdx.graphics.Pixmap
 import com.badlogic.gdx.graphics.PixmapIO
 import com.badlogic.gdx.graphics.Texture
-import com.badlogic.gdx.graphics.VertexAttribute
-import com.badlogic.gdx.graphics.VertexAttributes
 import com.badlogic.gdx.graphics.g2d.Batch
-import com.badlogic.gdx.graphics.g2d.BitmapFont
-import com.badlogic.gdx.graphics.g2d.GlyphLayout
-import com.badlogic.gdx.graphics.g2d.SpriteBatch
 import com.badlogic.gdx.graphics.g2d.TextureRegion
 import com.badlogic.gdx.graphics.glutils.FrameBuffer
 import com.badlogic.gdx.graphics.glutils.ShaderProgram
 import com.badlogic.gdx.math.Matrix4
-import com.badlogic.gdx.math.Vector2
-import com.badlogic.gdx.math.Vector3
-import com.badlogic.gdx.math.Vector4
+import com.badlogic.gdx.scenes.scene2d.Actor
 import com.badlogic.gdx.utils.ScreenUtils
 import org.catrobat.catroid.ProjectManager
+import org.catrobat.catroid.particles.ParticleManager
+import org.catrobat.catroid.raptor.ThreeDManager
+import org.catrobat.catroid.raptor.postprocessing.ShaderUniforms
+import org.catrobat.catroid.stage.ShowTextActor
 import org.catrobat.catroid.stage.StageActivity
 
 class RenderTexture(val width: Int, val height: Int) {
@@ -31,7 +28,9 @@ class RenderTexture(val width: Int, val height: Int) {
     var camera2D = OrthographicCamera(width.toFloat(), height.toFloat())
     var camera3D = PerspectiveCamera(67f, width.toFloat(), height.toFloat())
     var textureRegion: TextureRegion
+
     val spritesToRender = mutableListOf<Sprite>()
+    val actorsToRender = mutableListOf<Actor>()
 
     var autoUpdate: Boolean = true
     var needsUpdate: Boolean = true
@@ -39,18 +38,18 @@ class RenderTexture(val width: Int, val height: Int) {
     var render2D: Boolean = true
     var render3D: Boolean = false
 
-    var postProcessingEnabled: Boolean = false
-    var mipmappingEnabled: Boolean = false
-    var customShader: ShaderProgram? = null
-    val uniforms: MutableMap<String, Any> = mutableMapOf()
+    var shader: ShaderProgram? = null
+    val customUniforms = mutableMapOf<String, Any>()
+    var useMipmaps: Boolean = false
 
-    val textOverlays: MutableMap<String, String> = mutableMapOf()
-    var textBufferOnly: Boolean = false
+    var use3DPostProcessing: Boolean = false
+    var uniforms: ShaderUniforms? = null
+    var pipelineOwner: ThreeDManager? = null
 
-    val font: BitmapFont = BitmapFont().apply { data.setScale(0.5f) }
-    val glyphLayout: GlyphLayout = GlyphLayout()
-    var textX: Float = -1f
-    var textY: Float = -1f
+    fun releasePipeline() {
+        pipelineOwner?.removeBufferPipeline(fbo)
+        pipelineOwner = null
+    }
 
     init {
         textureRegion = TextureRegion(fbo.colorBufferTexture).apply { flip(false, true) }
@@ -59,32 +58,103 @@ class RenderTexture(val width: Int, val height: Int) {
     }
 
     fun dispose() {
+        releasePipeline()
         fbo.dispose()
+        shader?.dispose()
+        uniforms = null
         spritesToRender.clear()
-        customShader?.dispose()
-        customShader = null
-        font.dispose()
-        textOverlays.clear()
-        uniforms.clear()
+        actorsToRender.clear()
+        customUniforms.clear()
     }
 }
 
 object RenderTextureManager {
     val renderTextures = mutableMapOf<String, RenderTexture>()
+
     var isRenderingToBuffer: Boolean = false
         private set
 
-    private const val GLOBAL_ROTATION_FIX = 90f
+    var isMain2DRenderEnabled: Boolean = true
+    var isMainFast2DRenderEnabled: Boolean = true
+    var isMain3DRenderEnabled: Boolean = true
 
+    private const val GLOBAL_ROTATION_FIX = 90f
     private val tempMatrix = Matrix4()
 
+    private var tempFbo: FrameBuffer? = null
+    private val shaderCamera = OrthographicCamera()
+
+    private var totalTime: Float = 0f
+
+    private var generation = 0
+    private var renderThread: Thread? = null
+
     fun createRenderTarget(name: String, width: Int, height: Int) {
+        if (width <= 0 || height <= 0) return
         val existing = renderTextures[name]
         if (existing != null && existing.width == width && existing.height == height) return
+        val requested = generation
+        val create = Runnable {
+            if (requested != generation) return@Runnable
+            val newTarget = try {
+                RenderTexture(width, height)
+            } catch (failure: RuntimeException) {
+                Log.e("RenderTextureManager", "Cannot create buffer $name ($width x $height)", failure)
+                return@Runnable
+            }
+            renderTextures.put(name, newTarget)?.dispose()
+        }
+        if (Thread.currentThread() === renderThread && !isRenderingToBuffer) create.run() else Gdx.app.postRunnable(create)
+    }
 
-        Gdx.app.postRunnable {
-            renderTextures[name]?.dispose()
-            renderTextures[name] = RenderTexture(width, height)
+    @JvmStatic
+    fun addVariableTextToTarget(bufferName: String, variableName: String) {
+        val target = renderTextures[bufferName] ?: return
+        val stageListener = StageActivity.getActiveStageListener() ?: return
+        val actors = stageListener.stage?.actors ?: return
+
+        for (i in 0 until actors.size) {
+            val actor = actors.get(i)
+            if (actor is ShowTextActor) {
+                if (actor.variableNameToCompare.equals(variableName.trim(), ignoreCase = true)) {
+                    if (!target.actorsToRender.contains(actor)) {
+                        target.actorsToRender.add(actor)
+                    }
+                    break
+                }
+            }
+        }
+    }
+
+    @JvmStatic
+    fun setTextBufferOnly(variableName: String, onlyInBuffer: Boolean) {
+        val stageListener = StageActivity.getActiveStageListener() ?: return
+        val actors = stageListener.stage?.actors ?: return
+        val trimmedName = variableName.trim()
+
+        for (i in 0 until actors.size) {
+            val actor = actors.get(i)
+            if (actor is ShowTextActor) {
+                if (actor.variableNameToCompare.equals(trimmedName, ignoreCase = true)) {
+                    actor.isVisible = !onlyInBuffer
+                    break
+                }
+            }
+        }
+    }
+
+    @JvmStatic
+    fun removeVariableTextFromTarget(bufferName: String, variableName: String) {
+        val target = renderTextures[bufferName] ?: return
+        val iterator = target.actorsToRender.iterator()
+        while (iterator.hasNext()) {
+            val actor = iterator.next()
+            if (actor is ShowTextActor) {
+                if (actor.variableNameToCompare.equals(variableName.trim(), ignoreCase = true)) {
+                    iterator.remove()
+                    break
+                }
+            }
         }
     }
 
@@ -103,7 +173,48 @@ object RenderTextureManager {
         renderTextures[name]?.let {
             it.render2D = r2d
             it.render3D = r3d
+            if (!r3d) it.releasePipeline()
         }
+    }
+
+    fun setBufferMipmapping(name: String, enabled: Boolean) {
+        val target = renderTextures[name] ?: return
+        target.useMipmaps = enabled
+        if (!enabled) target.fbo.colorBufferTexture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
+    }
+
+    fun setBufferShader(name: String, vertexCode: String?, fragmentCode: String?) {
+        val target = renderTextures[name] ?: return
+        Gdx.app.postRunnable {
+            if (renderTextures[name] !== target) return@postRunnable
+            target.shader?.dispose()
+            target.uniforms = null
+            if (vertexCode.isNullOrEmpty() || fragmentCode.isNullOrEmpty()) {
+                target.shader = null
+            } else {
+                val program = ShaderProgram(vertexCode, fragmentCode)
+                if (program.isCompiled) {
+                    target.shader = program
+                    target.uniforms = ShaderUniforms(program)
+                } else {
+                    Log.e("RenderTextureManager", "Ошибка шейдера буфера: ${program.log}")
+                    program.dispose()
+                    target.shader = null
+                }
+            }
+        }
+    }
+
+    @JvmStatic
+    fun setBufferShaderUniform(bufferName: String, name: String, value: Any) {
+        val target = renderTextures[bufferName] ?: return
+        target.customUniforms[if (name.startsWith("u_")) name else "u_$name"] = value
+    }
+
+    fun setBufferPostProcessing(name: String, enabled: Boolean) {
+        val target = renderTextures[name] ?: return
+        target.use3DPostProcessing = enabled
+        if (!enabled) target.releasePipeline()
     }
 
     fun setTargetCamera2D(name: String, x: Float, y: Float, zoom: Float, rotation: Float) {
@@ -141,8 +252,11 @@ object RenderTextureManager {
             val target = renderTextures[name] ?: return@postRunnable
 
             target.fbo.begin()
-            val pixels = ScreenUtils.getFrameBufferPixels(0, 0, target.width, target.height, true)
-            target.fbo.end()
+            val pixels = try {
+                ScreenUtils.getFrameBufferPixels(0, 0, target.width, target.height, true)
+            } finally {
+                target.fbo.end()
+            }
 
             Thread {
                 val pixmap = Pixmap(target.width, target.height, Pixmap.Format.RGBA8888)
@@ -165,201 +279,140 @@ object RenderTextureManager {
     fun getWidth(name: String): Int = renderTextures[name]?.width ?: 0
     fun getHeight(name: String): Int = renderTextures[name]?.height ?: 0
 
-    private val ppVertices = floatArrayOf(
-        -1f, -1f, 0f, 0f,
-         1f, -1f, 1f, 0f,
-         1f,  1f, 1f, 1f,
-        -1f,  1f, 0f, 1f
-    )
-    private val ppIndices = shortArrayOf(0, 1, 2, 2, 3, 0)
-    private var ppMesh: Mesh? = null
-    private val ppProjMatrix = Matrix4()
-
     fun renderAllTargets(batch: Batch) {
+        renderThread = Thread.currentThread()
         if (renderTextures.isEmpty()) return
-        isRenderingToBuffer = true
-
-        tempMatrix.set(batch.projectionMatrix)
         val wasDrawing = batch.isDrawing
-        if (wasDrawing) batch.end()
-
-        for ((_, target) in renderTextures) {
-            if (!target.autoUpdate && !target.needsUpdate) continue
-
-            if (target.render3D) {
-                StageActivity.getActiveStageListener()?.threeDManager?.renderSceneForCustomCamera(target.camera3D, target.fbo)
-            }
-
-            if (target.render2D) {
-                target.fbo.begin()
-                if (!target.render3D) {
-                    Gdx.gl.glClearColor(0f, 0f, 0f, 0f)
-                    Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT or GL20.GL_DEPTH_BUFFER_BIT)
-                }
-
-                target.camera2D.update()
-                batch.projectionMatrix = target.camera2D.combined
-                batch.begin()
-
-                if (!target.textBufferOnly) {
-                    val prevShader = batch.shader
-                    if (target.customShader != null && target.customShader!!.isCompiled) {
-                        batch.shader = target.customShader
-                        applyUniforms(target.customShader!!, target.uniforms)
+        val oldShader = batch.shader
+        val oldColor = batch.packedColor
+        tempMatrix.set(batch.projectionMatrix)
+        totalTime += Gdx.graphics.deltaTime
+        isRenderingToBuffer = true
+        try {
+            if (wasDrawing) batch.end()
+            for ((name, target) in renderTextures) {
+                if (!target.autoUpdate && !target.needsUpdate) continue
+                try {
+                    var depth: Texture? = null
+                    if (target.render3D) {
+                        val manager = StageActivity.getActiveStageListener()?.threeDManager
+                        if (target.pipelineOwner !== manager) target.releasePipeline()
+                        val depthRequested = target.shader?.hasUniform("u_depthTexture") == true
+                        target.pipelineOwner = if (target.use3DPostProcessing || depthRequested) manager else null
+                        depth = manager?.renderSceneForCustomCamera(target.camera3D, target.fbo, target.use3DPostProcessing, depthRequested)
                     }
-                    for (i in 0 until target.spritesToRender.size) {
-                        target.spritesToRender[i].look?.draw(batch, 1.0f)
+                    if (target.render2D) draw2D(name, target, batch)
+                    if (target.shader != null) applyShaderPostProcessing(target, batch, depth)
+                    if (target.useMipmaps) {
+                        target.fbo.colorBufferTexture.bind(0)
+                        Gdx.gl.glGenerateMipmap(GL20.GL_TEXTURE_2D)
+                        target.fbo.colorBufferTexture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear)
                     }
-                    batch.shader = prevShader
-                }
-
-                if (target.textOverlays.isNotEmpty()) {
-                    for ((_, textContent) in target.textOverlays) {
-                        if (textContent.isNotEmpty()) {
-                            target.glyphLayout.setText(target.font, textContent)
-                            val txtW = target.glyphLayout.width
-                            val txtH = target.glyphLayout.height
-                            val txtX = (target.width - txtW) / 2f
-                            val txtY = (target.height + txtH) / 2f
-                            target.font.draw(batch, textContent, txtX, txtY)
-                        }
-                    }
-                }
-
-                batch.end()
-                target.fbo.end()
-
-                if (target.postProcessingEnabled && target.customShader != null && target.customShader!!.isCompiled) {
-                    runPostProcess(target)
-                }
-
-                if (target.mipmappingEnabled) {
-                    target.fbo.colorBufferTexture.bind()
-                    Gdx.gl.glGenerateMipmap(GL20.GL_TEXTURE_2D)
+                    target.needsUpdate = false
+                } catch (failure: RuntimeException) {
+                    Log.e("RenderTextureManager", "Buffer render failed: $name", failure)
+                } finally {
+                    batch.shader = oldShader
+                    batch.packedColor = oldColor
                 }
             }
-            target.needsUpdate = false
+        } finally {
+            isRenderingToBuffer = false
+            batch.projectionMatrix = tempMatrix
+            if (wasDrawing && !batch.isDrawing) batch.begin()
         }
-
-        batch.projectionMatrix = tempMatrix
-        if (wasDrawing) batch.begin()
-        isRenderingToBuffer = false
     }
 
-    private fun applyUniforms(shader: ShaderProgram, uniforms: Map<String, Any>) {
-        shader.begin()
-        for ((name, value) in uniforms) {
-            when (value) {
-                is Float -> shader.setUniformf(name, value)
-                is Int -> shader.setUniformi(name, value)
-                is Vector2 -> shader.setUniformf(name, value)
-                is Vector3 -> shader.setUniformf(name, value)
-                is Vector4 -> shader.setUniformf(name, value)
-                else -> Log.w("RenderTextureManager", "Unsupported uniform type for $name: ${value::class.simpleName}")
+    private fun draw2D(name: String, target: RenderTexture, batch: Batch) {
+        target.fbo.begin()
+        try {
+            if (!target.render3D) {
+                Gdx.gl.glClearColor(0f, 0f, 0f, 0f)
+                Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT or GL20.GL_DEPTH_BUFFER_BIT)
             }
+            Gdx.gl.glDisable(GL20.GL_DEPTH_TEST)
+            Gdx.gl.glDisable(GL20.GL_CULL_FACE)
+            target.camera2D.update()
+            batch.projectionMatrix = target.camera2D.combined
+            batch.begin()
+            for (sprite in target.spritesToRender) sprite.look?.draw(batch, 1f)
+            for (actor in target.actorsToRender) actor.draw(batch, 1f)
+            ParticleManager.getInstance().renderForBuffer(name, batch)
+        } finally {
+            endPass(target.fbo, batch)
         }
-        shader.end()
     }
 
-    private fun runPostProcess(target: RenderTexture) {
+    private fun applyShaderPostProcessing(target: RenderTexture, batch: Batch, depth: Texture?) {
+        val shader = target.shader ?: return
+        val uniforms = target.uniforms ?: return
+        val temp = tempFbo?.takeIf { it.width == target.width && it.height == target.height } ?: run {
+            tempFbo?.dispose()
+            tempFbo = null
+            FrameBuffer(Pixmap.Format.RGBA8888, target.width, target.height, false).also { tempFbo = it }
+        }
+        val width = target.width.toFloat()
+        val height = target.height.toFloat()
+        shaderCamera.setToOrtho(false, width, height)
+        batch.projectionMatrix = shaderCamera.combined
+        val blend = batch.isBlendingEnabled
+        batch.disableBlending()
+        batch.color = Color.WHITE
         Gdx.gl.glDisable(GL20.GL_DEPTH_TEST)
         Gdx.gl.glDisable(GL20.GL_CULL_FACE)
-        Gdx.gl.glViewport(0, 0, target.width, target.height)
-
-        if (ppMesh == null) {
-            ppMesh = Mesh(true, 4, 6,
-                VertexAttribute(VertexAttributes.Usage.Position, 2, "a_position"),
-                VertexAttribute(VertexAttributes.Usage.TextureCoordinates, 2, "a_texCoord0"))
-            ppMesh!!.setVertices(ppVertices)
-            ppMesh!!.setIndices(ppIndices)
-        }
-
-        target.fbo.begin()
-        val shader = target.customShader!!
-        shader.begin()
-        shader.setUniformMatrix("u_projTrans", ppProjMatrix)
-        shader.setUniformi("u_texture", 0)
-        applyUniforms(shader, target.uniforms)
-        shader.end()
-
-        target.fbo.colorBufferTexture.bind(0)
-        ppMesh!!.render(shader, GL20.GL_TRIANGLES)
-        target.fbo.end()
-
-        Gdx.gl.glEnable(GL20.GL_DEPTH_TEST)
-    }
-
-    var isMain2DRenderEnabled: Boolean = true
-    var isMainFast2DRenderEnabled: Boolean = true
-    var isMain3DRenderEnabled: Boolean = true
-
-    fun addVariableTextToTarget(bufferName: String, text: String) {
-        val target = renderTextures[bufferName] ?: return
-        target.textOverlays["_text"] = text
-    }
-
-    fun setBufferPostProcessing(bufferName: String, enabled: Boolean) {
-        val target = renderTextures[bufferName]
-        if (target != null) {
-            target.postProcessingEnabled = enabled
-        } else {
-            Log.w("RenderTextureManager", "setBufferPostProcessing: buffer not found: $bufferName")
+        Gdx.gl.glActiveTexture(GL20.GL_TEXTURE0)
+        try {
+            temp.begin()
+            try {
+                Gdx.gl.glClearColor(0f, 0f, 0f, 0f)
+                Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT)
+                batch.shader = shader
+                batch.begin()
+                shader.setUniformf(uniforms.location("u_time"), totalTime)
+                shader.setUniformf(uniforms.location("u_resolution"), width, height)
+                if (depth != null) {
+                    depth.bind(1)
+                    Gdx.gl.glActiveTexture(GL20.GL_TEXTURE0)
+                    shader.setUniformi(uniforms.location("u_depthTexture"), 1)
+                    shader.setUniformf(uniforms.location("u_cameraNear"), target.camera3D.near)
+                    shader.setUniformf(uniforms.location("u_cameraFar"), target.camera3D.far)
+                }
+                uniforms.apply(target.customUniforms)
+                batch.draw(target.fbo.colorBufferTexture, 0f, 0f, width, height, 0, 0, target.width, target.height, false, true)
+            } finally {
+                endPass(temp, batch)
+            }
+            target.fbo.begin()
+            try {
+                batch.shader = null
+                batch.begin()
+                batch.draw(temp.colorBufferTexture, 0f, 0f, width, height, 0, 0, target.width, target.height, false, true)
+            } finally {
+                endPass(target.fbo, batch)
+            }
+        } finally {
+            if (blend) batch.enableBlending()
         }
     }
 
-    fun setBufferMipmapping(bufferName: String, enabled: Boolean) {
-        val target = renderTextures[bufferName] ?: return
-        target.mipmappingEnabled = enabled
-        val texture = target.fbo.colorBufferTexture
-        if (enabled) {
-            texture.setFilter(
-                Texture.TextureFilter.MipMapLinearLinear,
-                Texture.TextureFilter.Linear
-            )
-            texture.bind()
-            Gdx.gl.glGenerateMipmap(GL20.GL_TEXTURE_2D)
-        } else {
-            texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
-        }
-    }
-
-    fun setBufferShader(bufferName: String, vsh: String?, fsh: String?) {
-        val target = renderTextures[bufferName]
-        if (target == null) {
-            Log.w("RenderTextureManager", "setBufferShader: buffer not found: $bufferName")
-            return
-        }
-        target.customShader?.dispose()
-        target.customShader = null
-        if (vsh.isNullOrBlank() || fsh.isNullOrBlank()) {
-            return
-        }
-        val program = ShaderProgram(vsh, fsh)
-        if (!program.isCompiled) {
-            Log.w("RenderTextureManager", "setBufferShader: compilation failed: $bufferName\n${program.log}")
-            program.dispose()
-            return
-        }
-        ShaderProgram.pedantic = false
-        target.customShader = program
-    }
-
-    fun setBufferShaderUniform(bufferName: String, uniformName: String, value: Any) {
-        val target = renderTextures[bufferName] ?: return
-        target.uniforms[uniformName] = value
-    }
-
-    fun setTextBufferOnly(textName: String, only: Boolean) {
-        val target = renderTextures[textName]
-        if (target != null) {
-            target.textBufferOnly = only
-        } else {
-            Log.w("RenderTextureManager", "setTextBufferOnly: buffer not found: $textName")
+    private fun endPass(fbo: FrameBuffer, batch: Batch) {
+        try {
+            if (batch.isDrawing) batch.end()
+        } finally {
+            fbo.end()
         }
     }
 
     fun clearAll() {
+        generation++
+        renderThread = null
         renderTextures.values.forEach { it.dispose() }
         renderTextures.clear()
+        tempFbo?.dispose()
+        tempFbo = null
+        totalTime = 0f
+        isMain2DRenderEnabled = true
+        isMainFast2DRenderEnabled = true
+        isMain3DRenderEnabled = true
     }
 }

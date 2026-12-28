@@ -1,16 +1,18 @@
 package org.catrobat.catroid.raptor;
 
-public interface PlayableAudio {
+import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.utils.Disposable;
+
+public interface PlayableAudio extends Disposable {
     void play();
     void stop();
-    void dispose();
     boolean isPlaying();
 
     void setInstanceName(String name);
     String getInstanceName();
 
-    void setPosition(com.badlogic.gdx.math.Vector3 position);
-    com.badlogic.gdx.math.Vector3 getPosition();
+    void setPosition(Vector3 position);
+    Vector3 getPosition();
 
     void setAttachedObjectId(String id);
     String getAttachedObjectId();

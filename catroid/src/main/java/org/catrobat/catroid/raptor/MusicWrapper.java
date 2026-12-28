@@ -1,14 +1,17 @@
 package org.catrobat.catroid.raptor;
 
 import com.badlogic.gdx.audio.Music;
+import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector3;
 
 public class MusicWrapper implements PlayableAudio {
     private final Music music;
     private String instanceName;
-    private final boolean loop;
+    private boolean playing;
+    private boolean streaming;
+    private boolean disposed;
 
-    private Vector3 position = new Vector3();
+    private final Vector3 position = new Vector3();
     private String attachedToObjectId;
     private float baseVolume = 1.0f;
     private float maxDistance = 250f;
@@ -16,16 +19,35 @@ public class MusicWrapper implements PlayableAudio {
 
     public MusicWrapper(Music music, float volume, float pitch, boolean loop) {
         this.music = music;
-        this.loop = loop;
         this.baseVolume = volume;
-        music.setVolume(volume);
         music.setLooping(loop);
     }
 
-    @Override public void play() { music.play(); }
-    @Override public void stop() { music.stop(); }
-    @Override public void dispose() { music.dispose(); }
-    @Override public boolean isPlaying() { return music.isPlaying(); }
+    @Override public void play() { playing = !disposed; }
+
+    @Override
+    public void stop() {
+        if (playing) music.stop();
+        playing = false;
+        streaming = false;
+    }
+
+    @Override
+    public void dispose() {
+        if (disposed) return;
+        stop();
+        music.dispose();
+        disposed = true;
+    }
+
+    @Override
+    public boolean isPlaying() {
+        if (streaming && !music.isPlaying()) {
+            streaming = false;
+            playing = false;
+        }
+        return playing;
+    }
 
     @Override public void setInstanceName(String name) { this.instanceName = name; }
     @Override public String getInstanceName() { return instanceName; }
@@ -38,13 +60,23 @@ public class MusicWrapper implements PlayableAudio {
 
     @Override
     public void update3D(float volume, float pan) {
-        music.setVolume(volume * baseVolume);
-        music.setPan(pan, volume);
+        if (!isPlaying()) return;
+        float gain = MathUtils.clamp(volume * baseVolume, 0f, 1f);
+        if (is3D && gain <= 0.001f) {
+            if (streaming) music.pause();
+            streaming = false;
+            return;
+        }
+        music.setPan(is3D ? MathUtils.clamp(pan, -1f, 1f) : 0f, gain);
+        if (!streaming) {
+            music.play();
+            streaming = true;
+        }
     }
 
     @Override
     public void setVolume(float volume) {
-        music.setVolume(volume);
+        setBaseVolume(volume);
     }
 
     @Override

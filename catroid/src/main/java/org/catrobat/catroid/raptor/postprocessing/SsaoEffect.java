@@ -114,16 +114,20 @@ public class SsaoEffect extends ShaderVfxEffect implements ChainVfxEffect {
             program.setUniformf("u_farPlane", camera.far);
         }
 
-        for(int i = 0; i < 16; i++) {
-            program.setUniformf("u_kernel[" + i + "]", kernel[i*3], kernel[i*3+1], kernel[i*3+2]);
-        }
+        program.setUniform3fv("u_kernel[0]", kernel, 0, kernel.length);
 
-        program.setUniformf("u_noiseScale", (float)Gdx.graphics.getWidth() / 4f, (float)Gdx.graphics.getHeight() / 4f);
+        program.setUniformf("u_noiseScale", src.getTexture().getWidth() / 4f, src.getTexture().getHeight() / 4f);
         program.setUniformf("u_radius", radius);
         program.setUniformf("u_intensity", intensity);
         program.setUniformf("u_bias", bias);
 
         program.end();
         renderShader(context, dst);
+    }
+
+    @Override
+    public void dispose() {
+        if (noiseTexture != null) noiseTexture.dispose();
+        super.dispose();
     }
 }
