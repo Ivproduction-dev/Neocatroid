@@ -30,19 +30,13 @@ import org.koin.java.KoinJavaComponent.get
 
 class SetListeningLanguageAction : Action() {
 
-    private var languageChanged = false
-    lateinit var listeningLanguageTag: String
+    var listeningLanguageTag: String? = null
 
     override fun act(delta: Float): Boolean {
-        if (!languageChanged) {
-            changeLanguage()
+        listeningLanguageTag?.takeIf { it.isNotBlank() }?.let { languageTag ->
+            SensorHandler.setListeningLanguageSensor(languageTag)
+            get(SpeechRecognitionHolderFactory::class.java).instance.forceSetLanguage()
         }
-        return languageChanged
-    }
-
-    private fun changeLanguage() {
-        SensorHandler.setListeningLanguageSensor(listeningLanguageTag)
-        get(SpeechRecognitionHolderFactory::class.java).instance.forceSetLanguage()
-        languageChanged = true
+        return true
     }
 }

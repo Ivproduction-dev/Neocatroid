@@ -5193,6 +5193,7 @@
     <string formatted="false" name="brick_sound_stop_all">остановить все звуки</string>
     <string formatted="false" name="brick_stop_all_mode_replay_wait">воспроизвести через 3 сек</string>
     <string formatted="false" name="brick_stop_all_mode_never_replay">больше не воспроизводить</string>
+    <string formatted="false" name="brick_stop_all_mode_stop_only">без блокировки</string>
     <string formatted="false" name="brick_set_border_color">цвет границы</string>
     <string formatted="false" name="brick_set_border_width">толщина границы</string>
     <string formatted="false" name="brick_set_corner_radius">радиус скругления</string>

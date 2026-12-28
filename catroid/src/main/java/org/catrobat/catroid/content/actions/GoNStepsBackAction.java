@@ -48,25 +48,23 @@ public class GoNStepsBackAction extends TemporalAction {
 			return;
 		}
 
-		int zPosition = scope.getSprite().look.getZIndex();
-		if (stepsValue.intValue() > 0 && (zPosition - stepsValue.intValue()) < Constants.Z_INDEX_FIRST_SPRITE) {
-			scope.getSprite().look.setZIndex(Constants.Z_INDEX_FIRST_SPRITE);
-		} else if (stepsValue.intValue() < 0 && (zPosition - stepsValue.intValue()) < zPosition) {
+		long targetZIndex = (long) scope.getSprite().look.getZIndex() - stepsValue.intValue();
+		if (stepsValue.intValue() < 0 && isInFrontOfFrontObject(targetZIndex)) {
 			toFront(delta);
 		} else {
-			goNStepsBack(stepsValue.intValue());
+			scope.getSprite().look.setZIndex((int) Math.max(Constants.Z_INDEX_FIRST_SPRITE,
+					Math.min(targetZIndex, Integer.MAX_VALUE)));
 		}
+	}
+
+	private boolean isInFrontOfFrontObject(long zIndex) {
+		return scope.getProject() != null && zIndex > (long) scope.getProject()
+				.getSpriteListWithClones().size() + Constants.Z_INDEX_NUMBER_VIRTUAL_LAYERS - 1;
 	}
 
 	private void toFront(float delta) {
 		Action comeToFrontAction = scope.getSprite().getActionFactory().createComeToFrontAction(scope.getSprite());
 		comeToFrontAction.act(delta);
-	}
-
-	private void goNStepsBack(int steps) {
-		int zPosition = scope.getSprite().look.getZIndex();
-		int newSpriteZIndex = Math.max(zPosition - steps, Constants.Z_INDEX_FIRST_SPRITE);
-		scope.getSprite().look.setZIndex(newSpriteZIndex);
 	}
 
 	public void setScope(Scope scope) {

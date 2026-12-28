@@ -27,9 +27,13 @@ import com.badlogic.gdx.scenes.scene2d.Group;
 import com.badlogic.gdx.scenes.scene2d.actions.SequenceAction;
 
 import org.catrobat.catroid.ProjectManager;
+import org.catrobat.catroid.common.Constants;
 import org.catrobat.catroid.content.ActionFactory;
+import org.catrobat.catroid.content.Look;
 import org.catrobat.catroid.content.Project;
+import org.catrobat.catroid.content.Scope;
 import org.catrobat.catroid.content.Sprite;
+import org.catrobat.catroid.content.actions.GoNStepsBackAction;
 import org.catrobat.catroid.formulaeditor.Formula;
 import org.catrobat.catroid.test.MockUtil;
 import org.junit.Before;
@@ -44,6 +48,9 @@ import java.util.Random;
 
 import static junit.framework.Assert.assertEquals;
 import static junit.framework.Assert.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 @RunWith(JUnit4.class)
 public class GoNStepsBackActionTest {
@@ -89,6 +96,7 @@ public class GoNStepsBackActionTest {
 	@Test
 	public void testSteps() {
 		Project project = new Project(MockUtil.mockContextForProject(), "testProject");
+		ProjectManager.getInstance().setCurrentProject(project);
 		Group parentGroup = new Group();
 
 		for (int i = 0; i < 20; i++) {
@@ -198,6 +206,32 @@ public class GoNStepsBackActionTest {
 		assertEquals(penActorLayer, penActorSprite.look.getZIndex());
 		assertEquals(embroideryActorLayer, embroideryActorSprite.look.getZIndex());
 		assertEquals(realSpriteMinLayer, realSprite.look.getZIndex());
+	}
+
+	@Test
+	public void testNegativeStepsClampAtFrontLayer() {
+		realSprite.look = mock(Look.class);
+		when(realSprite.look.getZIndex()).thenReturn(realSpriteMinLayer);
+		int frontLayer = project.getDefaultScene().getSpriteList().size()
+				+ Constants.Z_INDEX_NUMBER_VIRTUAL_LAYERS - 1;
+
+		realSprite.getActionFactory().createGoNStepsBackAction(realSprite,
+				new SequenceAction(), new Formula(-100)).act(1f);
+
+		verify(realSprite.look).setZIndex(frontLayer);
+	}
+
+	@Test
+	public void testMinimumStepsWithoutProjectClampWithoutOverflow() {
+		realSprite.look = mock(Look.class);
+		when(realSprite.look.getZIndex()).thenReturn(100);
+		GoNStepsBackAction action = new GoNStepsBackAction();
+		action.setScope(new Scope(null, realSprite, null));
+		action.setSteps(new Formula(Integer.MIN_VALUE));
+
+		action.act(1f);
+
+		verify(realSprite.look).setZIndex(Integer.MAX_VALUE);
 	}
 
 	@Test

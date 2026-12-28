@@ -23,54 +23,51 @@
 
 package org.catrobat.catroid.content.actions
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
+import okhttp3.Response
 import org.catrobat.catroid.stage.StageActivity
-
-private val ALLOWED_SCHEMES = setOf("http", "https", "tg", "intent", "market", "mailto", "tel", "geo")
 
 class OpenUrlAction : WebAction() {
     var response: String? = null
 
-    private fun openUrl() {
-        val uri = Uri.parse(url)
-        val scheme = uri.scheme?.lowercase()
-        if (scheme == null || scheme !in ALLOWED_SCHEMES) {
-            Log.w(javaClass.simpleName, "Blocked URL with disallowed scheme: $scheme")
-            return
-        }
-        val browserIntent = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        try {
-            StageActivity.activeStageActivity.get()?.startActivity(browserIntent)
-        } catch (e: Exception) {
-            Log.w(javaClass.simpleName, "Failed to open URL: $url", e)
-            try {
-                val fallback = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                StageActivity.activeStageActivity.get()?.startActivity(fallback)
-            } catch (_: Exception) {
-            }
+    override fun normalizeUrl(interpreted: String): String {
+        val hostWithPort = Regex("(?i)^(?:localhost|[^/?#:]+\\.[^/?#:]+):\\d+(?:[/?#].*)?$")
+        return if (Uri.parse(interpreted).scheme != null && !hostWithPort.matches(interpreted)) {
+            interpreted
+        } else super.normalizeUrl(interpreted)
+    }
+
+    override fun sendRequest(): Boolean {
+        val scheme = Uri.parse(url).scheme
+        return if (scheme.equals("http", ignoreCase = true) || scheme.equals("https", ignoreCase = true)) {
+            super.sendRequest()
+        } else {
+            requestStatus = RequestStatus.FINISHED
+            true
         }
     }
 
-    override fun act(delta: Float): Boolean {
-        if (url == null) {
-            try {
-                val raw = formula?.interpretString(scope) ?: return true
-                url = if (raw.contains("://")) raw else "https://$raw"
-                val nl = url!!.indexOf("\n")
-                if (nl != -1) url = url!!.substring(0, nl)
-            } catch (e: Exception) {
-                Log.w(javaClass.simpleName, "Failed to interpret url", e)
-                return true
-            }
+    private fun openUrl() {
+        val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        try {
+            StageActivity.activeStageActivity?.get()?.startActivity(browserIntent)
+        } catch (exception: ActivityNotFoundException) {
+            Log.w(javaClass.simpleName, "No application can open this URL", exception)
+        } catch (exception: SecurityException) {
+            Log.w(javaClass.simpleName, "Opening this URL was denied", exception)
         }
-        openUrl()
-        return true
     }
 
     override fun handleResponse() {
         openUrl()
+    }
+
+    override fun onRequestSuccess(httpResponse: Response) {
+        httpResponse.close()
+        super.onRequestSuccess(httpResponse)
     }
 
     override fun handleError(error: String) {

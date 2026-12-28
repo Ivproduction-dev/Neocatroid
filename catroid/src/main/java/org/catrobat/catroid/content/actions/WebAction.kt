@@ -35,7 +35,6 @@ import org.catrobat.catroid.stage.BrickDialogManager
 import org.catrobat.catroid.stage.StageActivity
 import org.catrobat.catroid.web.WebConnection
 import org.catrobat.catroid.web.WebConnection.WebRequestListener
-import okhttp3.logging.HttpLoggingInterceptor
 
 abstract class WebAction : Action(), WebRequestListener {
     var webConnection: WebConnection? = null
@@ -46,19 +45,17 @@ abstract class WebAction : Action(), WebRequestListener {
     enum class RequestStatus {
         NOT_SENT, WAITING, FINISHED
     }
-    var requestStatus: RequestStatus = RequestStatus.NOT_SENT
+    @Volatile var requestStatus: RequestStatus = RequestStatus.NOT_SENT
 
     enum class PermissionStatus {
         UNKNOWN, PENDING, DENIED, GRANTED
     }
-    private var permissionStatus: PermissionStatus = PermissionStatus.UNKNOWN
+    @Volatile private var permissionStatus: PermissionStatus = PermissionStatus.UNKNOWN
 
     private fun interpretUrl(): Boolean {
         return try {
             val interpreted = formula?.interpretString(scope) ?: return false
-            url = if (interpreted.startsWith("http://") || interpreted.startsWith("https://")) {
-                interpreted
-            } else "https://$interpreted"
+            url = normalizeUrl(interpreted)
             val newlineIndex = url?.indexOf("\n")
             if (newlineIndex != -1) {
                 url = newlineIndex?.let { url?.subSequence(0, it).toString() }
@@ -69,6 +66,11 @@ abstract class WebAction : Action(), WebRequestListener {
             false
         }
     }
+
+    protected open fun normalizeUrl(interpreted: String): String =
+        if (interpreted.startsWith("http://") || interpreted.startsWith("https://")) {
+            interpreted
+        } else "https://$interpreted"
 
     private fun askForPermission() {
         if (StageActivity.messageHandler == null) {
@@ -94,16 +96,16 @@ abstract class WebAction : Action(), WebRequestListener {
             return true
         }
 
+        if (permissionStatus == PermissionStatus.UNKNOWN) {
+            checkPermission()
+        }
         when (permissionStatus) {
-            PermissionStatus.UNKNOWN -> checkPermission()
             PermissionStatus.DENIED -> {
                 handleError(Constants.ERROR_AUTHENTICATION_REQUIRED.toString())
                 return true
             }
-            else -> {}
-        }
-        if (permissionStatus == PermissionStatus.PENDING) {
-            return false
+            PermissionStatus.UNKNOWN, PermissionStatus.PENDING -> return false
+            PermissionStatus.GRANTED -> Unit
         }
 
         if (requestStatus == RequestStatus.NOT_SENT && !sendRequest()) {
@@ -115,7 +117,7 @@ abstract class WebAction : Action(), WebRequestListener {
             return false
         }
 
-        StageActivity.activeStageActivity.get()?.stageListener?.webConnectionHolder?.removeConnection(webConnection)
+        StageActivity.activeStageActivity?.get()?.stageListener?.webConnectionHolder?.removeConnection(webConnection)
         handleResponse()
         return true
     }
@@ -127,13 +129,13 @@ abstract class WebAction : Action(), WebRequestListener {
             askForPermission()
         }
 
-    private fun sendRequest(): Boolean {
+    protected open fun sendRequest(): Boolean {
         val currentUrl = url ?: return false
         requestStatus = RequestStatus.WAITING
         val conn = WebConnection(this, currentUrl)
         webConnection = conn
 
-        if (StageActivity.activeStageActivity.get()?.stageListener?.webConnectionHolder?.addConnection(conn) == true) {
+        if (StageActivity.activeStageActivity?.get()?.stageListener?.webConnectionHolder?.addConnection(conn) == true) {
             conn.sendWebRequest()
             return true
         } else {
@@ -156,7 +158,7 @@ abstract class WebAction : Action(), WebRequestListener {
 
     @CallSuper
     override fun restart() {
-        StageActivity.activeStageActivity.get()?.stageListener?.webConnectionHolder?.removeConnection(webConnection)
+        StageActivity.activeStageActivity?.get()?.stageListener?.webConnectionHolder?.removeConnection(webConnection)
         webConnection = null
         url = null
         requestStatus = RequestStatus.NOT_SENT

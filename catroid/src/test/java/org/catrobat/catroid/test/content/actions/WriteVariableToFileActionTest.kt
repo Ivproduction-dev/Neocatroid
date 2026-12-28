@@ -24,7 +24,7 @@ package org.catrobat.catroid.test.content.actions
 
 import com.badlogic.gdx.scenes.scene2d.actions.SequenceAction
 import org.catrobat.catroid.content.Sprite
-import org.catrobat.catroid.content.actions.WriteVarToFileAction
+import org.catrobat.catroid.content.actions.WriteVariableToFileAction
 import org.catrobat.catroid.formulaeditor.Formula
 import org.catrobat.catroid.formulaeditor.UserVariable
 import org.catrobat.catroid.test.StaticSingletonInitializer.Companion.initializeStaticSingletonMethods
@@ -33,14 +33,13 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
-import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.Mockito
 import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
 import org.powermock.api.mockito.PowerMockito.doReturn
 import org.powermock.api.mockito.PowerMockito.spy
-import android.net.Uri
+import java.io.File
 
 @RunWith(Parameterized::class)
 class WriteVariableToFileActionTest(
@@ -53,7 +52,7 @@ class WriteVariableToFileActionTest(
 ) {
     private lateinit var sprite: Sprite
     private lateinit var sequence: SequenceAction
-    private lateinit var uri: Uri
+    private lateinit var file: File
 
     companion object {
         @JvmStatic
@@ -85,7 +84,8 @@ class WriteVariableToFileActionTest(
         initializeStaticSingletonMethods()
         sprite = Sprite("testSprite")
         sequence = SequenceAction()
-        uri = Mockito.mock(Uri::class.java)
+        file = Mockito.mock(File::class.java)
+        Mockito.`when`(file.name).thenReturn(DEFAULT_FILE_NAME)
     }
 
     @Test
@@ -95,16 +95,18 @@ class WriteVariableToFileActionTest(
             sequence,
             formula,
             userVariable
-        ) as WriteVarToFileAction)
+        ) as WriteVariableToFileAction)
 
         if (writeToFile > 0) {
-            doReturn(uri).`when`(action).saveOrOverwriteInDownloads(any(), anyString(), anyString())
+            doReturn(file).`when`(action).createFile(anyString())
+            doReturn(true).`when`(action).writeToFile(file, expectedFileContent)
         } else {
-            doReturn(null).`when`(action).saveOrOverwriteInDownloads(any(), anyString(), anyString())
+            doReturn(null).`when`(action).createFile(anyString())
         }
 
         Assert.assertTrue(action.act(1f))
 
-        verify(action, times(createFile)).saveOrOverwriteInDownloads(any(), anyString(), anyString())
+        verify(action, times(createFile)).createFile(DEFAULT_FILE_NAME)
+        verify(action, times(writeToFile)).writeToFile(file, expectedFileContent)
     }
 }

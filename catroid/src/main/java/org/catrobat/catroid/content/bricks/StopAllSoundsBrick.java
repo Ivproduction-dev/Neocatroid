@@ -25,7 +25,6 @@ package org.catrobat.catroid.content.bricks;
 import android.content.Context;
 import android.view.View;
 
-import org.catrobat.catroid.ProjectManager;
 import org.catrobat.catroid.R;
 import org.catrobat.catroid.common.Nameable;
 import org.catrobat.catroid.content.Sprite;
@@ -42,8 +41,9 @@ public class StopAllSoundsBrick extends BrickBaseType implements BrickSpinner.On
 
 	public static final int MODE_WAIT_3_SECONDS = 0;
 	public static final int MODE_NEVER_REPLAY = 1;
+	public static final int MODE_STOP_ONLY = -1;
 
-	private int replayMode = MODE_WAIT_3_SECONDS;
+	private Integer replayMode;
 
 	private transient BrickSpinner<StringOption> modeSpinner;
 
@@ -55,7 +55,7 @@ public class StopAllSoundsBrick extends BrickBaseType implements BrickSpinner.On
 	}
 
 	public int getReplayMode() {
-		return replayMode;
+		return replayMode == null ? MODE_STOP_ONLY : replayMode;
 	}
 
 	public void setReplayMode(int replayMode) {
@@ -81,9 +81,11 @@ public class StopAllSoundsBrick extends BrickBaseType implements BrickSpinner.On
 		List<Nameable> items = new ArrayList<>();
 		items.add(new StringOption(context.getString(R.string.brick_stop_all_mode_replay_wait)));
 		items.add(new StringOption(context.getString(R.string.brick_stop_all_mode_never_replay)));
+		items.add(new StringOption(context.getString(R.string.brick_stop_all_mode_stop_only)));
 		modeSpinner = new BrickSpinner<>(R.id.brick_stop_all_sounds_mode_spinner, view, items);
 		modeSpinner.setOnItemSelectedListener(this);
-		int position = replayMode == MODE_NEVER_REPLAY ? 1 : 0;
+		int position = getReplayMode() == MODE_NEVER_REPLAY ? 1
+				: getReplayMode() == MODE_WAIT_3_SECONDS ? 0 : 2;
 		modeSpinner.setSelection(position);
 
 		return view;
@@ -107,6 +109,8 @@ public class StopAllSoundsBrick extends BrickBaseType implements BrickSpinner.On
 			replayMode = MODE_NEVER_REPLAY;
 		} else if (context.getString(R.string.brick_stop_all_mode_replay_wait).equals(string)) {
 			replayMode = MODE_WAIT_3_SECONDS;
+		} else if (context.getString(R.string.brick_stop_all_mode_stop_only).equals(string)) {
+			replayMode = MODE_STOP_ONLY;
 		}
 	}
 
@@ -116,6 +120,6 @@ public class StopAllSoundsBrick extends BrickBaseType implements BrickSpinner.On
 
 	@Override
 	public void addActionToSequence(Sprite sprite, ScriptSequenceAction sequence) {
-		sequence.addAction(sprite.getActionFactory().createStopAllSoundsAction(replayMode));
+		sequence.addAction(sprite.getActionFactory().createStopAllSoundsAction(getReplayMode()));
 	}
 }

@@ -19,7 +19,9 @@ import org.catrobat.catroid.content.bricks.SetSessionVariableBrick;
 import org.catrobat.catroid.content.bricks.SetStepSizeBrick;
 import org.catrobat.catroid.content.bricks.ShowSpritesByPrefixBrick;
 import org.catrobat.catroid.formulaeditor.Formula;
+import org.catrobat.catroid.formulaeditor.UserDataWrapper;
 import org.catrobat.catroid.test.MockUtil;
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -53,6 +55,11 @@ public class SessionPrefixStepBricksTest {
 
     private ScriptSequenceAction newSequence() {
         return new ScriptSequenceAction(Mockito.mock(Script.class));
+    }
+
+    @After
+    public void resetStepSize() {
+        MoveNStepsAction.resetStepSizeMultiplier();
     }
 
     @Test
@@ -112,6 +119,26 @@ public class SessionPrefixStepBricksTest {
 
     @Test
     public void stepSizeMultiplierDefaultsToOne() {
+        assertEquals(1f, MoveNStepsAction.stepSizeMultiplier, 0f);
+    }
+
+    @Test
+    public void startingAnotherProjectResetsStepSize() {
+        MoveNStepsAction.stepSizeMultiplier = 7f;
+        Project nextProject = new Project(MockUtil.mockContextForProject(), "Next");
+
+        UserDataWrapper.resetAllUserData(nextProject);
+
+        assertEquals(1f, MoveNStepsAction.stepSizeMultiplier, 0f);
+    }
+
+    @Test
+    public void restartingProjectResetsStepSize() {
+        Project project = ProjectManager.getInstance().getCurrentProject();
+        MoveNStepsAction.stepSizeMultiplier = 4f;
+
+        UserDataWrapper.resetAllUserData(project);
+
         assertEquals(1f, MoveNStepsAction.stepSizeMultiplier, 0f);
     }
 }

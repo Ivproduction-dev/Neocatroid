@@ -119,8 +119,10 @@ import org.catrobat.catroid.content.Scene;
 import org.catrobat.catroid.content.Script;
 import org.catrobat.catroid.content.Sprite;
 import org.catrobat.catroid.content.actions.PocketPaintAction;
+import org.catrobat.catroid.content.actions.ReadVariableFromFileAction;
 import org.catrobat.catroid.content.actions.RunJSAction;
 import org.catrobat.catroid.content.actions.ScriptSequenceAction;
+import org.catrobat.catroid.content.actions.WriteVariableToFileAction;
 import org.catrobat.catroid.content.bricks.Brick;
 import org.catrobat.catroid.content.eventids.EventId;
 import org.catrobat.catroid.content.eventids.VolumeButtonEventId;
@@ -2389,7 +2391,9 @@ public class StageActivity extends AndroidApplication implements ContextProvider
 
 		if (intentListeners.indexOfKey(requestCode) >= 0) {
 			IntentListener asker = intentListeners.get(requestCode);
-			if (data != null || asker instanceof PocketPaintAction) {
+			if (data != null || asker instanceof PocketPaintAction
+					|| asker instanceof ReadVariableFromFileAction
+					|| asker instanceof WriteVariableToFileAction) {
 				asker.onIntentResult(requestCode, resultCode, data);
 			}
 			intentListeners.remove(requestCode);

@@ -46,6 +46,7 @@ import org.catrobat.catroid.content.actions.BigAskAction
 import org.catrobat.catroid.content.actions.WebAction
 import org.catrobat.catroid.content.bricks.BigAskBrick
 import java.net.URI
+import java.net.URISyntaxException
 import java.util.ArrayList
 import java.util.Collections
 
@@ -165,6 +166,7 @@ class BrickDialogManager(val stageActivity: StageActivity) :
     }
 
     private fun createWebAccessDialog(webAction: WebAction, url: String): Dialog {
+        val canTrustDomain = httpDomain(url) != null
         val view = LayoutInflater.from(stageActivity).inflate(R.layout.dialog_web_access, null)
         view.findViewById<TextView>(R.id.request_url).text = url
 
@@ -188,16 +190,21 @@ class BrickDialogManager(val stageActivity: StageActivity) :
                 webAction.grantPermission()
             }
             .setNeutralButton(stageActivity.getString(R.string.always)) { dialog, _ ->
-                openDialog(createTrustDomainDialog(webAction, url, dialog as Dialog))
+                createTrustDomainDialog(webAction, url, dialog as Dialog)?.let { openDialog(it) }
             }
             .setNegativeButton(stageActivity.getString(R.string.deny)) { _, _ ->
                 webAction.denyPermission()
             }
             .create()
+            .apply {
+                setOnShowListener {
+                    getButton(AlertDialog.BUTTON_NEUTRAL).isEnabled = canTrustDomain
+                }
+            }
     }
 
-    private fun createTrustDomainDialog(webAction: WebAction, url: String, webAccessDialog: Dialog): Dialog {
-        val domain = URI(url).host.removePrefix("www.")
+    private fun createTrustDomainDialog(webAction: WebAction, url: String, webAccessDialog: Dialog): Dialog? {
+        val domain = httpDomain(url) ?: return null
         val view = LayoutInflater.from(stageActivity).inflate(R.layout.dialog_web_access, null)
         view.findViewById<TextView>(R.id.request_url).text = domain
 
@@ -231,6 +238,18 @@ class BrickDialogManager(val stageActivity: StageActivity) :
                 openDialog(webAccessDialog)
             }
             .create()
+    }
+
+    private fun httpDomain(url: String): String? {
+        val uri = try {
+            URI(url)
+        } catch (_: URISyntaxException) {
+            return null
+        }
+        if (!uri.scheme.equals("http", ignoreCase = true) && !uri.scheme.equals("https", ignoreCase = true)) {
+            return null
+        }
+        return uri.host?.removePrefix("www.")?.takeIf { it.isNotBlank() }
     }
 
     override fun onKey(dialog: DialogInterface, keyCode: Int, event: KeyEvent) =

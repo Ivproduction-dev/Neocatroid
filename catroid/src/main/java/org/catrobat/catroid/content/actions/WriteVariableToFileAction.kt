@@ -1,7 +1,6 @@
 package org.catrobat.catroid.content.actions
 
 import android.app.Activity
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -10,12 +9,13 @@ import android.provider.DocumentsContract
 import android.util.Log
 import androidx.annotation.RequiresApi
 import androidx.annotation.VisibleForTesting
-import com.badlogic.gdx.scenes.scene2d.actions.TemporalAction
+import com.badlogic.gdx.scenes.scene2d.Action
 import org.catrobat.catroid.CatroidApplication
 import org.catrobat.catroid.R
 import org.catrobat.catroid.common.Constants
 import org.catrobat.catroid.content.Scope
 import org.catrobat.catroid.formulaeditor.Formula
+import org.catrobat.catroid.formulaeditor.InterpretationException
 import org.catrobat.catroid.formulaeditor.UserVariable
 import org.catrobat.catroid.stage.StageActivity
 import org.catrobat.catroid.stage.StageActivity.IntentListener
@@ -23,57 +23,74 @@ import org.catrobat.catroid.utils.Utils
 import java.io.File
 import java.io.IOException
 import java.util.ArrayList
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
-class WriteVariableToFileAction : TemporalAction(), IntentListener {
+open class WriteVariableToFileAction : Action(), IntentListener {
     var scope: Scope? = null
     var formula: Formula? = null
     var userVariable: UserVariable? = null
 
     private var started = false
-    private var job: Job = SupervisorJob()
+    @Volatile private var complete = false
+    private var waitingForPicker = false
+    private var fileName: String? = null
+    private var content = ""
 
-    override fun update(percent: Float) {
-        if (started) return
-        if (userVariable == null || formula == null) return
+    override fun act(delta: Float): Boolean {
+        if (started) return complete
         started = true
-        createAndWriteToFile()
+        if (userVariable == null || formula == null) {
+            complete = true
+            return true
+        }
+        try {
+            createAndWriteToFile()
+        } catch (exception: InterpretationException) {
+            Log.d(javaClass.simpleName, "Could not interpret file name", exception)
+            complete = true
+        }
+        return complete
     }
 
     override fun restart() {
         started = false
-        job.cancel()
-        job = SupervisorJob()
+        complete = false
+        waitingForPicker = false
+        fileName = null
+        content = ""
         super.restart()
     }
 
     @VisibleForTesting
     fun createAndWriteToFile() {
-        val fileName = getFileName()
-        CoroutineScope(Dispatchers.IO + job).launch {
-            createFile(fileName)?.let { file ->
-                val content = userVariable?.value.toString()
-                val result = writeToFile(file, content)
-                withContext(Dispatchers.Main) {
-                    if (result) {
-                        showSuccessMessage(file.name)
-                    } else {
-                        Log.e(javaClass.simpleName, "Could not write variable value to storage.")
-                    }
-                }
+        val targetName = getFileName()
+        content = when (val value = userVariable?.value ?: 0) {
+            is Double -> if (value.isFinite()) {
+                java.math.BigDecimal.valueOf(value).stripTrailingZeros().toPlainString()
+            } else value.toString()
+            else -> value.toString()
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val handler = StageActivity.messageHandler
+            if (handler == null) {
+                complete = true
+                return
             }
+            waitingForPicker = true
+            handler.obtainMessage(StageActivity.REGISTER_INTENT, arrayListOf(this)).sendToTarget()
+        } else {
+            createFile(targetName)?.let { file ->
+                if (writeToFile(file, content)) showSuccessMessage(file.name)
+            }
+            complete = true
         }
     }
 
     @VisibleForTesting
-    fun createFile(fileName: String): File? {
+    open fun createFile(fileName: String): File? {
         return try {
-            val file = File(Constants.DOWNLOAD_DIRECTORY, fileName)
+            val directory = Constants.EXTERNAL_STORAGE_ROOT_EXPORT_DIRECTORY
+            if (!directory.exists() && !directory.mkdirs()) return null
+            val file = File(directory, fileName)
             if (file.exists() || file.createNewFile()) file else null
         } catch (e: IOException) {
             Log.e(javaClass.simpleName, "Could not create file: $fileName", e)
@@ -93,37 +110,40 @@ class WriteVariableToFileAction : TemporalAction(), IntentListener {
     }
 
     private fun getFileName(): String {
-        var fileName = Utils.sanitizeFileName(formula?.interpretString(scope))
-        if (!fileName.contains(Regex(Constants.ANY_EXTENSION_REGEX))) {
-            fileName += Constants.TEXT_FILE_EXTENSION
-        }
-        return fileName
+        fileName?.let { return it }
+        val sanitized = Utils.sanitizeFileName(formula?.interpretString(scope))
+        return (if (sanitized.endsWith(Constants.TEXT_FILE_EXTENSION)) sanitized
+            else sanitized + Constants.TEXT_FILE_EXTENSION).also { fileName = it }
     }
 
     private fun showSuccessMessage(fileName: String) {
-        val context = CatroidApplication.getAppContext()
+        val handler = StageActivity.messageHandler ?: return
+        val context = StageActivity.activeStageActivity?.get()
+            ?: CatroidApplication.getAppContext() ?: return
         val message = context.getString(R.string.brick_write_variable_to_file_success, fileName)
         val params = ArrayList<Any>(listOf(message))
-        StageActivity.messageHandler.obtainMessage(StageActivity.SHOW_TOAST, params).sendToTarget()
+        handler.obtainMessage(StageActivity.SHOW_TOAST, params).sendToTarget()
     }
 
     private fun writeToUri(uri: Uri, content: String) {
         try {
-            val context: Context = CatroidApplication.getAppContext()
-            val contentResolver = context.contentResolver
-            contentResolver.openOutputStream(uri).use {
-                it?.write(content.toByteArray())
-            }
+            val contentResolver = StageActivity.activeStageActivity?.get()?.contentResolver
+                ?: CatroidApplication.getAppContext()?.contentResolver ?: return
+            val stream = contentResolver.openOutputStream(uri, "wt")
+                ?: throw IOException("Document provider did not open an output stream")
+            stream.use { it.write(content.toByteArray(Charsets.UTF_8)) }
             showSuccessMessage(getFileName())
         } catch (e: IOException) {
             Log.e(javaClass.simpleName, "Could not write variable value to storage.")
+        } catch (exception: SecurityException) {
+            Log.w(javaClass.simpleName, "Document write permission was denied", exception)
         }
     }
 
     @RequiresApi(Build.VERSION_CODES.O)
     override fun getTargetIntent(): Intent {
         val fileName = getFileName()
-        val context = StageActivity.activeStageActivity.get()?.context
+        val context = StageActivity.activeStageActivity?.get()?.context
         val title = context?.getString(R.string.brick_write_variable_to_file_top) ?: ""
         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
             type = "*/*"
@@ -134,16 +154,15 @@ class WriteVariableToFileAction : TemporalAction(), IntentListener {
     }
 
     override fun onIntentResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
-        if (resultCode == Activity.RESULT_OK) {
-            data?.data?.let {
-                val content: String = when (val value = userVariable?.value ?: 0) {
-                    is Double -> value.toBigDecimal().toPlainString()
-                    else -> value.toString()
-                }
-                writeToUri(it, content)
+        if (!waitingForPicker) return false
+        try {
+            if (resultCode == Activity.RESULT_OK) {
+                data?.data?.let { writeToUri(it, content) }
             }
-            return true
+        } finally {
+            waitingForPicker = false
+            complete = true
         }
-        return false
+        return true
     }
 }

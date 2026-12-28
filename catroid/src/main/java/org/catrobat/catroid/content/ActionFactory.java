@@ -49,6 +49,7 @@ import org.catrobat.catroid.content.bricks.PhiroMotorMoveForwardBrick;
 import org.catrobat.catroid.content.bricks.PhiroMotorStopBrick;
 import org.catrobat.catroid.content.bricks.PhiroPlayToneBrick;
 import org.catrobat.catroid.content.bricks.PhiroRGBLightBrick;
+import org.catrobat.catroid.content.bricks.StopAllSoundsBrick;
 import org.catrobat.catroid.content.bricks.brickspinner.PickableDrum;
 import org.catrobat.catroid.content.bricks.brickspinner.PickableMusicalInstrument;
 import org.catrobat.catroid.formulaeditor.Formula;
@@ -1807,6 +1808,9 @@ public class ActionFactory extends Actions {
 	}
 
 	public Action createStopAllSoundsAction(int replayMode) {
+		if (replayMode == StopAllSoundsBrick.MODE_STOP_ONLY) {
+			return createStopAllSoundsAction();
+		}
 		Sound_StopAllAction action = Actions.action(Sound_StopAllAction.class);
 		action.setReplayMode(replayMode);
 		return action;
@@ -4443,7 +4447,7 @@ public Action createVarAction(Sprite sprite, SequenceAction sequence,
 
 	public Action createWriteVariableToFileAction(Sprite sprite, SequenceAction sequence,
 			Formula variableFormula, UserVariable userVariable) {
-		WriteVarToFileAction action = action(WriteVarToFileAction.class);
+		WriteVariableToFileAction action = action(WriteVariableToFileAction.class);
 		Scope scope = new Scope(ProjectManager.getInstance().getCurrentProject(), sprite, sequence);
 		action.setScope(scope);
 		action.setUserVariable(userVariable);
@@ -4568,7 +4572,7 @@ public Action createVarAction(Sprite sprite, SequenceAction sequence,
 
 	public Action createSetListeningLanguageAction(String listeningLanguageTag) {
 		SetListeningLanguageAction action = action(SetListeningLanguageAction.class);
-		action.listeningLanguageTag = listeningLanguageTag;
+		action.setListeningLanguageTag(listeningLanguageTag);
 		return action;
 	}
 
