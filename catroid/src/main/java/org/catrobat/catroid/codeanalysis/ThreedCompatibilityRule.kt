@@ -1,70 +1,53 @@
 package org.catrobat.catroid.codeanalysis
 
 import android.content.Context
+import org.catrobat.catroid.ProjectManager
 import org.catrobat.catroid.R
 import org.catrobat.catroid.content.bricks.*
 
 class ThreedCompatibilityRule(private val context: Context) : AnalysisRule {
-    override fun analyze(brick: Brick): AnalysisResult? {
-        val sprite = org.catrobat.catroid.ProjectManager.getInstance().currentSprite ?: return null
-
-        val allBricks = mutableListOf<Brick>()
-        for (script in sprite.scriptList) {
-            script.addToFlatList(allBricks)
+    private val currentBricks by lazy {
+        val bricks = mutableListOf<Brick>()
+        for (script in ProjectManager.getInstance().currentSprite?.scriptList.orEmpty()) {
+            if (!script.isCommentedOut) script.addToFlatList(bricks)
         }
+        bricks
+    }
 
-        val pbrBrickIndex = allBricks.indexOfFirst { it is EnablePbrRenderBrick }
-        val isPbrEnabled = pbrBrickIndex != -1
-
-        if (isPbrEnabled) {
-
-            val isRender1Only = brick is SetObjectColorBrick ||
-                    brick is SetObjectTextureBrick ||
-                    brick is SetAmbientLightBrick ||
-                    brick is SetDirectionalLightBrick ||
-                    brick is SetShaderCodeBrick ||
-                    brick is SetShaderUniformFloatBrick ||
-                    brick is SetShaderUniformVec3Brick
-
-            if (isRender1Only) {
-                return AnalysisResult(
-                    Severity.WARNING,
-                    context.getString(R.string.analysis_3d_render_1_only)
-                )
-            }
-
-            if (brick is CreateCubeBrick || brick is CreateSphereBrick || brick is ThreedCreateCylinderBrick) {
-                val brickIndex = allBricks.indexOf(brick)
-                if (brickIndex != -1 && brickIndex < pbrBrickIndex) {
-                    return AnalysisResult(
-                        Severity.ERROR,
-                        context.getString(R.string.analysis_3d_primitive_before_pbr)
-                    )
+    private val firstPbr by lazy { currentBricks.indexOfFirst(::isPbrSwitch) }
+    private val usesPbr by lazy {
+        firstPbr >= 0 || ProjectManager.getInstance().currentProject?.sceneList.orEmpty().any { scene ->
+            scene.spriteList.any { sprite ->
+                sprite.scriptList.any scriptLoop@{ script ->
+                    if (script.isCommentedOut) return@scriptLoop false
+                    val bricks = mutableListOf<Brick>()
+                    script.addToFlatList(bricks)
+                    bricks.any(::isPbrSwitch)
                 }
             }
+        }
+    }
 
-        } else {
-            val isRender2Only = brick is SetMaterialBrick ||
-                    brick is SetPostProcessingNewBrick ||
-                    brick is SetPostProcessingBrick ||
-                    brick is SetShadowQualityBrick ||
-                    brick is SetSkyboxBrick ||
-                    brick is SetPointLightBrick ||
-                    brick is SetSpotLightBrick ||
-                    brick is SetDirectionalLight2Brick ||
-                    brick is SetBackgroundLightBrick ||
-                    brick is RemovePbrLightBrick ||
-                    brick is SetTextureTilingBrick ||
-                    brick is SetAnisotropicFilterBrick ||
-                    brick is CreateParticlesBrick ||
-                    brick is SetParticleEmissionBrick ||
-                    brick is DeleteParticlesBrick
+    private fun isPbrSwitch(brick: Brick) = brick is EnablePbrRenderBrick && !CodeAnalyzer.isBrickCommented(brick)
 
-            if (isRender2Only) {
-                return AnalysisResult(
-                    Severity.ERROR,
-                    context.getString(R.string.analysis_3d_render_2_only)
-                )
+    override fun analyze(brick: Brick): AnalysisResult? {
+        when (brick) {
+            is SetObjectColorBrick, is SetObjectTextureBrick, is SetAmbientLightBrick,
+            is SetDirectionalLightBrick, is SetShaderCodeBrick, is SetShaderUniformFloatBrick,
+            is SetShaderUniformVec3Brick -> if (usesPbr) {
+                return AnalysisResult(Severity.WARNING, context.getString(R.string.analysis_3d_render_1_only))
+            }
+            is CreateCubeBrick, is CreateSphereBrick, is ThreedCreateCylinderBrick -> {
+                if (firstPbr >= 0 && currentBricks.indexOf(brick) in 0 until firstPbr) {
+                    return AnalysisResult(Severity.ERROR, context.getString(R.string.analysis_3d_primitive_before_pbr))
+                }
+            }
+            is SetMaterialBrick, is SetPostProcessingNewBrick, is SetPostProcessingBrick,
+            is SetShadowQualityBrick, is SetSkyboxBrick, is SetPointLightBrick, is SetSpotLightBrick,
+            is SetDirectionalLight2Brick, is SetBackgroundLightBrick, is RemovePbrLightBrick,
+            is SetTextureTilingBrick, is SetAnisotropicFilterBrick, is CreateParticlesBrick,
+            is SetParticleEmissionBrick, is DeleteParticlesBrick -> if (!usesPbr) {
+                return AnalysisResult(Severity.ERROR, context.getString(R.string.analysis_3d_render_2_only))
             }
         }
 

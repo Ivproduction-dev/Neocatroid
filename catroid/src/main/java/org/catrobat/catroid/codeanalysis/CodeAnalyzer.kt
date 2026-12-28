@@ -19,7 +19,6 @@ class CodeAnalyzer(private val context: Context) {
         UndefinedReferenceRule(context),
         UnusedVariableRule(context),
         DeadScriptRule(context),
-        ThreedCompatibilityRule(context),
         EventCascadeRule(context),
         DivisionByZeroRule(context)
     )
@@ -52,7 +51,11 @@ class CodeAnalyzer(private val context: Context) {
         return results
     }
 
-    private fun analyzeBrickList(brickList: List<Brick?>, results: MutableMap<Brick, AnalysisResult>) {
+    private fun analyzeBrickList(
+        brickList: List<Brick?>,
+        results: MutableMap<Brick, AnalysisResult>,
+        raptor: ThreedCompatibilityRule = ThreedCompatibilityRule(context)
+    ) {
         for (brick in brickList.toList()) {
             if (brick == null) {
                 continue
@@ -67,16 +70,17 @@ class CodeAnalyzer(private val context: Context) {
                     break
                 }
             }
+            if (brick !in results) raptor.analyze(brick)?.let { results[brick] = it }
 
             if (brick is CompositeBrick) {
-                brick.nestedBricks?.let { analyzeBrickList(it.toList(), results) }
+                brick.nestedBricks?.let { analyzeBrickList(it.toList(), results, raptor) }
 
                 if (brick.hasSecondaryList()) {
-                    brick.secondaryNestedBricks?.let { analyzeBrickList(it.toList(), results) }
+                    brick.secondaryNestedBricks?.let { analyzeBrickList(it.toList(), results, raptor) }
                 }
 
                 if (brick is TryCatchFinallyBrick) {
-                    brick.thirdNestedBricks?.let { analyzeBrickList(it.toList(), results) }
+                    brick.thirdNestedBricks?.let { analyzeBrickList(it.toList(), results, raptor) }
                 }
             }
         }

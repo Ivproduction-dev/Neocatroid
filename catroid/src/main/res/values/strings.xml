@@ -1046,6 +1046,32 @@
     <string name="brick_set_post_processing_new">Set post-processing effect</string>
 
     <string-array name="pp_new_effect_types">
+        <item>Global Settings</item>
+        <item>Bloom</item>
+        <item>Vignette</item>
+        <item>Levels (Color)</item>
+        <item>Film Grain</item>
+        <item>FXAA</item>
+        <item>Chromatic Aberration</item>
+        <item>Radial Blur</item>
+        <item>Old TV</item>
+        <item>CRT Monitor</item>
+        <item>Fisheye</item>
+        <item>Water Distortion</item>
+        <item>Motion Blur</item>
+        <item>Lens Flare</item>
+        <item>Gaussian Blur</item>
+        <item>Zoom Blur</item>
+        <item>ACES Tonemapping</item>
+        <item>Eye Adaptation</item>
+        <item>Ray Tracing (SSR)</item>
+        <item>SSAO</item>
+        <item>Height Fog</item>
+        <item>Depth of Field</item>
+        <item>God Rays</item>
+        <item>Volumetric Fog</item>
+        <item>FSR Upscaler</item>
+        <item>SSGI (Global Illum.)</item>
     </string-array>
 
     <string-array name="pp_params_global"><item>Active (1/0)</item><item>Quality Scale</item></string-array>
@@ -1068,7 +1094,7 @@
     <string-array name="pp_params_eyeadapt"><item>Enabled</item><item>Target Luminance</item><item>Speed</item><item>Min Exposure</item><item>Max Exposure</item></string-array>
     <string-array name="pp_params_ssr"><item>Enabled</item><item>Reflectivity</item><item>Steps</item><item>Thickness</item><item>Max Distance</item><item>Stride</item><item>Jitter</item><item>Edge Fade</item></string-array>
     <string-array name="pp_params_ssao"><item>Enabled</item><item>Intensity</item><item>Radius</item><item>Bias</item></string-array>
-    <string-array name="pp_params_heightfog"><item>Enabled</item><item>Density</item><item>Falloff</item><item>Height</item></string-array>
+    <string-array name="pp_params_heightfog"><item>Enabled</item><item>Density</item><item>Falloff</item><item>Height</item><item>Color (R)</item><item>Color (G)</item><item>Color (B)</item></string-array>
     <string-array name="pp_params_dof"><item>Enabled</item><item>Focus Distance</item><item>Focus Range</item><item>Blur Size</item><item>Transition</item><item>Auto-Focus (1/0)</item><item>AF Speed</item></string-array>
     <string-array name="pp_params_godrays"><item>Enabled</item><item>Exposure</item><item>Decay</item><item>Density</item><item>Weight</item></string-array>
     <string-array name="pp_params_volfog"><item>Enabled</item><item>Density</item><item>Scattering</item><item>Steps</item><item>Max Distance</item></string-array>
@@ -5736,6 +5762,11 @@ needs read and write access to it. You can always change permissions through you
     <string formatted="false" name="brick_create_spring_constraint_b">Object B</string>
     <string formatted="false" name="brick_create_spring_constraint_pivot_a">Pivot A (X,Y,Z)</string>
     <string formatted="false" name="brick_create_spring_constraint_pivot_b">Pivot B (X,Y,Z)</string>
+    <string formatted="false" name="brick_create_spring_constraint_spring_axes">Spring axes</string>
+    <string formatted="false" name="brick_create_spring_constraint_min_limits">Min limits (X,Y,Z)</string>
+    <string formatted="false" name="brick_create_spring_constraint_max_limits">Max limits (X,Y,Z)</string>
+    <string formatted="false" name="brick_create_spring_constraint_stiffness">Stiffness</string>
+    <string formatted="false" name="brick_create_spring_constraint_damping">Damping</string>
     <string name="brick_load_scene_additive">Load scene additively</string>
     <string name="brick_load_scene_additive_path">from file</string>
     <string name="brick_prepare_music">Prepare music file (for 3D)</string>

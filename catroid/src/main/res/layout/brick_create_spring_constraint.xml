@@ -76,7 +76,7 @@
 
         <TextView
             style="@style/BrickText.SingleLine"
-            android:text="Spring axes"
+            android:text="@string/brick_create_spring_constraint_spring_axes"
             app:layout_newLine="true" />
         <CheckBox
             android:id="@+id/brick_spring_axis_x"
@@ -99,7 +99,7 @@
 
         <TextView
             style="@style/BrickText.SingleLine"
-            android:text="Min limit (X,Y,Z)"
+            android:text="@string/brick_create_spring_constraint_min_limits"
             app:layout_newLine="true" />
         <TextView
             android:id="@+id/brick_spring_constraint_edit_min_x"
@@ -113,7 +113,7 @@
 
         <TextView
             style="@style/BrickText.SingleLine"
-            android:text="Max limit (X,Y,Z)"
+            android:text="@string/brick_create_spring_constraint_max_limits"
             app:layout_newLine="true" />
         <TextView
             android:id="@+id/brick_spring_constraint_edit_max_x"
@@ -127,14 +127,14 @@
 
         <TextView
             style="@style/BrickText.SingleLine"
-            android:text="Stiffness"
+            android:text="@string/brick_create_spring_constraint_stiffness"
             app:layout_newLine="true" />
         <TextView
             android:id="@+id/brick_spring_constraint_edit_stiffness"
             style="@style/BrickEditText" />
         <TextView
             style="@style/BrickText.SingleLine"
-            android:text="Damping" />
+            android:text="@string/brick_create_spring_constraint_damping" />
         <TextView
             android:id="@+id/brick_spring_constraint_edit_damping"
             style="@style/BrickEditText" />

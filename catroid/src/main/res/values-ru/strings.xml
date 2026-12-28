@@ -1105,7 +1105,7 @@
     <string-array name="pp_params_eyeadapt"><item>Включен</item><item>Яркость цели</item><item>Скорость</item><item>Мин. экспозиция</item><item>Макс. экспозиция</item></string-array>
     <string-array name="pp_params_ssr"><item>Включен</item><item>Отражаемость</item><item>Шаги</item><item>Толщина</item><item>Дистанция</item><item>Stride (Шаг)</item><item>Jitter (Дрожание)</item><item>Затухание краев</item></string-array>
     <string-array name="pp_params_ssao"><item>Включен</item><item>Интенсивность</item><item>Радиус</item><item>Bias (Смещение)</item></string-array>
-    <string-array name="pp_params_heightfog"><item>Включен</item><item>Плотность</item><item>Спад (Falloff)</item><item>Высота</item></string-array>
+    <string-array name="pp_params_heightfog"><item>Включен</item><item>Плотность</item><item>Спад (Falloff)</item><item>Высота</item><item>Цвет (R)</item><item>Цвет (G)</item><item>Цвет (B)</item></string-array>
     <string-array name="pp_params_dof"><item>Включен</item><item>Дистанция фокуса</item><item>Диапазон</item><item>Размер блюра</item><item>Переход (Transition)</item><item>Автофокус (1/0)</item><item>Скорость АФ</item></string-array>
     <string-array name="pp_params_godrays"><item>Включен</item><item>Экспозиция</item><item>Затухание (Decay)</item><item>Плотность</item><item>Вес</item></string-array>
     <string-array name="pp_params_volfog"><item>Включен</item><item>Плотность</item><item>Рассеивание</item><item>Шаги</item><item>Дистанция</item></string-array>
@@ -1578,9 +1578,44 @@
     <string name="brick_particle_rot_yaw" formatted="false">Поворот Yaw (Y)</string>
     <string name="brick_particle_rot_roll" formatted="false">Поворот Roll (Z)</string>
     <string-array name="pp_effect_types">
+        <item>Global (Enable/Quality)</item>
+        <item>Bloom</item>
+        <item>Vignette</item>
+        <item>Levels (Color)</item>
+        <item>Film Grain</item>
+        <item>FXAA</item>
+        <item>Chromatic Aberration</item>
+        <item>Radial Blur</item>
+        <item>Old TV</item>
+        <item>CRT Monitor</item>
+        <item>Fisheye</item>
+        <item>Water Distortion</item>
+        <item>Motion Blur</item>
+        <item>Lens Flare</item>
+        <item>Gaussian Blur</item>
+        <item>Zoom Blur</item>
+        <item>ACES Tonemapping</item>
+        <item>Eye Adaptation</item>
+        <item>Ray Tracing (SSR)</item>
     </string-array>
 
     <string-array name="pp_effect_params">
+        <item>Включен (1/0)</item>
+        <item>Интенсивность / Сила / Значение</item>
+        <item>Порог</item>
+        <item>Значение блюра</item>
+        <item>Проходы блюра (Целочисл.)</item>
+        <item>Разрешение (Глоб.)</item>
+        <item>Контраст</item>
+        <item>Насыщенность</item>
+        <item>Гамма</item>
+        <item>Скорость</item>
+        <item>Искажение</item>
+        <item>Смещение X</item>
+        <item>Смещение Y</item>
+        <item>Шум</item>
+        <item>Максимальное значение</item>
+        <item>Минимальное значение</item>
     </string-array>
 
     <string name="brick_set_third_person_camera">Камера от 3-го лица</string>
@@ -6457,6 +6492,11 @@ Catrobat — это визуальный язык программировани
     <string formatted="false" name="brick_create_spring_constraint_b">Объект B</string>
     <string formatted="false" name="brick_create_spring_constraint_pivot_a">Точка A (X,Y,Z)</string>
     <string formatted="false" name="brick_create_spring_constraint_pivot_b">Точка B (X,Y,Z)</string>
+    <string formatted="false" name="brick_create_spring_constraint_spring_axes">Пружина по осям</string>
+    <string formatted="false" name="brick_create_spring_constraint_min_limits">Мин. лимит (X,Y,Z)</string>
+    <string formatted="false" name="brick_create_spring_constraint_max_limits">Макс. лимит (X,Y,Z)</string>
+    <string formatted="false" name="brick_create_spring_constraint_stiffness">Жесткость</string>
+    <string formatted="false" name="brick_create_spring_constraint_damping">Затухание</string>
     <string formatted="false" name="brick_apply_3d_torque_1">Крутить объект</string>
     <string formatted="false" name="brick_apply_3d_torque_x">X</string>
     <string formatted="false" name="brick_apply_3d_torque_y">Y</string>
@@ -7176,6 +7216,40 @@ Catrobat — это визуальный язык программировани
     <string name="creating_scene">Создаём сцену...</string>
     <string name="compiling_project">Компилируем проект...</string>
     <string name="loading_project">Грузим проект...</string>
+    <string-array name="brick_http_configure_material_types">
+        <item>Основной цвет (R, G, B, A через запятую)</item>
+        <item>Металличность (0.0 ... 1.0)</item>
+        <item>Шероховатость (0.0 ... 1.0)</item>
+        <item>Масштаб текстуры (UV Scale U, V)</item>
+        <item>Цвет свечения (Emissive R, G, B)</item>
+        <item>Яркость свечения (Emissive Intensity)</item>
+    </string-array>
+    <string-array name="brick_http_configure_particles_types">
+        <item>Скорость эмиссии (Emission Rate)</item>
+        <item>Базовый размер (Particle Size)</item>
+        <item>Угол рассеивания (Cone Angle)</item>
+        <item>Максимум частиц (Max Particles)</item>
+    </string-array>
+    <string-array name="brick_http_configure_light_types">
+        <item>Интенсивность (Яркость)</item>
+        <item>Радиус свечения (Range)</item>
+        <item>Цвет (R, G, B через запятую)</item>
+        <item>Позиция (X, Y, Z через запятую)</item>
+        <item>Направление (X, Y, Z через запятую)</item>
+        <item>Угол конуса (Cone Angle)</item>
+        <item>Мягкость краев (0.0 ... 1.0)</item>
+    </string-array>
+    <string-array name="brick_ease_3d_properties">
+        <item>Позиция X</item>
+        <item>Позиция Y</item>
+        <item>Позиция Z</item>
+        <item>Вращение Yaw (Y)</item>
+        <item>Вращение Pitch (X)</item>
+        <item>Вращение Roll (Z)</item>
+        <item>Масштаб X</item>
+        <item>Масштаб Y</item>
+        <item>Масштаб Z</item>
+    </string-array>
 </resources>
 
 

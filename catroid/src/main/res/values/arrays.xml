@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <!--
   ~ Catroid: An on-device visual programming system for Android devices
   ~ Copyright (C) 2010-2022 The Catrobat Team
@@ -615,63 +615,64 @@
     </string-array>
 
     <string-array name="keyframe_actions">
-        <item>Add</item>
-        <item>Remove</item>
-        <item>Move</item>
+        <item>Play</item>
+        <item>Stop</item>
+        <item>Jump to Time</item>
     </string-array>
 
     <string-array name="brick_easing_types">
-        <item>None</item>
         <item>Linear</item>
-        <item>Quad Ease In</item>
-        <item>Quad Ease Out</item>
-        <item>Quad Ease In Out</item>
-        <item>Cubic Ease In</item>
-        <item>Cubic Ease Out</item>
-        <item>Cubic Ease In Out</item>
-        <item>Quart Ease In</item>
-        <item>Quart Ease Out</item>
-        <item>Quart Ease In Out</item>
-        <item>Quint Ease In</item>
-        <item>Quint Ease Out</item>
-        <item>Quint Ease In Out</item>
-        <item>Sine Ease In</item>
-        <item>Sine Ease Out</item>
-        <item>Sine Ease In Out</item>
-        <item>Expo Ease In</item>
-        <item>Expo Ease Out</item>
-        <item>Expo Ease In Out</item>
-        <item>Circ Ease In</item>
-        <item>Circ Ease Out</item>
-        <item>Circ Ease In Out</item>
-        <item>Back Ease In</item>
-        <item>Back Ease Out</item>
-        <item>Back Ease In Out</item>
-        <item>Elastic Ease In</item>
-        <item>Elastic Ease Out</item>
-        <item>Elastic Ease In Out</item>
-        <item>Bounce Ease In</item>
-        <item>Bounce Ease Out</item>
-        <item>Bounce Ease In Out</item>
+        <item>Quad In</item>
+        <item>Quad Out</item>
+        <item>Quad In/Out</item>
+        <item>Cubic In</item>
+        <item>Cubic Out</item>
+        <item>Cubic In/Out</item>
+        <item>Quart In</item>
+        <item>Quart Out</item>
+        <item>Quart In/Out</item>
+        <item>Quint In</item>
+        <item>Quint Out</item>
+        <item>Quint In/Out</item>
+        <item>Sine In</item>
+        <item>Sine Out</item>
+        <item>Sine In/Out</item>
+        <item>Expo In</item>
+        <item>Expo Out</item>
+        <item>Expo In/Out</item>
+        <item>Circ In</item>
+        <item>Circ Out</item>
+        <item>Circ In/Out</item>
+        <item>Elastic In</item>
+        <item>Elastic Out</item>
+        <item>Elastic In/Out</item>
+        <item>Back In</item>
+        <item>Back Out</item>
+        <item>Back In/Out</item>
+        <item>Bounce In</item>
+        <item>Bounce Out</item>
+        <item>Bounce In/Out</item>
+        <item>Smooth Step</item>
+        <item>Smoother Step</item>
     </string-array>
 
     <string-array name="pp_effect_params">
-        <item>Enabled (1/0)</item>
-        <item>Intensity / Strength / Threshold</item>
-        <item>Radius</item>
-        <item>Angle / Rotation</item>
-        <item>Color (RGB)</item>
-        <item>Offset</item>
-        <item>Scale</item>
+        <item>Enabled (On/Off)</item>
+        <item>Intensity / Strength / Amount</item>
+        <item>Threshold</item>
+        <item>Blur Amount</item>
+        <item>Blur Passes (Int)</item>
+        <item>Quality Scale (Global)</item>
+        <item>Contrast</item>
+        <item>Saturation</item>
+        <item>Gamma</item>
         <item>Speed</item>
-        <item>Quality</item>
-        <item>Distance</item>
-        <item>Power</item>
-        <item>Center X</item>
-        <item>Center Y</item>
-        <item>Amount</item>
-        <item>Softness</item>
-        <item>Vignette</item>
+        <item>Distortion / Max Distort</item>
+        <item>Origin X</item>
+        <item>Origin Y</item>
+        <item>Noise</item>
+        <item>Max value</item>
+        <item>Min value</item>
     </string-array>
 
     <string-array name="brick_buffer_mask_modes">
@@ -739,31 +740,29 @@
     </string-array>
 
     <string-array name="brick_http_configure_light_types">
-        <item>Intensity</item>
-        <item>Range</item>
-        <item>Color (R,G,B)</item>
-        <item>Position (X,Y,Z)</item>
-        <item>Direction (X,Y,Z)</item>
-        <item>Cone angle</item>
-        <item>Softness</item>
+        <item>Intensity (Brightness)</item>
+        <item>Range (Radius)</item>
+        <item>Color (R, G, B)</item>
+        <item>Position (X, Y, Z)</item>
+        <item>Direction (X, Y, Z)</item>
+        <item>Cone Angle</item>
+        <item>Softness (0.0 to 1.0)</item>
     </string-array>
 
     <string-array name="brick_http_configure_material_types">
-        <item>Base color (R,G,B,A)</item>
-        <item>Metallic</item>
-        <item>Roughness</item>
-        <item>Texture scale (U,V)</item>
-        <item>Emissive color (R,G,B)</item>
-        <item>Emissive intensity</item>
+        <item>Base Color (R, G, B, A)</item>
+        <item>Metallic (0.0 to 1.0)</item>
+        <item>Roughness (0.0 to 1.0)</item>
+        <item>UV Tiling (U, V)</item>
+        <item>Emissive Color (R, G, B)</item>
+        <item>Emissive Intensity</item>
     </string-array>
 
     <string-array name="brick_http_configure_particles_types">
-        <item>Emission rate</item>
-        <item>Lifetime</item>
-        <item>Speed</item>
-        <item>Size</item>
-        <item>Color (R,G,B)</item>
-        <item>Gravity</item>
+        <item>Emission Rate</item>
+        <item>Particle Size</item>
+        <item>Cone Angle (Degrees)</item>
+        <item>Max Particles Count</item>
     </string-array>
 
     <string-array name="brick_ease_properties">
@@ -781,9 +780,9 @@
         <item>Position X</item>
         <item>Position Y</item>
         <item>Position Z</item>
-        <item>Rotation X</item>
-        <item>Rotation Y</item>
-        <item>Rotation Z</item>
+        <item>Rotation Yaw (Y)</item>
+        <item>Rotation Pitch (X)</item>
+        <item>Rotation Roll (Z)</item>
         <item>Scale X</item>
         <item>Scale Y</item>
         <item>Scale Z</item>

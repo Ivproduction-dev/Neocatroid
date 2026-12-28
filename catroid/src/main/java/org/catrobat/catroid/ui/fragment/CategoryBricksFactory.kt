@@ -3771,15 +3771,25 @@ private fun setupJsonCategoryList(context: Context): List<Brick> {
         threedBrickList.add(CreateSphereBrick("myObject"))
         threedBrickList.add(ThreedCreateCylinderBrick("myObject"))
         threedBrickList.add(Remove3dObjectBrick("myObject"))
-        threedBrickList.add(CreateSpringConstraintBrick("constraint1", "objectA", "objectB"))
+        threedBrickList.add(
+            CreateSpringConstraintBrick(
+                "spring1", "car", "wheel_fl",
+                0.23, -0.1, 0.57,
+                0.0, 0.0, 0.0,
+                false, true, false,
+                0.0, -0.3, 0.0,
+                0.0, 0.3, 0.0,
+                15000.0, 300.0
+            )
+        )
         threedBrickList.add(RemoveObjectsByPrefixBrick("wall_"))
         threedBrickList.add(CloneObjectBrick("myObject", "clonedObject"))
         threedBrickList.add(SetSpawnInvisibleBrick("myObject"))
         threedBrickList.add(SetActiveBrick("myObject", true))
         threedBrickList.add(SetObjectColorBrick("myObject", 1.0, 0.0, 0.0))
         threedBrickList.add(SetObjectTextureBrick("myObject", "texture.png"))
-        threedBrickList.add(Replace3DModelBrick("myObject", "model.glb"))
-        threedBrickList.add(Export3dObjectToGlbBrick("myObject", "export.glb"))
+        threedBrickList.add(Replace3DModelBrick("myObject", "weapon.glb"))
+        threedBrickList.add(Export3dObjectToGlbBrick("myObject", "exported_model.glb"))
         threedBrickList.add(BakeByPrefixBrick("wall_", "bakedObject"))
 
         threedBrickList.add(SubCategoryHeaderBrick(context.getString(R.string.subcategory_3d_transform), template))
@@ -3813,7 +3823,7 @@ private fun setupJsonCategoryList(context: Context): List<Brick> {
         threedBrickList.add(Set3dGravityBrick(0.0, -9.81, 0.0))
         threedBrickList.add(Set3dVelocityBrick("myObject", 0.0, 25.0, 0.0))
         threedBrickList.add(Apply3dForceBrick("myObject", 5.0, 0.0, 0.0))
-        threedBrickList.add(Apply3dTorqueBrick("myObject", 5.0, 0.0, 0.0))
+        threedBrickList.add(Apply3dTorqueBrick("myObject", 0.0, 5.0, 0.0))
         threedBrickList.add(Set3dFrictionBrick("myObject", 0.7))
         threedBrickList.add(SetRestitutionBrick("myObject", 0.5))
         threedBrickList.add(SetCCDBrick("myObject", true))
@@ -3838,8 +3848,8 @@ private fun setupJsonCategoryList(context: Context): List<Brick> {
         threedBrickList.add(SetDirectionalLight2Brick(0.3, -0.2, -0.3, 5.0))
         threedBrickList.add(RemovePbrLightBrick("sun"))
         threedBrickList.add(PromoteLightBrick("sun"))
-        threedBrickList.add(ConfigureLightBrick("sun", 0, "1.0"))
-        threedBrickList.add(ConfigureMaterialBrick("myObject", 0, "1.0"))
+        threedBrickList.add(ConfigureLightBrick("sun", 0, "5.0"))
+        threedBrickList.add(ConfigureMaterialBrick("myObject", 1, "0.8"))
         threedBrickList.add(SetMaxPointLightsBrick(5))
         threedBrickList.add(SetShadowQualityBrick(Formula(100), Formula(2048)))
 
@@ -4009,7 +4019,7 @@ void main() {
 
         threedBrickList.add(SubCategoryHeaderBrick(context.getString(R.string.subcategory_3d_animation), template))
         threedBrickList.add(PlayAnimationBrick("myObject", "idle", -1, 1.0, 0.2))
-        threedBrickList.add(Ease3DPropertyBrick(Formula("myObject"), 0, 0, Formula(0.0), Formula(1.0), Formula(1.0)))
+        threedBrickList.add(Ease3DPropertyBrick(Formula("myObject"), 0, 0, Formula(0), Formula(10), Formula(0.1)))
         threedBrickList.add(SetAnimationSpeedBrick("myObject", 10f))
         threedBrickList.add(StopAnimationBrick("myObject"))
         threedBrickList.add(KeyframeAnimationBrick())
