@@ -226,7 +226,6 @@ public class ThreeDManager implements Disposable {
         public Sound sound = null;
         public Music music = null;
         public final String filePath;
-        private float durationSeconds;
 
         public AudioAsset(FileHandle fileHandle, boolean asMusic) {
             this.filePath = fileHandle.path();
@@ -234,7 +233,6 @@ public class ThreeDManager implements Disposable {
                 music = Gdx.audio.newMusic(fileHandle);
             } else {
                 sound = Gdx.audio.newSound(fileHandle);
-                durationSeconds = org.catrobat.catroid.io.SoundManager.getInstance().getDurationOfSoundFile(filePath) / 1000f;
             }
         }
         public void dispose() {
@@ -3338,7 +3336,7 @@ public class ThreeDManager implements Disposable {
             Music newMusicInstance = Gdx.audio.newMusic(Gdx.files.absolute(asset.filePath));
             playableAudio = new MusicWrapper(newMusicInstance, volume, pitch, loop);
         } else {
-            playableAudio = new SoundWrapper(asset.sound, volume, pitch, loop, asset.durationSeconds);
+            playableAudio = new SoundWrapper(asset.sound, volume, pitch, loop);
         }
 
         playableAudio.setInstanceName(instanceName);
@@ -4948,8 +4946,8 @@ public class ThreeDManager implements Disposable {
     public void setPosition(String objectId, float x, float y, float z) {
         GameObject go = manager == null ? null : manager.findGameObject(objectId);
         if (go != null) {
-            manager.setPosition(go, tmpPos.set(x, y, z));
-            return;
+            go.transform.position.set(x, y, z);
+            go.transform.blockPose = true;
         }
         ModelInstance instance = sceneObjects.get(objectId);
         if (instance == null) return;
@@ -4965,8 +4963,8 @@ public class ThreeDManager implements Disposable {
         Quaternion rotation = tmpRot.setEulerAngles(yaw, pitch, roll);
         GameObject go = manager == null ? null : manager.findGameObject(objectId);
         if (go != null) {
-            manager.setRotation(go, rotation);
-            return;
+            go.transform.rotation.set(rotation);
+            go.transform.blockPose = true;
         }
         setRotation(objectId, rotation);
     }
@@ -5255,13 +5253,10 @@ public class ThreeDManager implements Disposable {
     }
 
     public void setScale(String objectId, float scaleX, float scaleY, float scaleZ) {
-        GameObject go = manager == null ? null : manager.findGameObject(objectId);
-        if (go != null) {
-            manager.setScale(go, tmpScale.set(scaleX, scaleY, scaleZ));
-            return;
-        }
         ModelInstance instance = sceneObjects.get(objectId);
         if (instance == null) return;
+        GameObject go = manager == null ? null : manager.findGameObject(objectId);
+        if (go != null) go.transform.blockPose = true;
         instance.transform.getRotation(tmpRot, true);
         instance.transform.getTranslation(tmpPos);
         instance.transform.set(tmpPos, tmpRot, tmpScale.set(scaleX, scaleY, scaleZ));
@@ -5914,7 +5909,6 @@ public class ThreeDManager implements Disposable {
             instance.transform.set(worldTransform);
             instance.calculateTransforms();
         }
-        applyBodyScale(objectId, worldTransform);
         btRigidBody body = physicsBodies.get(objectId);
         if (body == null || editorMode || body.isDisposed()) return;
         worldTransform.getTranslation(tmpPos);
@@ -5957,8 +5951,11 @@ public class ThreeDManager implements Disposable {
             modelCache.dispose();
             modelCache = null;
         }
-        for (PlayableAudio audio : active3DSounds) audio.dispose();
-        active3DSounds.clear();
+        active3DSounds.removeIf(audio -> {
+            if (audio.getAttachedObjectId() == null) return false;
+            audio.dispose();
+            return true;
+        });
         for (String id : activeAIs.keySet()) clearAIState(id);
         activeAIs.clear();
         targetTrails.clear();

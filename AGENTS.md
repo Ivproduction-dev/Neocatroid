@@ -44,6 +44,8 @@ NeoCatroid (мы) = форк форка. Основной код, структу
 
 `kotlin+java/org.catrobat.catroid/raptor` - СТАРЫЙ 3D (ThreeDManager, SceneManager). Не путать с новым `neo3d/`. Legacy-брики (`SetPhysicsStateBrick`) трогать только для старых проектов.
 
+**Raptor:** приоритет — поведение блоков и формул 1:1 с NewCatroid (Danveyd). При оптимизации и рефакторинге проверять результат сразу после блока и на следующем кадре, порядок событий и время ожидания. Если ускорение меняет поведение даже незначительно, отдельно описать разницу и измеренный выигрыш до изменения. FPS сравнивать на одном устройстве с одинаковыми проектом, камерой и настройками.
+
 `kotlin+java/org.catrobat.catroid/neo3d` - НОВЫЙ 3D-движок (Engine, Facade, Persistence, FormulaBridge, physics-бэкенды). Активная разработка здесь.
 
 `kotlin+java/org.catrobat.catroid/twodlight` - свет 2D (модель, менеджер, рендер lightmap, тени через raycast Box2D-мира).

@@ -152,7 +152,7 @@ public class SceneManagerTest {
         assertTrue(audio.hasStarted);
         scene.setObjectActive(parent, false);
         verify(engine).setObjectVisibility(child.id, false);
-        verify(engine).stopSound(child.id);
+        verify(engine).stopAttachedSounds(child.id);
         scene.setObjectActive(parent, true);
         scene.update(0.5f);
         assertFalse(audio.hasStarted);
@@ -161,10 +161,10 @@ public class SceneManagerTest {
         scene.rebuildGameObject(child);
         flush();
         assertFalse(audio.hasStarted);
-        verify(engine, times(2)).stopSound(child.id);
+        verify(engine, times(2)).stopAttachedSounds(child.id);
         scene.removeGameObject(child);
         flush();
-        verify(engine, times(3)).stopSound(child.id);
+        verify(engine, times(3)).stopAttachedSounds(child.id);
     }
 
     @Test

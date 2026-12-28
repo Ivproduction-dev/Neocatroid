@@ -132,5 +132,5 @@ Java_org_catrobat_catroid_raptor_lod_NativeLODGenerator_nativeSimplifyMesh(
     env->SetShortArrayRegion(result, 0, newIndices.size(), newIndices.data());
     return result;
 } catch (const std::bad_alloc&) {
-    return indices_j;
+    return nullptr;
 }

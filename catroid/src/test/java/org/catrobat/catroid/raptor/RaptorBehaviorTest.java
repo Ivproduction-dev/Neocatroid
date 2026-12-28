@@ -134,6 +134,87 @@ public class RaptorBehaviorTest {
     }
 
     @Test
+    public void blockValuesAreVisibleBeforeTheNextHierarchyUpdate() throws Exception {
+        Object previous = getPrivateField(SceneManager.class, "instance");
+        try {
+            setPrivateField(engine, "initialized", true);
+            SceneManager scene = new SceneManager(engine);
+            GameObject parent = scene.createGameObject("parent");
+            GameObject child = scene.createGameObject("child");
+            addModel(parent.id, 0);
+            addModel(child.id, 0);
+            scene.setParentInternal(child, parent);
+            scene.update(0f);
+            engine.setPosition(parent.id, 10, 0, 0);
+            assertEquals(0f, engine.getPositionX(child.id), 0f);
+            scene.update(0f);
+            assertEquals(10f, engine.getPositionX(child.id), 0f);
+            for (int i = 0; i < 2; i++) {
+                engine.setPosition(child.id, 3, 0, 0);
+                assertEquals(3f, engine.getPositionX(child.id), 0f);
+                scene.update(0f);
+                assertEquals(13f, engine.getPositionX(child.id), 0f);
+            }
+            engine.setRotation(parent.id, 30, 0, 0);
+            scene.update(0f);
+            engine.setRotation(child.id, 15, 0, 0);
+            assertEquals(15f, engine.getRotationYaw(child.id), 0.001f);
+            scene.update(0f);
+            assertEquals(45f, engine.getRotationYaw(child.id), 0.001f);
+            scene.setScale(parent, new Vector3(2, 2, 2));
+            engine.setScale(child.id, 3, 3, 3);
+            assertEquals(3f, engine.getScaleX(child.id), 0.001f);
+            assertEquals(1f, child.transform.scale.x, 0f);
+            scene.update(0f);
+            assertEquals(2f, engine.getScaleX(child.id), 0.001f);
+        } finally {
+            setPrivateField(SceneManager.class, "instance", previous);
+        }
+    }
+
+    @Test
+    public void blockPoseIsReadBackFromDynamicBodiesButComposedForStaticOnes() throws Exception {
+        Object previous = getPrivateField(SceneManager.class, "instance");
+        try {
+            engine.initPhysics();
+            setPrivateField(engine, "initialized", true);
+            SceneManager scene = new SceneManager(engine);
+            GameObject parent = scene.createGameObject("parent");
+            for (ThreeDManager.PhysicsState type : new ThreeDManager.PhysicsState[]{
+                    ThreeDManager.PhysicsState.DYNAMIC, ThreeDManager.PhysicsState.STATIC}) {
+                GameObject child = scene.createGameObject(type.name());
+                scene.setParentInternal(child, parent);
+                addModel(child.id, 0f);
+                PhysicsComponent physics = new PhysicsComponent();
+                physics.state = type;
+                physics.colliders.add(new ColliderShapeData());
+                engine.setPhysicsStateFromComponent(child.id, physics);
+            }
+            scene.setPosition(parent, new Vector3(10, 0, 0));
+            engine.setPosition("DYNAMIC", 3, 0, 0);
+            engine.setPosition("STATIC", 3, 0, 0);
+            assertEquals(3f, engine.getPhysicsBody("STATIC").getWorldTransform().val[Matrix4.M03], 0f);
+            scene.update(0f);
+            assertEquals(13f, engine.getPositionX("STATIC"), 0f);
+            assertEquals(3f, engine.getPositionX("DYNAMIC"), 0f);
+            assertEquals(-7f, scene.findGameObject("DYNAMIC").transform.position.x, 0f);
+            engine.setPosition(parent.id, 20, 0, 0);
+            engine.setPosition("DYNAMIC", 4, 0, 0);
+            assertEquals(4f, engine.getPositionX("DYNAMIC"), 0f);
+            scene.update(0f);
+            assertEquals(14f, engine.getPositionX("DYNAMIC"), 0f);
+            assertEquals(14f, engine.getPhysicsBody("DYNAMIC").getWorldTransform().val[Matrix4.M03], 0f);
+            assertEquals(23f, engine.getPositionX("STATIC"), 0f);
+            engine.setScale("STATIC", 3, 3, 3);
+            scene.update(0f);
+            assertEquals(1f, engine.getScaleX("STATIC"), 0f);
+            assertEquals(3f, engine.getPhysicsBody("STATIC").getCollisionShape().getLocalScaling().x, 0f);
+        } finally {
+            setPrivateField(SceneManager.class, "instance", previous);
+        }
+    }
+
+    @Test
     public void scalePreservesBodyVelocityAndConstraint() throws Exception {
         engine.initPhysics();
         btRigidBody body = addBody("wheel", 0);

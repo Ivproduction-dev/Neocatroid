@@ -18,6 +18,8 @@ public class TransformComponent implements Component {
     private transient long parentRevision;
     private transient long revision;
     transient boolean pendingApply;
+    transient boolean blockPose;
+    transient boolean poseFromPhysics;
     transient btRigidBody sleepingBody;
 
     public TransformComponent() {}
@@ -27,11 +29,14 @@ public class TransformComponent implements Component {
                 || !lastScale.equals(scale);
     }
 
+    boolean parentChanged(TransformComponent parent) {
+        return lastParent != parent || (parent != null && parentRevision != parent.revision);
+    }
+
     void updateWorld(TransformComponent parent) {
-        long parentVersion = parent == null ? 0 : parent.revision;
-        if (lastParent == parent && parentRevision == parentVersion && !localChanged()) return;
+        if (!parentChanged(parent) && !localChanged()) return;
         lastParent = parent;
-        parentRevision = parentVersion;
+        parentRevision = parent == null ? 0 : parent.revision;
         lastPosition.set(position);
         lastRotation.set(rotation);
         lastScale.set(scale);

@@ -32,6 +32,7 @@ public class Render3Pipeline implements Disposable {
     private CinematicBloom cinematicBloom;
 
     private final Map<String, LODMeshGroup> lodGroups = new HashMap<>();
+    private final LODMeshGroup.Cache lodCache = new LODMeshGroup.Cache();
     private final Map<String, BoundingBox> rawBounds = new HashMap<>();
     private final Vector3 tmpPos = new Vector3();
     private final Vector3 tmpScale = new Vector3();
@@ -137,9 +138,15 @@ public class Render3Pipeline implements Disposable {
         BoundingBox box = engine.getObjectBounds(id);
         if (box == null) return;
         rawBounds.put(id, box);
+        LODMeshGroup group = null;
         try {
-            lodGroups.put(id, new LODMeshGroup(inst));
+            group = new LODMeshGroup(inst, lodCache);
+            lodGroups.put(id, group);
         } catch (RuntimeException | LinkageError | OutOfMemoryError failure) {
+            if (group != null) {
+                lodGroups.remove(id);
+                group.dispose();
+            }
             Gdx.app.error("Render3", "Using original geometry for " + id, failure);
         }
     }

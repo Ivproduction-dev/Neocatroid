@@ -161,18 +161,18 @@ public class SceneManager {
         return true;
     }
 
-    private boolean readPhysicsPose(GameObject go, GameObject parent) {
+    private boolean readPhysicsPose(GameObject go) {
         TransformComponent transform = go.transform;
-        if (isEditorMode || transform.pendingApply || transform.localChanged()) return false;
+        if (isEditorMode || (!transform.blockPose && (transform.pendingApply || transform.localChanged()))) return false;
         btRigidBody body = engine.getPhysicsBody(go.id);
         if (body == null || body.isDisposed() || body.isStaticObject() || body.isKinematicObject()) {
             transform.sleepingBody = null;
             return false;
         }
         boolean sleeping = !body.isActive();
-        if (sleeping && transform.sleepingBody == body) return false;
+        if (sleeping && transform.sleepingBody == body && !transform.blockPose) return false;
         body.getWorldTransform(tmpMat2);
-        if (!setLocalPose(go, parent, tmpMat2)) return false;
+        if (!setLocalPose(go, findGameObject(go.parentId), tmpMat2)) return false;
         transform.sleepingBody = sleeping ? body : null;
         return true;
     }
@@ -183,7 +183,7 @@ public class SceneManager {
         }
 
         processLoadingQueue();
-        updateKeyframeAnimations(delta);
+        updateLocalTransforms(delta);
         for (GameObject go : gameObjects.values()) {
             if (go.parentId == null) updateTransformRecursive(go, null, true);
         }
@@ -257,7 +257,7 @@ public class SceneManager {
         if (go == null || engine.isDisposed()) return;
         AudioComponent audio = go.getComponent(AudioComponent.class);
         if (audio != null) audio.isPreviewPlaying = false;
-        engine.stopSound(go.id);
+        engine.stopAttachedSounds(go.id);
     }
 
     private void resetAudio(GameObject go) {
@@ -272,13 +272,14 @@ public class SceneManager {
     private final Quaternion tmpKeyframeRot = new Quaternion();
     private final Vector3 tmpKeyframeScale = new Vector3();
 
-    private void updateKeyframeAnimations(float delta) {
+    private void updateLocalTransforms(float delta) {
         for (GameObject go : gameObjects.values()) {
             if (go.pendingRebuild) continue;
             KeyframeComponent anim = go.getComponent(KeyframeComponent.class);
             if (anim != null && anim.isPlaying && isObjectActiveInHierarchy(go)) {
                 updateKeyframe(go, anim, delta);
             }
+            go.transform.poseFromPhysics = readPhysicsPose(go);
         }
     }
 
@@ -376,9 +377,14 @@ public class SceneManager {
 
     private void updateTransformRecursive(GameObject current, GameObject parent, boolean synchronize) {
         boolean ready = synchronize && !current.pendingRebuild;
-        boolean fromPhysics = ready && readPhysicsPose(current, parent);
-        current.transform.updateWorld(parent == null ? null : parent.transform);
+        TransformComponent parentTransform = parent == null ? null : parent.transform;
+        boolean fromPhysics = ready && current.transform.poseFromPhysics && !current.transform.parentChanged(parentTransform);
+        current.transform.updateWorld(parentTransform);
         if (ready) {
+            if (current.transform.blockPose) {
+                current.transform.pendingApply = true;
+                current.transform.blockPose = false;
+            }
             applyTransformToEngine(current, fromPhysics);
             if (current.hasComponent(LightComponent.class)) applyLightAndTransform(current);
         }
