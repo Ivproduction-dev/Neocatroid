@@ -257,7 +257,7 @@ public class SceneManager {
         if (go == null || engine.isDisposed()) return;
         AudioComponent audio = go.getComponent(AudioComponent.class);
         if (audio != null) audio.isPreviewPlaying = false;
-        engine.stopSound(go.id);
+        engine.stopAttachedSounds(go.id);
     }
 
     private void resetAudio(GameObject go) {

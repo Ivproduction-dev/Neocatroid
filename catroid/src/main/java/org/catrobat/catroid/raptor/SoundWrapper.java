@@ -10,15 +10,13 @@ public class SoundWrapper implements PlayableAudio {
     private long instanceId = -1;
     private String instanceName;
     private float baseVolume;
-    private float pitch;
+    private final float pitch;
     private final boolean loop;
     private final float durationSeconds;
     private float elapsedSeconds;
     private boolean playing;
-    private boolean paused;
     private float lastGain;
     private float lastPan;
-    private float failedStartSeconds;
 
     private final Vector3 position = new Vector3();
     private String attachedToObjectId;
@@ -34,23 +32,25 @@ public class SoundWrapper implements PlayableAudio {
         this.baseVolume = volume;
         this.pitch = pitch;
         this.loop = loop;
-        this.durationSeconds = durationSeconds > 0f ? durationSeconds : 5f;
+        this.durationSeconds = Math.max(0.1f, durationSeconds);
     }
 
     @Override
     public void play() {
         stop();
         elapsedSeconds = 0f;
-        failedStartSeconds = 0f;
         playing = true;
     }
 
     @Override
     public void stop() {
+        stopStream();
+        playing = false;
+    }
+
+    private void stopStream() {
         if (instanceId != -1) sound.stop(instanceId);
         instanceId = -1;
-        paused = false;
-        playing = false;
     }
 
     @Override public void dispose() { stop(); }
@@ -74,53 +74,42 @@ public class SoundWrapper implements PlayableAudio {
         if (!playing) return;
         float gain = MathUtils.clamp(volume * baseVolume, 0f, 1f);
         float stereo = is3D ? MathUtils.clamp(pan, -1f, 1f) : 0f;
-        boolean inaudible = is3D && gain <= 0.001f;
-        if (!loop && (instanceId != -1 || inaudible)) {
-            elapsedSeconds += deltaSeconds * MathUtils.clamp(pitch, 0.5f, 2f);
+        if (!loop) {
+            elapsedSeconds += deltaSeconds;
             if (elapsedSeconds >= durationSeconds) {
                 stop();
                 return;
             }
         }
-        if (inaudible) {
-            if (instanceId != -1 && !paused) {
-                sound.pause(instanceId);
-                paused = true;
-            }
+        if (gain <= 0.001f) {
+            stopStream();
             return;
         }
         if (instanceId == -1) {
             instanceId = loop ? sound.loop(gain, pitch, stereo) : sound.play(gain, pitch, stereo);
-            if (instanceId == -1) {
-                failedStartSeconds += deltaSeconds;
-                if (failedStartSeconds >= 1f) stop();
-                return;
-            }
-        } else if (gain != lastGain || stereo != lastPan) {
+        } else if (Math.abs(gain - lastGain) > 0.005f || Math.abs(stereo - lastPan) > 0.005f) {
             sound.setPan(instanceId, stereo, gain);
+        } else {
+            return;
         }
         lastGain = gain;
         lastPan = stereo;
-        if (paused) {
-            sound.resume(instanceId);
-            paused = false;
-        }
     }
 
     @Override
     public void setVolume(float volume) {
         baseVolume = volume;
+        lastGain = -1f;
     }
 
     @Override
     public void setPitch(float pitch) {
-        this.pitch = pitch;
         if (instanceId != -1) sound.setPitch(instanceId, pitch);
     }
 
     @Override
     public void setBaseVolume(float volume) {
-        this.baseVolume = volume;
+        setVolume(volume);
     }
 
     @Override

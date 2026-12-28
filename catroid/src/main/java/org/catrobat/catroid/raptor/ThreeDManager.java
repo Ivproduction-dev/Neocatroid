@@ -226,7 +226,6 @@ public class ThreeDManager implements Disposable {
         public Sound sound = null;
         public Music music = null;
         public final String filePath;
-        private float durationSeconds;
 
         public AudioAsset(FileHandle fileHandle, boolean asMusic) {
             this.filePath = fileHandle.path();
@@ -234,7 +233,6 @@ public class ThreeDManager implements Disposable {
                 music = Gdx.audio.newMusic(fileHandle);
             } else {
                 sound = Gdx.audio.newSound(fileHandle);
-                durationSeconds = org.catrobat.catroid.io.SoundManager.getInstance().getDurationOfSoundFile(filePath) / 1000f;
             }
         }
         public void dispose() {
@@ -3338,7 +3336,7 @@ public class ThreeDManager implements Disposable {
             Music newMusicInstance = Gdx.audio.newMusic(Gdx.files.absolute(asset.filePath));
             playableAudio = new MusicWrapper(newMusicInstance, volume, pitch, loop);
         } else {
-            playableAudio = new SoundWrapper(asset.sound, volume, pitch, loop, asset.durationSeconds);
+            playableAudio = new SoundWrapper(asset.sound, volume, pitch, loop);
         }
 
         playableAudio.setInstanceName(instanceName);
@@ -5953,8 +5951,11 @@ public class ThreeDManager implements Disposable {
             modelCache.dispose();
             modelCache = null;
         }
-        for (PlayableAudio audio : active3DSounds) audio.dispose();
-        active3DSounds.clear();
+        active3DSounds.removeIf(audio -> {
+            if (audio.getAttachedObjectId() == null) return false;
+            audio.dispose();
+            return true;
+        });
         for (String id : activeAIs.keySet()) clearAIState(id);
         activeAIs.clear();
         targetTrails.clear();
