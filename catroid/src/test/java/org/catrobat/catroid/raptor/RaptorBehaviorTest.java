@@ -3,6 +3,13 @@ package org.catrobat.catroid.raptor;
 import com.badlogic.gdx.graphics.g3d.Model;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.PerspectiveCamera;
+import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.graphics.Mesh;
+import com.badlogic.gdx.graphics.VertexAttribute;
+import com.badlogic.gdx.graphics.g3d.Material;
+import com.badlogic.gdx.graphics.g3d.model.MeshPart;
+import com.badlogic.gdx.graphics.g3d.model.Node;
+import com.badlogic.gdx.graphics.g3d.model.NodePart;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.physics.bullet.collision.Collision;
@@ -14,13 +21,16 @@ import org.junit.After;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.catrobat.catroid.test.utils.Reflection.getPrivateField;
 import static org.catrobat.catroid.test.utils.Reflection.invokeMethod;
 import static org.catrobat.catroid.test.utils.Reflection.setPrivateField;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 public class RaptorBehaviorTest {
@@ -115,10 +125,82 @@ public class RaptorBehaviorTest {
         btRigidBody body = addBody("a", 2);
         body.setActivationState(Collision.ISLAND_SLEEPING);
         engine.setWorldTransform("a", new Matrix4().setToTranslation(2, 0, 0));
+        engine.setPosition("a", 2, 0, 0);
+        engine.setRotation("a", 0, 0, 0);
         assertFalse(body.isActive());
         engine.setWorldTransform("a", new Matrix4().setToTranslation(3, 0, 0));
         assertTrue(body.isActive());
         assertEquals(3f, body.getWorldTransform().val[Matrix4.M03], 0f);
+    }
+
+    @Test
+    public void scalePreservesBodyVelocityAndConstraint() throws Exception {
+        engine.initPhysics();
+        btRigidBody body = addBody("wheel", 0);
+        addBody("car", 4);
+        engine.setVelocity("wheel", 7, 0, 0);
+        assertTrue(engine.createFixedConstraintWeld("axle", "car", "wheel"));
+        engine.setScale("wheel", 2, 2, 2);
+        assertSame(body, engine.getPhysicsBody("wheel"));
+        assertEquals(2f, body.getCollisionShape().getLocalScaling().x, 0f);
+        assertEquals(7f, body.getLinearVelocity().x, 0f);
+        assertEquals(1, engine.getDynamicsWorld().getNumConstraints());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void meshColliderUsesNodeOffsetOnceAfterMovingTheObject() throws Exception {
+        engine.initPhysics();
+        setPrivateField(engine, "camera", new PerspectiveCamera());
+        ModelInstance instance = addModel("road", 10);
+        Mesh mesh = new Mesh(Mesh.VertexDataType.VertexArray, true, 3, 3, VertexAttribute.Position());
+        try {
+            mesh.setVertices(new float[]{0, -1, -1, 0, 1, -1, 0, 0, 1});
+            mesh.setIndices(new short[]{0, 1, 2});
+            Node node = new Node();
+            node.translation.set(2, 0, 0);
+            node.parts.add(new NodePart(new MeshPart("wall", mesh, 0, 3, GL20.GL_TRIANGLES), new Material()));
+            instance.nodes.add(node);
+            ((Set<String>) getPrivateField(engine, "gltfObjectIds")).add("road");
+            engine.setPhysicsState("road", ThreeDManager.PhysicsState.MESH_STATIC, 0f);
+            engine.castRay("hit", Vector3.Zero, Vector3.X);
+            assertEquals(12f, engine.getRayHitPointX("hit"), 0.001f);
+            engine.setPosition("road", 20, 0, 0);
+            engine.castRay("hit", Vector3.Zero, Vector3.X);
+            assertEquals(22f, engine.getRayHitPointX("hit"), 0.001f);
+        } finally {
+            mesh.dispose();
+        }
+    }
+
+    @Test
+    public void renameKeepsAttachmentsAndRemovalReleasesThem() throws Exception {
+        addModel("rig", 1);
+        addModel("tool", 2);
+        engine.attachObjectToCamera("rig", 3f, 0f, 0f);
+        engine.attachObjectToBone("tool", "rig", "hand", 1f, 0f, 0f);
+        engine.bindBoneToObject("rig", "wrist", "tool");
+        AIComponent ai = new AIComponent();
+        ai.mode = AIComponent.Mode.FOLLOW;
+        ai.targetId = "tool";
+        engine.setAI("rig", ai);
+
+        engine.renameObject("rig", "player");
+        engine.renameObject("tool", "sword");
+        assertTrue(engine.hasActiveAI("player"));
+        assertEquals("sword", ai.targetId);
+        assertEquals("player", engine.cameraAttachments.get(0).objectId);
+        assertEquals(3f, engine.cameraAttachments.get(0).localOffsetMat.val[Matrix4.M03], 0f);
+        List<?> attachments = (List<?>) getPrivateField(engine, "activeAttachments");
+        List<?> overrides = (List<?>) getPrivateField(engine, "boneOverrides");
+        assertEquals("sword", getPrivateField(attachments.get(0), "childId"));
+        assertEquals("player", getPrivateField(attachments.get(0), "parentModelId"));
+        assertEquals("player", getPrivateField(overrides.get(0), "modelId"));
+        assertEquals("sword", getPrivateField(overrides.get(0), "targetId"));
+        engine.removeObject("player");
+        assertTrue(engine.cameraAttachments.isEmpty());
+        assertTrue(attachments.isEmpty());
+        assertTrue(overrides.isEmpty());
     }
 
     @Test

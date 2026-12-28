@@ -739,11 +739,15 @@ public class ThreeDManager implements Disposable {
     }
 
     public void setObjectCustomShader(String objectId, String vertexCode, String fragmentCode) {
+        int generation = sceneGeneration;
         Gdx.app.postRunnable(() -> {
+            if (disposed || generation != sceneGeneration) return;
             try {
                 ShaderProgram program = new ShaderProgram(vertexCode, fragmentCode);
                 if (!program.isCompiled()) {
-                    throw new Exception("Shader compile error: " + program.getLog());
+                    String log = program.getLog();
+                    program.dispose();
+                    throw new IllegalArgumentException("Shader compile error: " + log);
                 }
 
                 objectShaderPrograms.put(objectId, program);
@@ -1635,7 +1639,7 @@ public class ThreeDManager implements Disposable {
             }
 
             btRigidBody body = physicsBodies.get(id);
-            if (body != null && body.getInvMass() > 0) {
+            if (body != null && !body.isDisposed() && body.getInvMass() > 0) {
                 body.activate();
                 body.setLinearVelocity(tmpVec.set(ai.currentVelocity.x, jumpVel != 0 ? jumpVel : body.getLinearVelocity().y, ai.currentVelocity.z));
 
@@ -1731,7 +1735,9 @@ public class ThreeDManager implements Disposable {
 
     private void stopPhysicsVelocity(String id) {
         btRigidBody body = physicsBodies.get(id);
-        if (body != null && body.getInvMass() > 0) body.setLinearVelocity(tmpVec.set(0, body.getLinearVelocity().y, 0));
+        if (body != null && !body.isDisposed() && body.getInvMass() > 0) {
+            body.setLinearVelocity(tmpVec.set(0, body.getLinearVelocity().y, 0));
+        }
     }
 
     public void flagObjectForHiddenSpawn(String objectId) {
@@ -1858,8 +1864,9 @@ public class ThreeDManager implements Disposable {
         int generation = particleEffectGenerations.getOrDefault(objectId, 0) + 1;
         particleEffectGenerations.put(objectId, generation);
 
+        int scene = sceneGeneration;
         Gdx.app.postRunnable(() -> {
-            if (particleEffectGenerations.getOrDefault(objectId, 0) != generation) return;
+            if (disposed || scene != sceneGeneration || particleEffectGenerations.getOrDefault(objectId, 0) != generation) return;
             ParticleEffect previous = activeParticleEffects.remove(objectId);
             if (previous != null) {
                 if (particleSystem != null) particleSystem.remove(previous);
@@ -2090,6 +2097,7 @@ public class ThreeDManager implements Disposable {
     }
 
     public void setObjectVisibility(String objectId, boolean visible) {
+        if (!visible) stopAttachedSounds(objectId);
         ModelInstance instance = sceneObjects.get(objectId);
         if (instance == null) return;
 
@@ -2614,62 +2622,72 @@ public class ThreeDManager implements Disposable {
         return camera.position;
     }
 
+    private static <T> void renameEntry(Map<String, T> entries, String oldId, String newId) {
+        T entry = entries.remove(oldId);
+        if (entry != null) entries.put(newId, entry);
+    }
+
     public void renameObject(String oldId, String newId) {
+        if (disposed || oldId.equals(newId)) return;
         invalidateBounds(oldId);
         if (modelCache != null) modelCache.rename(oldId, newId);
         if (meshBodies.remove(oldId)) meshBodies.add(newId);
-        if (generatedModels.containsKey(oldId)) generatedModels.put(newId, generatedModels.remove(oldId));
+        if (gltfObjectIds.remove(oldId)) gltfObjectIds.add(newId);
+        if (hiddenSpawnIds.remove(oldId)) hiddenSpawnIds.add(newId);
         if (inactiveRenderObjects.remove(oldId)) inactiveRenderObjects.add(newId);
-        if (inactivePbrScenes.containsKey(oldId)) inactivePbrScenes.put(newId, inactivePbrScenes.remove(oldId));
-
-        if (sceneObjects.containsKey(oldId)) {
-            sceneObjects.put(newId, sceneObjects.remove(oldId));
+        renameEntry(sceneObjects, oldId, newId);
+        renameEntry(generatedModels, oldId, newId);
+        renameEntry(inactivePbrScenes, oldId, newId);
+        renameEntry(objectRenderProviders, oldId, newId);
+        renameEntry(objectShaderPrograms, oldId, newId);
+        renameEntry(objectShaderUniformValues, oldId, newId);
+        renameEntry(physicsBodies, oldId, newId);
+        btRigidBody body = physicsBodies.get(newId);
+        if (body != null) bodyIds.put(body, newId);
+        renameEntry(inactivePhysicsBodies, oldId, newId);
+        renameEntry(physicsResources, oldId, newId);
+        renameEntry(animationControllers, oldId, newId);
+        renameEntry(editorProxies, oldId, newId);
+        renameEntry(pointLights, oldId, newId);
+        renameEntry(spotLights, oldId, newId);
+        renameEntry(directionalLights, oldId, newId);
+        renameEntry(activeParticleEffects, oldId, newId);
+        renameEntry(activeParticleRuntimes3D, oldId, newId);
+        ParticleSystem3DRuntime particles = activeParticleRuntimes3D.get(newId);
+        if (particles != null) particles.setOwnerObjectId(newId);
+        renameEntry(activeAIs, oldId, newId);
+        renameEntry(modelRotationOffsets, oldId, newId);
+        renameEntry(aiLastKnownPositions, oldId, newId);
+        renameEntry(aiHasLostTarget, oldId, newId);
+        renameEntry(aiSmoothedDirection, oldId, newId);
+        renameEntry(aiPathHistory, oldId, newId);
+        renameEntry(aiDeadEnds, oldId, newId);
+        renameEntry(aiLastTargetPos, oldId, newId);
+        renameEntry(aiBacktrackTarget, oldId, newId);
+        renameEntry(aiSlideDirs, oldId, newId);
+        renameEntry(aiCurrentYaws, oldId, newId);
+        renameEntry(targetTrails, oldId, newId);
+        if (oldId.equals(cameraTargetId)) cameraTargetId = newId;
+        if (oldId.equals(cameraTrackTargetId)) cameraTrackTargetId = newId;
+        for (CameraAttachment attachment : cameraAttachments) {
+            if (oldId.equals(attachment.objectId)) attachment.objectId = newId;
         }
-
-        if (objectLocalBounds.containsKey(oldId)) {
-            objectLocalBounds.put(newId, objectLocalBounds.remove(oldId));
+        for (BoneAttachment attachment : activeAttachments) {
+            if (oldId.equals(attachment.childId)) attachment.childId = newId;
+            if (oldId.equals(attachment.parentModelId)) attachment.parentModelId = newId;
         }
-        if (objectWorldBounds.containsKey(oldId)) {
-            objectWorldBounds.put(newId, objectWorldBounds.remove(oldId));
+        for (BoneOverride override : boneOverrides) {
+            if (oldId.equals(override.modelId)) override.modelId = newId;
+            if (oldId.equals(override.targetId)) override.targetId = newId;
         }
-        if (skinnedObjectIds.remove(oldId)) {
-            skinnedObjectIds.add(newId);
+        for (AIComponent ai : activeAIs.values()) if (oldId.equals(ai.targetId)) ai.targetId = newId;
+        for (RaySensor sensor : continuousRaySensors) {
+            if (oldId.equals(sensor.attachedObjectId)) sensor.attachedObjectId = newId;
         }
-        if (objectRenderProviders.containsKey(oldId)) {
-            objectRenderProviders.put(newId, objectRenderProviders.remove(oldId));
-        }
-
-        if (physicsBodies.containsKey(oldId)) {
-            btRigidBody body = physicsBodies.remove(oldId);
-            physicsBodies.put(newId, body);
-            bodyIds.put(body, newId);
-        }
-        if (inactivePhysicsBodies.containsKey(oldId)) {
-            inactivePhysicsBodies.put(newId, inactivePhysicsBodies.remove(oldId));
-        }
-
-        if (physicsResources.containsKey(oldId)) {
-            physicsResources.put(newId, physicsResources.remove(oldId));
-        }
-
-        if (animationControllers.containsKey(oldId)) {
-            animationControllers.put(newId, animationControllers.remove(oldId));
-        }
-
-        if (gltfObjectIds.contains(oldId)) {
-            gltfObjectIds.remove(oldId);
-            gltfObjectIds.add(newId);
-        }
-
-        if (editorProxies.containsKey(oldId)) {
-            editorProxies.put(newId, editorProxies.remove(oldId));
-        }
-
-        if (pointLights.containsKey(oldId)) {
-            pointLights.put(newId, pointLights.remove(oldId));
-        }
-        if (spotLights.containsKey(oldId)) {
-            spotLights.put(newId, spotLights.remove(oldId));
+        for (PlayableAudio audio : active3DSounds) {
+            if (!oldId.equals(audio.getAttachedObjectId())) continue;
+            audio.setAttachedObjectId(newId);
+            if (oldId.equals(audio.getInstanceName())) audio.setInstanceName(newId);
         }
     }
 
@@ -2733,9 +2751,8 @@ public class ThreeDManager implements Disposable {
         }
 
         if (csm != null) {
-            csm.dispose();
-            csm = null;
             sceneManager.setCascadeShadowMap(null);
+            csm = null;
         }
 
         net.mgsx.gltf.scene3d.lights.DirectionalShadowLight shadowLight =
@@ -3440,6 +3457,7 @@ public class ThreeDManager implements Disposable {
 
 
     private void updateIBLFromCubemap(Cubemap sourceCubemap) {
+        if (disposed || sourceCubemap != skyboxCubemap) return;
         if (iblBuilderCompat == null) {
             Gdx.app.error("IBL", "IBLBuilderCompat not initialized yet. Deferring IBL update.");
 
@@ -3508,14 +3526,14 @@ public class ThreeDManager implements Disposable {
 
     public void setVelocity(String objectId, float vx, float vy, float vz) {
         btRigidBody body = physicsBodies.get(objectId);
-        if (body != null && body.getInvMass() > 0) {
+        if (body != null && !body.isDisposed() && body.getInvMass() > 0) {
             body.activate();
-            body.setLinearVelocity(new Vector3(vx, vy, vz));
+            body.setLinearVelocity(tmpVec.set(vx, vy, vz));
         }
     }
 
     public void setGravity(float x, float y, float z) {
-        dynamicsWorld.setGravity(new Vector3(x, y, z));
+        if (!disposed && dynamicsWorld != null) dynamicsWorld.setGravity(tmpVec.set(x, y, z));
     }
 
     public void renderShadowsOnly() {
@@ -3959,7 +3977,7 @@ public class ThreeDManager implements Disposable {
         Vector3 position = new Vector3();
         instance.transform.getTranslation(position);
         Quaternion rotation = new Quaternion();
-        instance.transform.getRotation(rotation);
+        instance.transform.getRotation(rotation, true);
         bodyTransform.set(position, rotation);
 
         btMotionState motionState = new btDefaultMotionState(bodyTransform);
@@ -4062,25 +4080,14 @@ public class ThreeDManager implements Disposable {
     public void setRotation(String objectId, Quaternion newRotation) {
         ModelInstance instance = sceneObjects.get(objectId);
         if (instance == null) return;
-
-        Vector3 position = new Vector3();
-        instance.transform.getTranslation(position);
-        Vector3 scale = new Vector3();
-        instance.transform.getScale(scale);
-        instance.transform.set(position, newRotation, scale);
-
+        instance.transform.getTranslation(tmpPos);
+        instance.transform.getScale(tmpScale);
+        instance.transform.set(tmpPos, newRotation, tmpScale);
         btRigidBody body = physicsBodies.get(objectId);
-        if (body != null && !editorMode) {
-            Matrix4 transform = body.getWorldTransform();
-            transform.getTranslation(position);
-            transform.set(position, newRotation);
-            body.setWorldTransform(transform);
-            body.getMotionState().setWorldTransform(transform);
-            body.activate();
-            if (body.isStaticObject() || body.isKinematicObject()) {
-                dynamicsWorld.updateSingleAabb(body);
-            }
-        }
+        if (body == null || editorMode || body.isDisposed()) return;
+        body.getWorldTransform(currentBodyTransform);
+        desiredBodyTransform.set(currentBodyTransform.getTranslation(tmpPos), newRotation);
+        applyBodyTransform(body);
     }
 
 
@@ -4234,7 +4241,7 @@ public class ThreeDManager implements Disposable {
         }
     }
 
-    private static int deviceBoneCap = -1;
+    private int deviceBoneCap = -1;
 
     private int getDeviceBoneCap() {
         if (deviceBoneCap < 0) {
@@ -4420,13 +4427,17 @@ public class ThreeDManager implements Disposable {
 
 
     private void setupDefaultLighting() {
+        currentShadowSize = 100f;
+        currentShadowResolution = 2048;
+        useCSM = false;
+        csmSplitFactor = 4f;
         if (pbrLight != null) {
             sceneManager.environment.remove(pbrLight);
             if (pbrLight instanceof Disposable) ((Disposable) pbrLight).dispose();
             pbrLight = null;
         }
 
-        net.mgsx.gltf.scene3d.lights.DirectionalShadowLight shadowLight = new net.mgsx.gltf.scene3d.lights.DirectionalShadowLight(2048, 2048);
+        net.mgsx.gltf.scene3d.lights.DirectionalShadowLight shadowLight = new net.mgsx.gltf.scene3d.lights.DirectionalShadowLight(currentShadowResolution, currentShadowResolution);
         shadowLight.direction.set(1, -1.5f, 1).nor();
         shadowLight.color.set(com.badlogic.gdx.graphics.Color.WHITE);
         shadowLight.intensity = 5.0f;
@@ -4542,7 +4553,7 @@ public class ThreeDManager implements Disposable {
         }
 
         Matrix4 bodyTransform = new Matrix4();
-        bodyTransform.set(instance.transform.getRotation(new Quaternion()));
+        bodyTransform.set(instance.transform.getRotation(new Quaternion(), true));
         bodyTransform.setTranslation(instance.transform.getTranslation(new Vector3()));
 
         btMotionState motionState = new btDefaultMotionState(bodyTransform);
@@ -4578,8 +4589,7 @@ public class ThreeDManager implements Disposable {
         btCompoundShape compoundShape = new btCompoundShape();
         Array<Disposable> disposables = new Array<>();
 
-        Matrix4 identityRoot = new Matrix4().idt();
-        addPartsToCompoundShapeRecursive(instance.nodes, identityRoot, compoundShape, disposables, "  ");
+        addMeshColliders(instance.nodes, compoundShape, disposables);
 
         int childCount = compoundShape.getNumChildShapes();
         if (childCount == 0) {
@@ -4646,39 +4656,47 @@ public class ThreeDManager implements Disposable {
 
 
 
-    private void addPartsToCompoundShapeRecursive(Iterable<Node> nodes, Matrix4 rootTransform, btCompoundShape compoundShape, Array<Disposable> disposables, String indent) {
+    private void addMeshColliders(Iterable<Node> nodes, btCompoundShape compound, Array<Disposable> resources) {
         for (Node node : nodes) {
-            if (LOG_THREED_MANAGER_DEBUG) Gdx.app.log("PhysicsDebug", indent + "-> Processing Node: '" + node.id + "'");
-
-            Matrix4 finalTransform = new Matrix4(rootTransform).mul(node.globalTransform);
-
-            if (node.parts.size > 0) {
-                for (NodePart nodePart : node.parts) {
-                    MeshPart originalMeshPart = nodePart.meshPart;
-                    if (originalMeshPart != null && originalMeshPart.mesh != null && originalMeshPart.mesh.getNumVertices() > 0) {
-                        Mesh bakedMesh = originalMeshPart.mesh.copy(true);
-
-                        bakedMesh.transform(finalTransform);
-                        disposables.add(bakedMesh);
-
-                        MeshPart bakedMeshPart = new MeshPart("baked_part_" + node.id, bakedMesh, 0, bakedMesh.getNumIndices(), GL20.GL_TRIANGLES);
-
-                        btTriangleIndexVertexArray vertexArray = new btTriangleIndexVertexArray(bakedMeshPart);
-                        btBvhTriangleMeshShape meshShape = new btBvhTriangleMeshShape(vertexArray, true);
-                        meshShape.setMargin(0.04f);
-
-                        disposables.add(vertexArray);
-                        disposables.add(meshShape);
-
-                        compoundShape.addChildShape(new Matrix4(), meshShape);
-                        if (LOG_THREED_MANAGER_DEBUG) Gdx.app.log("PhysicsDebug", indent + "  SUCCESS: Baked and added child shape.");
-                    }
+            for (NodePart part : node.parts) {
+                MeshPart source = part.meshPart;
+                if (source == null || source.mesh == null || source.primitiveType != GL20.GL_TRIANGLES
+                        || source.size < 3 || source.mesh.getNumVertices() == 0) continue;
+                Mesh mesh = source.mesh;
+                int vertexCount = mesh.getNumVertices();
+                int stride = mesh.getVertexSize() / Float.BYTES;
+                int offset = mesh.getVertexAttribute(VertexAttributes.Usage.Position).offset / Float.BYTES;
+                java.nio.FloatBuffer vertices = mesh.getVerticesBuffer(false);
+                Mesh baked = new Mesh(Mesh.VertexDataType.VertexArray, true, vertexCount, source.size,
+                        com.badlogic.gdx.graphics.VertexAttribute.Position());
+                resources.add(baked);
+                java.nio.FloatBuffer positions = baked.getVerticesBuffer(true);
+                positions.clear();
+                Vector3 position = new Vector3();
+                for (int i = 0; i < vertexCount; i++, offset += stride) {
+                    position.set(vertices.get(offset), vertices.get(offset + 1), vertices.get(offset + 2)).mul(node.globalTransform);
+                    positions.put(position.x).put(position.y).put(position.z);
                 }
+                positions.flip();
+                java.nio.ShortBuffer indices = baked.getIndicesBuffer(true);
+                indices.clear();
+                if (mesh.getNumIndices() > 0) {
+                    java.nio.ShortBuffer subset = mesh.getIndicesBuffer(false).duplicate();
+                    subset.position(source.offset).limit(source.offset + source.size);
+                    indices.put(subset);
+                } else {
+                    for (int i = 0; i < source.size; i++) indices.put((short) (source.offset + i));
+                }
+                indices.flip();
+                MeshPart triangles = new MeshPart(source.id, baked, 0, source.size, GL20.GL_TRIANGLES);
+                btTriangleIndexVertexArray array = new btTriangleIndexVertexArray(triangles);
+                resources.add(array);
+                btBvhTriangleMeshShape shape = new btBvhTriangleMeshShape(array, true);
+                resources.add(shape);
+                shape.setMargin(0.04f);
+                compound.addChildShape(new Matrix4(), shape);
             }
-
-            if (node.hasChildren()) {
-                addPartsToCompoundShapeRecursive(node.getChildren(), rootTransform, compoundShape, disposables, indent + "  ");
-            }
+            if (node.hasChildren()) addMeshColliders(node.getChildren(), compound, resources);
         }
     }
 
@@ -4689,7 +4707,7 @@ public class ThreeDManager implements Disposable {
 
     public Vector3 getVelocity(String objectId) {
         btRigidBody body = physicsBodies.get(objectId);
-        if (body != null && body.getInvMass() > 0) {
+        if (body != null && !body.isDisposed() && body.getInvMass() > 0) {
             return body.getLinearVelocity();
         }
         return Vector3.Zero;
@@ -4904,7 +4922,15 @@ public class ThreeDManager implements Disposable {
         activeAIs.remove(objectId);
         clearAIState(objectId);
         targetTrails.remove(objectId);
+        detachObjectFromCamera(objectId);
+        activeAttachments.removeIf(a -> objectId.equals(a.childId) || objectId.equals(a.parentModelId));
+        boneOverrides.removeIf(b -> objectId.equals(b.modelId) || objectId.equals(b.targetId));
         removeParticleEffect3D(objectId);
+        stopAttachedSounds(objectId);
+        return removeModelOnly(objectId);
+    }
+
+    void stopAttachedSounds(String objectId) {
         for (Iterator<PlayableAudio> it = active3DSounds.iterator(); it.hasNext();) {
             PlayableAudio audio = it.next();
             if (objectId.equals(audio.getAttachedObjectId())) {
@@ -4912,7 +4938,6 @@ public class ThreeDManager implements Disposable {
                 it.remove();
             }
         }
-        return removeModelOnly(objectId);
     }
 
     public boolean removeLight(String id) {
@@ -4921,66 +4946,29 @@ public class ThreeDManager implements Disposable {
     }
 
     public void setPosition(String objectId, float x, float y, float z) {
-        if (manager != null && manager.findGameObject(objectId) != null) {
-            GameObject go = manager.findGameObject(objectId);
-            manager.setPosition(go, new Vector3(x, y, z));
-        }
-
-
-        ModelInstance instance = sceneObjects.get(objectId);
-        if (instance == null) {
+        GameObject go = manager == null ? null : manager.findGameObject(objectId);
+        if (go != null) {
+            manager.setPosition(go, tmpPos.set(x, y, z));
             return;
-        }
-
-        instance.transform.setTranslation(x, y, z);
-
-        btRigidBody body = physicsBodies.get(objectId);
-        if (body != null && !editorMode) {
-            Matrix4 worldTransform = body.getWorldTransform();
-
-            Quaternion rotation = worldTransform.getRotation(new Quaternion());
-            worldTransform.set(new Vector3(x, y, z), rotation);
-
-            body.setWorldTransform(worldTransform);
-            body.getMotionState().setWorldTransform(worldTransform);
-
-            body.activate();
-            if (body.isStaticObject() || body.isKinematicObject()) {
-                dynamicsWorld.updateSingleAabb(body);
-            }
-        }
-    }
-
-    public void setRotation(String objectId, float yaw, float pitch, float roll) {
-        Quaternion newRotation = new Quaternion().setEulerAngles(yaw, pitch, roll);
-        if (manager != null && manager.findGameObject(objectId) != null) {
-            GameObject go = manager.findGameObject(objectId);
-            manager.setRotation(go, newRotation);
         }
         ModelInstance instance = sceneObjects.get(objectId);
         if (instance == null) return;
-
-        Vector3 position = new Vector3();
-        instance.transform.getTranslation(position);
-        Vector3 scale = new Vector3();
-        instance.transform.getScale(scale);
-        instance.transform.set(position, newRotation, scale);
-
+        instance.transform.setTranslation(x, y, z);
         btRigidBody body = physicsBodies.get(objectId);
-        if (body != null && !editorMode) {
-            com.badlogic.gdx.math.Matrix4 transform = body.getWorldTransform();
+        if (body == null || editorMode || body.isDisposed()) return;
+        body.getWorldTransform(currentBodyTransform);
+        desiredBodyTransform.set(currentBodyTransform).setTranslation(x, y, z);
+        applyBodyTransform(body);
+    }
 
-            transform.getTranslation(position);
-
-            transform.set(position, newRotation);
-
-            body.setWorldTransform(transform);
-            body.getMotionState().setWorldTransform(transform);
-            body.activate();
-            if (body.isStaticObject() || body.isKinematicObject()) {
-                dynamicsWorld.updateSingleAabb(body);
-            }
+    public void setRotation(String objectId, float yaw, float pitch, float roll) {
+        Quaternion rotation = tmpRot.setEulerAngles(yaw, pitch, roll);
+        GameObject go = manager == null ? null : manager.findGameObject(objectId);
+        if (go != null) {
+            manager.setRotation(go, rotation);
+            return;
         }
+        setRotation(objectId, rotation);
     }
 
     public Quaternion getRotationQuaternion(String objectId) {
@@ -5267,43 +5255,41 @@ public class ThreeDManager implements Disposable {
     }
 
     public void setScale(String objectId, float scaleX, float scaleY, float scaleZ) {
+        GameObject go = manager == null ? null : manager.findGameObject(objectId);
+        if (go != null) {
+            manager.setScale(go, tmpScale.set(scaleX, scaleY, scaleZ));
+            return;
+        }
         ModelInstance instance = sceneObjects.get(objectId);
         if (instance == null) return;
+        instance.transform.getRotation(tmpRot, true);
+        instance.transform.getTranslation(tmpPos);
+        instance.transform.set(tmpPos, tmpRot, tmpScale.set(scaleX, scaleY, scaleZ));
+        applyBodyScale(objectId, instance.transform);
+    }
 
-        Quaternion rotation = new Quaternion();
-
-
-
-        instance.transform.getRotation(rotation, true);
-
-        Vector3 position = new Vector3();
-        instance.transform.getTranslation(position);
-        instance.transform.set(position, rotation, new Vector3(scaleX, scaleY, scaleZ));
-
-        btRigidBody body = physicsBodies.get(objectId);
-        if (body != null && !editorMode) {
-            float mass = (body.getInvMass() > 0f) ? 1f / body.getInvMass() : 0f;
-            float friction = body.getFriction();
-            float restitution = body.getRestitution();
-            Vector3 velocity = body.getLinearVelocity();
-            PhysicsState state = (mass > 0f) ? PhysicsState.DYNAMIC : PhysicsState.STATIC;
-
-            setPhysicsState(objectId, state, mass);
-
-            btRigidBody newBody = physicsBodies.get(objectId);
-            if (newBody != null) {
-                com.badlogic.gdx.math.Matrix4 transform = newBody.getWorldTransform();
-                transform.getTranslation(position);
-                transform.set(position, rotation);
-                newBody.setWorldTransform(transform);
-                newBody.getMotionState().setWorldTransform(transform);
-
-                newBody.setFriction(friction);
-                newBody.setRestitution(restitution);
-                if (state == PhysicsState.DYNAMIC) {
-                    newBody.setLinearVelocity(velocity);
-                }
-            }
+    private void applyBodyScale(String id, Matrix4 transform) {
+        if (editorMode || disposed) return;
+        btRigidBody body = physicsBodies.get(id);
+        boolean active = body != null;
+        if (!active) body = inactivePhysicsBodies.get(id);
+        if (body == null || body.isDisposed()) return;
+        btCollisionShape shape = body.getCollisionShape();
+        Vector3 scale = transform.getScale(tmpScale);
+        scale.x = Math.max(scale.x, 0.0001f);
+        scale.y = Math.max(scale.y, 0.0001f);
+        scale.z = Math.max(scale.z, 0.0001f);
+        if (shape.getLocalScaling().epsilonEquals(scale, 0.000001f)) return;
+        shape.setLocalScaling(scale);
+        if (body.getInvMass() > 0f) {
+            float mass = 1f / body.getInvMass();
+            shape.calculateLocalInertia(mass, tmpVec);
+            body.setMassProps(mass, tmpVec);
+            body.updateInertiaTensor();
+        }
+        if (active) {
+            dynamicsWorld.updateSingleAabb(body);
+            body.activate();
         }
     }
 
@@ -5363,7 +5349,6 @@ public class ThreeDManager implements Disposable {
 
             if (csm != null) {
                 sceneManager.setCascadeShadowMap(null);
-                csm.dispose();
                 csm = null;
             }
             sceneManager.environment.remove(shadowLight);
@@ -5809,8 +5794,9 @@ public class ThreeDManager implements Disposable {
     }
 
     public void setShaderCode(String vertexCode, String fragmentCode) {
+        int generation = sceneGeneration;
         Gdx.app.postRunnable(() -> {
-            if (!initialized) return;
+            if (!initialized || generation != sceneGeneration) return;
             if (vertexCode == null || vertexCode.isEmpty() || fragmentCode == null || fragmentCode.isEmpty()) {
                 resetSceneShader();
                 return;
@@ -5843,8 +5829,9 @@ public class ThreeDManager implements Disposable {
 
 
     public void resetSceneShader() {
+        int generation = sceneGeneration;
         Gdx.app.postRunnable(() -> {
-            if (!initialized) return;
+            if (!initialized || generation != sceneGeneration) return;
             if (modelBatch != null) modelBatch.dispose();
             customShaderProvider = null;
 
@@ -5927,12 +5914,17 @@ public class ThreeDManager implements Disposable {
             instance.transform.set(worldTransform);
             instance.calculateTransforms();
         }
+        applyBodyScale(objectId, worldTransform);
         btRigidBody body = physicsBodies.get(objectId);
         if (body == null || editorMode || body.isDisposed()) return;
         worldTransform.getTranslation(tmpPos);
         worldTransform.getRotation(tmpRot, true);
         desiredBodyTransform.set(tmpPos, tmpRot);
         body.getWorldTransform(currentBodyTransform);
+        applyBodyTransform(body);
+    }
+
+    private void applyBodyTransform(btRigidBody body) {
         if (sameRigidTransform(currentBodyTransform, desiredBodyTransform)) return;
         body.setWorldTransform(desiredBodyTransform);
         if (body.getMotionState() != null) body.getMotionState().setWorldTransform(desiredBodyTransform);
@@ -5993,7 +5985,12 @@ public class ThreeDManager implements Disposable {
         for (ParticleSystem3DRuntime rt : activeParticleRuntimes3D.values()) rt.dispose();
         activeParticleRuntimes3D.clear();
 
+        if (csm != null) {
+            sceneManager.setCascadeShadowMap(null);
+            csm = null;
+        }
         if (skybox != null) {
+            sceneManager.setSkyBox(null);
             skybox.dispose();
             skybox = null;
         }
@@ -6023,9 +6020,18 @@ public class ThreeDManager implements Disposable {
         }
 
         if (particleSystemInitialized) {
+            for (ParticleEffect effect : activeParticleEffects.values()) effect.dispose();
+            activeParticleEffects.clear();
+            effectsNormal.clear();
+            effectsAdditive.clear();
             disposeManagedBatches();
-            particleSystem = new ParticleSystem();
+            particleSystem = disposed ? null : new ParticleSystem();
+            if (!disposed) {
+                particleSystem.add(batchNormal);
+                particleSystem.add(batchAdditive);
+            }
         }
+        particleEffectGenerations.clear();
 
         pointLights.clear();
         editorProxies.clear();
@@ -6091,7 +6097,6 @@ public class ThreeDManager implements Disposable {
         if (modelBatch != null) modelBatch.dispose();
         if (defaultParticleTexture != null) defaultParticleTexture.dispose();
         if (particleModelBatch != null) particleModelBatch.dispose();
-        if (particleSystemInitialized) disposeManagedBatches();
         if (blitBatch != null) blitBatch.dispose();
         if (iblBuilderCompat != null) iblBuilderCompat.dispose();
         if (modelBatch == null && defaultShaderProvider != null) defaultShaderProvider.dispose();
@@ -6128,7 +6133,6 @@ public class ThreeDManager implements Disposable {
         render3Pipeline = null;
         render3Mode = false;
         sceneFbo2 = null;
-        if (csm != null) csm.dispose();
         if (voxelExecutor != null) voxelExecutor.dispose();
         if (fsrShader != null) fsrShader.dispose();
         if (depthBatch != null) depthBatch.dispose();
@@ -6444,7 +6448,9 @@ public class ThreeDManager implements Disposable {
     }
 
     public void applyShaderToImage(final String filename, final String vertexCode, final String fragmentCode) {
+        int generation = sceneGeneration;
         Gdx.app.postRunnable(() -> {
+            if (disposed || generation != sceneGeneration) return;
             File file = ProjectManager.getInstance().getCurrentProject().getFile(filename);
             if (file == null || !file.exists()) {
                 Gdx.app.error("ThreeDManager", "ShaderImage Error: file not found: " + filename);

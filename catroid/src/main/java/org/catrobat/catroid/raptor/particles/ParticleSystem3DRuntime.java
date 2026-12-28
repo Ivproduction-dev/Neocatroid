@@ -162,6 +162,10 @@ public class ParticleSystem3DRuntime implements Disposable {
         this.isPlaying = config.isPlaying;
     }
 
+    public void setOwnerObjectId(String ownerObjectId) {
+        this.ownerObjectId = ownerObjectId;
+    }
+
     private void ensureGLInitialized() {
         if (glInitialized) return;
 
