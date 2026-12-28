@@ -29,6 +29,7 @@ import org.catrobat.catroid.R
 import org.catrobat.catroid.common.ParameterizedData
 import org.catrobat.catroid.content.ActionFactory
 import org.catrobat.catroid.content.Sprite
+import org.catrobat.catroid.content.actions.RepeatParameterizedAction
 import org.catrobat.catroid.content.actions.ScriptSequenceAction
 import org.catrobat.catroid.content.bricks.Brick.ResourcesSet
 import org.catrobat.catroid.formulaeditor.UserList
@@ -135,18 +136,23 @@ class ParameterizedBrick : ListSelectorBrick(), CompositeBrick {
         val repeatSequence =
             ActionFactory.createScriptSequenceAction(sequence.script) as ScriptSequenceAction
         val isLoopDelay = checkLoopBrickForLoopDelay(this, sequence.script)
-        loopBricks.filterNot { brick -> brick.isCommentedOut }.forEach {
-            it.addActionToSequence(sprite, repeatSequence)
-        }
-        endBrick.addActionToSequence(sprite, repeatSequence)
-        parameterizedData?.reset()
-
-        sequence.addAction(
+        parameterizedData.reset()
+        val action =
             sprite.actionFactory.createRepeatParameterizedAction(
                 sprite, parameterizedData,
                 createLinkedPair(), positionInformation, repeatSequence, isLoopDelay
-            )
-        )
+            ) as RepeatParameterizedAction
+        action.expectedList = endBrick.userList
+        sprite.actionFactory.pushLoopControl(action)
+        try {
+            loopBricks.filterNot { brick -> brick.isCommentedOut }.forEach {
+                it.addActionToSequence(sprite, repeatSequence)
+            }
+            endBrick.addActionToSequence(sprite, repeatSequence)
+        } finally {
+            sprite.actionFactory.popLoopControl()
+        }
+        sequence.addAction(action)
     }
 
     override fun addRequiredResources(requiredResourcesSet: ResourcesSet) {

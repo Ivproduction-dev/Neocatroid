@@ -61,6 +61,10 @@ public class ThreadScheduler {
 		return actor.getActions().size != 0 || startQueue.size != 0 || stopQueue.size != 0;
 	}
 
+	public boolean hasQueuedStarts() {
+		return startQueue.size != 0;
+	}
+
     public void tick(float delta) {
         Array<Action> actions = actor.getActions();
         if (actions.size == 0 && startQueue.size == 0 && stopQueue.size == 0) {

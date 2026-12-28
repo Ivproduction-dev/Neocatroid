@@ -32,19 +32,27 @@ import org.catrobat.catroid.stage.TestResult
 class RepeatParameterizedAction : LoopAction() {
     private var assertTitle = "ParameterizedInitialisationError"
     private var isCurrentLoopInitialized = false
+    private var initialized = false
+    private var iterationPosition = 0
     var position = ""
     var sprite: Sprite? = null
     var parameterizedData: ParameterizedData? = null
     var parameters: List<Pair<UserList, UserVariable>> = emptyList()
+    var expectedList: UserList? = null
 
     override fun loopDelegate(delta: Float): Boolean {
-        if (parameters.isNullOrEmpty()) {
+        if (parameters.isEmpty()) {
             fail("Input was not selected")
             return true
         }
 
+        val data = parameterizedData ?: return true
+        if (!initialized) {
+            data.listSize = expectedList?.value?.size ?: parameters.maxOf { it.first.value.size }
+            initialized = true
+        }
         if (!isCurrentLoopInitialized) {
-            if (parameterizedData?.currentPosition ?: 1 >= parameterizedData?.listSize ?: 0) {
+            if (data.currentPosition >= data.listSize) {
                 return true
             }
             if (initParameter()) {
@@ -52,12 +60,17 @@ class RepeatParameterizedAction : LoopAction() {
             }
 
             currentTime = 0f
+            iterationPosition = data.currentPosition
             isCurrentLoopInitialized = true
         }
 
         currentTime += delta
         if (isIterationFinished(delta)) {
-            if (parameterizedData?.currentPosition ?: 1 >= parameterizedData?.listSize ?: 0) {
+            if (data.currentPosition == iterationPosition) {
+                data.currentPosition++
+                data.currentParameters = ""
+            }
+            if (data.currentPosition >= data.listSize) {
                 return true
             }
 
@@ -69,6 +82,8 @@ class RepeatParameterizedAction : LoopAction() {
 
     override fun restart() {
         isCurrentLoopInitialized = false
+        initialized = false
+        iterationPosition = 0
         parameterizedData?.reset()
         super.restart()
     }

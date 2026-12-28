@@ -1817,6 +1817,10 @@ public class Look extends Image {
 		return scheduler.haveAllThreadsFinished();
 	}
 
+	public boolean hasQueuedStarts() {
+		return scheduler != null && scheduler.hasQueuedStarts();
+	}
+
 	public synchronized String getImagePath() {
 		String path;
 		if (this.lookData == null) {

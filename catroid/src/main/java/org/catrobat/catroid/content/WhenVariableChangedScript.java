@@ -1,5 +1,6 @@
 package org.catrobat.catroid.content;
 
+import org.catrobat.catroid.ProjectManager;
 import org.catrobat.catroid.content.bricks.Brick;
 import org.catrobat.catroid.content.bricks.ScriptBrick;
 import org.catrobat.catroid.content.bricks.WhenVariableChangedBrick;
@@ -55,7 +56,7 @@ public class WhenVariableChangedScript extends Script {
 
     @Override
     public EventId createEventId(Sprite sprite) {
-        String varName = monitoredVariable != null ? monitoredVariable.getName() : "";
-        return new WhenVariableChangedEventId(varName);
+        Scope scope = new Scope(ProjectManager.getInstance().getCurrentProject(), sprite, null);
+        return WhenVariableChangedEventId.forVariable(VariableChangedEvents.resolveVariable(monitoredVariable, scope));
     }
 }

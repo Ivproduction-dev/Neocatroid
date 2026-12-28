@@ -72,16 +72,6 @@ class RepeatAction : LoopAction() {
         return false
     }
 
-    override fun onContinue(): Boolean {
-        executedCount++
-        if (!isForeverRepeat && executedCount >= repeatCountValue) {
-            return true
-        }
-        isCurrentLoopInitialized = false
-        action?.restart()
-        return false
-    }
-
     override fun restart() {
         isCurrentLoopInitialized = false
         isRepeatActionInitialized = false

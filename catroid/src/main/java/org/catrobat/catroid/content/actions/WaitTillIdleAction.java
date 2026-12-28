@@ -25,48 +25,60 @@ package org.catrobat.catroid.content.actions;
 
 import com.badlogic.gdx.scenes.scene2d.Action;
 import com.badlogic.gdx.scenes.scene2d.Actor;
+import com.badlogic.gdx.scenes.scene2d.actions.DelegateAction;
+import com.badlogic.gdx.scenes.scene2d.actions.ParallelAction;
 import com.badlogic.gdx.utils.Array;
 
+import org.catrobat.catroid.content.Look;
 import org.catrobat.catroid.stage.StageActivity;
 import org.catrobat.catroid.stage.StageListener;
 
 public class WaitTillIdleAction extends Action {
 
-	private static final float TIMEOUT = 5.0f;
-	private float totalTime = 0f;
-
 	@Override
 	public boolean act(float delta) {
-		totalTime += delta;
-		
-		if (totalTime >= TIMEOUT) {
-			return true;
-		}
-		
 		return allActorsIdle();
 	}
 
 	private boolean allActorsIdle() {
 		StageListener stageListener = StageActivity.getActiveStageListener();
 		if (stageListener == null || stageListener.getStage() == null) {
-			return false;
+			return true;
 		}
-		
+
 		Array<Actor> actors = stageListener.getStage().getActors();
 		for (int i = 0; i < actors.size; i++) {
-			Array<Action> actions = actors.get(i).getActions();
-			if (actions.size == 0) continue;
-			if (actions.size != 1 || !(actions.first() instanceof ScriptSequenceAction)
-					|| !((ScriptSequenceAction) actions.first()).getActions().contains(this, true)) {
+			Actor actor = actors.get(i);
+			if (actor instanceof Look && ((Look) actor).hasQueuedStarts()) {
+				return false;
+			}
+			Array<Action> actions = actor.getActions();
+			if (actions.size == 0) {
+				continue;
+			}
+			if (actions.size != 1 || !containsWaiter(actions.first())) {
 				return false;
 			}
 		}
 		return true;
 	}
-	
-	@Override
-	public void restart() {
-		totalTime = 0f;
-		super.restart();
+
+	private boolean containsWaiter(Action action) {
+		if (action == this) {
+			return true;
+		}
+		if (action instanceof ParallelAction) {
+			for (Action child : ((ParallelAction) action).getActions()) {
+				if (containsWaiter(child)) {
+					return true;
+				}
+			}
+		} else if (action instanceof DelegateAction) {
+			return containsWaiter(((DelegateAction) action).getAction());
+		} else if (action instanceof IfLogicAction) {
+			IfLogicAction conditional = (IfLogicAction) action;
+			return containsWaiter(conditional.getIfAction()) || containsWaiter(conditional.getElseAction());
+		}
+		return false;
 	}
 }

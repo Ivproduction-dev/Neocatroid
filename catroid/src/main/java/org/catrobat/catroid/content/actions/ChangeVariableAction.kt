@@ -27,8 +27,8 @@ import org.catrobat.catroid.ProjectManager
 import org.catrobat.catroid.bluetooth.base.BluetoothDevice
 import org.catrobat.catroid.common.CatroidService
 import org.catrobat.catroid.common.ServiceProvider
-import org.catrobat.catroid.content.EventWrapper
 import org.catrobat.catroid.content.Scope
+import org.catrobat.catroid.content.VariableChangedEvents
 import org.catrobat.catroid.devices.multiplayer.MultiplayerInterface
 import org.catrobat.catroid.formulaeditor.Formula
 import org.catrobat.catroid.formulaeditor.UserVariable
@@ -54,21 +54,13 @@ class ChangeVariableAction : Action() {
         val previousValue = userVariable?.value
         userVariable?.value = newValue
 
-        if (previousValue != newValue) {
-            fireVariableChanged()
-        }
+        VariableChangedEvents.fireIfChanged(scope, userVariable, previousValue)
 
         val multiplayerVariable = ProjectManager.getInstance().currentProject?.getMultiplayerVariable(userVariable?.name)
         multiplayerVariable?.let {
             val multiplayerDevice = getMultiplayerDevice()
             multiplayerDevice?.sendChangedMultiplayerVariables(userVariable)
         }
-    }
-
-    private fun fireVariableChanged() {
-        val sprite = scope?.sprite ?: return
-        val variable = userVariable ?: return
-        if (variable.name != null) sprite.look.fire(EventWrapper(variable.changedEventId(), false))
     }
 
     fun getMultiplayerDevice(): MultiplayerInterface? = ServiceProvider.getService(CatroidService.BLUETOOTH_DEVICE_SERVICE).getDevice(BluetoothDevice.MULTIPLAYER)

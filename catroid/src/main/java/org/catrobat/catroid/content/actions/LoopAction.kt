@@ -17,20 +17,24 @@ abstract class LoopAction : RepeatAction(), LoopControl {
             bodyFinished = false
             return true
         }
-        if (continueLoop) {
+        val finished = loopDelegate(delta)
+        if (breakLoop) {
+            breakLoop = false
             continueLoop = false
             bodyFinished = false
-            return onContinue()
+            return true
         }
-        return loopDelegate(delta)
+        return finished
     }
 
     protected fun isIterationFinished(delta: Float): Boolean {
         if (!bodyFinished) {
             val body = action ?: return false
-            if (!body.act(delta)) {
+            val finished = continueLoop || body.act(delta)
+            if (breakLoop || (!finished && !continueLoop)) {
                 return false
             }
+            continueLoop = false
             bodyFinished = true
         }
         if (isLoopDelayNeeded()) {
@@ -41,11 +45,6 @@ abstract class LoopAction : RepeatAction(), LoopControl {
     }
 
     protected abstract fun loopDelegate(delta: Float): Boolean
-
-    protected open fun onContinue(): Boolean {
-        action?.restart()
-        return false
-    }
 
     protected fun isLoopDelayNeeded(): Boolean = currentTime < LOOP_DELAY &&
         isLoopDelay && !LoopUtil.isAnyStitchRunning()

@@ -30,6 +30,7 @@ import org.catrobat.catroid.common.CatroidService
 import org.catrobat.catroid.common.Constants
 import org.catrobat.catroid.common.ServiceProvider
 import org.catrobat.catroid.content.Scope
+import org.catrobat.catroid.content.VariableChangedEvents
 import org.catrobat.catroid.devices.multiplayer.MultiplayerInterface
 import org.catrobat.catroid.formulaeditor.Formula
 import org.catrobat.catroid.formulaeditor.FormulaElement
@@ -63,7 +64,9 @@ class SetVariableAction : TemporalAction() {
             }
         }
 
+        val previousValue = userVariable?.value
         userVariable?.value = value
+        VariableChangedEvents.fireIfChanged(scope, userVariable, previousValue)
         handleMultiplayerVariable()
     }
 

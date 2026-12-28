@@ -25,8 +25,6 @@ package org.catrobat.catroid.formulaeditor;
 import com.danvexteam.lunoscript_annotations.LunoClass;
 import org.catrobat.catroid.content.eventids.WhenVariableChangedEventId;
 
-import org.catrobat.catroid.utils.PasswordHash;
-
 import java.io.Serializable;
 import java.util.UUID;
 
@@ -42,8 +40,6 @@ public class UserVariable implements Serializable, UserData<Object> {
 	private transient WhenVariableChangedEventId changedEvent;
 	private transient boolean visible = true;
 	private transient boolean dummy = false;
-	private String lockHash;
-	private String lockSalt;
 
 	public UserVariable() {
 		this.value = 0d;
@@ -69,8 +65,6 @@ public class UserVariable implements Serializable, UserData<Object> {
 		this.name = variable.name;
 		this.value = variable.value;
 		this.deviceValueKey = key;
-		this.lockHash = variable.lockHash;
-		this.lockSalt = variable.lockSalt;
 	}
 
 	public UserVariable copyForClone() {
@@ -98,7 +92,7 @@ public class UserVariable implements Serializable, UserData<Object> {
 
 	public WhenVariableChangedEventId changedEventId() {
 		if (changedEvent == null) {
-			changedEvent = new WhenVariableChangedEventId(name);
+			changedEvent = WhenVariableChangedEventId.forVariable(this);
 		}
 		return changedEvent;
 	}
@@ -171,23 +165,16 @@ public class UserVariable implements Serializable, UserData<Object> {
 	}
 
 	public boolean isLocked() {
-		return lockHash != null && lockSalt != null;
+		return false;
 	}
 
 	public void setLock(String password) {
-		this.lockSalt = PasswordHash.generateSalt();
-		this.lockHash = PasswordHash.hash(password, this.lockSalt);
 	}
 
 	public void clearLock() {
-		this.lockHash = null;
-		this.lockSalt = null;
 	}
 
 	public boolean verifyLock(String password) {
-		if (!isLocked()) {
-			return true;
-		}
-		return PasswordHash.verify(password, lockSalt, lockHash);
+		return true;
 	}
 }
