@@ -1,11 +1,13 @@
 package org.catrobat.catroid.content.actions
 
 import android.graphics.Color
+import android.util.Log
 import android.widget.FrameLayout
 import androidx.appcompat.widget.SwitchCompat
 import com.badlogic.gdx.scenes.scene2d.Action
 import org.catrobat.catroid.content.Scope
 import org.catrobat.catroid.formulaeditor.Formula
+import org.catrobat.catroid.formulaeditor.InterpretationException
 import org.catrobat.catroid.stage.StageActivity
 
 class CreateSwitchAction : Action() {
@@ -37,7 +39,12 @@ class CreateSwitchAction : Action() {
     override fun act(delta: Float): Boolean {
         if (!started) {
             started = true
-            runAsyncCreate()
+            try {
+                runAsyncCreate()
+            } catch (exception: InterpretationException) {
+                Log.e("CreateSwitchAction", "Could not interpret switch parameters", exception)
+                finished = true
+            }
         }
         return finished
     }
