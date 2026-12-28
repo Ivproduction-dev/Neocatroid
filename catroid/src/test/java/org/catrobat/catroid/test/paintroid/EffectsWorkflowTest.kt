@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.os.Bundle
+import android.os.CountDownTimer
 import android.view.ContextThemeWrapper
 import android.widget.CheckBox
 import android.widget.LinearLayout
@@ -50,8 +51,10 @@ import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.util.ReflectionHelpers
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -101,10 +104,20 @@ class EffectsWorkflowTest {
 
     private fun pixel() = requireNotNull(layers.currentLayer).bitmap.getPixel(100, 200)
 
+    private fun finishToolSwitch() {
+        // Robolectric leaves even a zero-duration CountDownTimer running until invokeFinish().
+        val timer = ReflectionHelpers.getField<CountDownTimer>(presenter, "downTimer")
+        val countdown = shadowOf(timer)
+        assertTrue(countdown.hasStarted())
+        assertEquals(0L, countdown.millisInFuture)
+        countdown.invokeFinish()
+        verify(controller).switchTool(ToolType.BRUSH)
+    }
+
     @Test fun switchingToolsKeepsChosenEffectExactlyOnce() {
         tab(1)
         presenter.toolClicked(ToolType.BRUSH)
-        verify(controller).switchTool(ToolType.BRUSH)
+        finishToolSwitch()
         assertEquals(Color.rgb(76, 76, 76), pixel())
         assertEquals(1, history.getUndoCommandCount())
         history.undo()
@@ -116,6 +129,7 @@ class EffectsWorkflowTest {
         tool.onSaveInstanceState(state)
         tool.onRestoreInstanceState(state)
         presenter.toolClicked(ToolType.BRUSH)
+        finishToolSwitch()
         assertFalse(history.isUndoAvailable)
     }
 
@@ -128,7 +142,7 @@ class EffectsWorkflowTest {
         verify(navigator).showSaveImageInformationDialogWhenStandalone(
             PERMISSION_EXTERNAL_STORAGE_SAVE_CONFIRMED_FINISH, presenter.imageNumber, false)
         presenter.onBackPressed()
-        verify(controller).switchTool(ToolType.BRUSH)
+        finishToolSwitch()
         assertFalse(history.isUndoAvailable)
     }
 
