@@ -37,6 +37,7 @@ import org.catrobat.catroid.formulaeditor.Formula
 import org.catrobat.catroid.formulaeditor.FormulaElement
 import org.catrobat.catroid.formulaeditor.Functions
 import org.catrobat.catroid.formulaeditor.UserList
+import org.catrobat.catroid.formulaeditor.UserListSnapshot
 import org.catrobat.catroid.test.MockUtil
 import org.catrobat.catroid.ui.controller.BackpackListManager
 import org.catrobat.catroid.ui.recyclerview.controller.ScriptController
@@ -128,6 +129,56 @@ class BackpackListTypeTransportTest {
         assertEquals(listOf("2", "007"), list.value)
         assertEquals("2", argument(1))
         assertEquals("007", argument(2))
+    }
+
+    @Test
+    fun incompleteSnapshotFallsBackToLegacyCsv() {
+        list.addListItem("keep until restored")
+        backpack.backpackedListValues["group"] = hashMapOf("items" to "2,007")
+        storeSnapshot("{\"numericItems\":[true,false]}")
+
+        controller.unpack("group", script(), scope.sprite)
+
+        assertEquals(listOf("2", "007"), list.value)
+        assertEquals("2", argument(1))
+        assertEquals("007", argument(2))
+    }
+
+    @Test
+    fun nullSnapshotValuesFallBackToLegacyCsv() {
+        list.addListItem("keep until restored")
+        backpack.backpackedListValues["group"] = hashMapOf("items" to "2,007")
+        storeSnapshot("{\"values\":null}")
+
+        controller.unpack("group", script(), scope.sprite)
+
+        assertEquals(listOf("2", "007"), list.value)
+    }
+
+    @Test
+    fun incompleteSnapshotWithoutCsvPreservesTheExistingList() {
+        list.addListItem("keep")
+        storeSnapshot("{}")
+
+        controller.unpack("group", script(), scope.sprite)
+
+        assertEquals(listOf("keep"), list.value)
+    }
+
+    @Test
+    fun validEmptySnapshotTakesPriorityOverLegacyCsv() {
+        list.addListItem("replace")
+        backpack.backpackedListValues["group"] = hashMapOf("items" to "2,007")
+        storeSnapshot("{\"values\":[]}")
+
+        controller.unpack("group", script(), scope.sprite)
+
+        assertEquals(emptyList<Any>(), list.value)
+    }
+
+    private fun storeSnapshot(json: String) {
+        val snapshot = Gson().fromJson(json, UserListSnapshot::class.java)
+        backpack.backpackedListSnapshots["group"] = hashMapOf("items" to snapshot)
     }
 
     private fun script(): StartScript {

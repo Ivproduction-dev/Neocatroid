@@ -39,7 +39,10 @@ public final class UserListSnapshot implements Serializable {
 
     public UserListSnapshot(UserList list) {
         UserListValues snapshot = new UserListValues(list.getValue());
-        values = new ArrayList<>(snapshot);
+        values = new ArrayList<>(snapshot.size());
+        for (Object value : snapshot) {
+            values.add(UserListNumberCodec.encode(value));
+        }
         numericItems = snapshot.getNumericItems();
     }
 
@@ -51,11 +54,11 @@ public final class UserListSnapshot implements Serializable {
         return Collections.unmodifiableList(numericItems);
     }
 
-    public void restoreTo(UserList list) {
+    public boolean restoreTo(UserList list) {
         if (values == null) {
-            list.reset();
-        } else {
-            list.setValue(values, numericItems);
+            return false;
         }
+        list.setValue(values, numericItems);
+        return true;
     }
 }

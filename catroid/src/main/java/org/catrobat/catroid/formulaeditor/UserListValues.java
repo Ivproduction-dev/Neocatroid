@@ -49,8 +49,9 @@ final class UserListValues extends AbstractList<Object> implements RandomAccess,
         this();
         boolean aligned = numericItems != null && values.size() == numericItems.size();
         for (int i = 0; i < values.size(); i++) {
-            items.add(FormulaEvaluation.withNumberLiteral(values.get(i),
-                    aligned && Boolean.TRUE.equals(numericItems.get(i))));
+            boolean numeric = aligned && Boolean.TRUE.equals(numericItems.get(i));
+            Object value = numeric ? UserListNumberCodec.decode(values.get(i)) : values.get(i);
+            items.add(FormulaEvaluation.withNumberLiteral(value, numeric));
         }
     }
 

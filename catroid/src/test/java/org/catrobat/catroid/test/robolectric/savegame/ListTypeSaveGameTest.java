@@ -49,6 +49,8 @@ import static org.catrobat.catroid.formulaeditor.FormulaElement.ElementType.FUNC
 import static org.catrobat.catroid.formulaeditor.FormulaElement.ElementType.NUMBER;
 import static org.catrobat.catroid.formulaeditor.FormulaElement.ElementType.USER_LIST;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
 
 @RunWith(RobolectricTestRunner.class)
 public class ListTypeSaveGameTest {
@@ -106,6 +108,27 @@ public class ListTypeSaveGameTest {
         assertEquals("2", argument(global, 1));
         assertEquals("007", argument(global, 2));
         assertEquals(5.0, argument(global, 3));
+    }
+
+    @Test
+    public void jsonSnapshotPreservesNumericNanWithoutChangingExplicitText() throws Exception {
+        global.addListItem(Double.NaN);
+        global.addListItem("NaN");
+        local.addListItem(Double.NEGATIVE_INFINITY);
+        local.addListItem("-Infinity");
+        Method build = SaveGameAction.class.getDeclaredMethod("buildSnapshot");
+        build.setAccessible(true);
+        String json = build.invoke(new SaveGameAction()).toString();
+        assertNotNull(json);
+        global.reset();
+        local.reset();
+
+        restore(new JSONObject(json));
+
+        assertTrue(Double.isNaN((Double) argument(global, 1)));
+        assertEquals("NaN", argument(global, 2));
+        assertEquals(Double.NEGATIVE_INFINITY, local.getValue().get(0));
+        assertEquals("-Infinity", argument(local, 2));
     }
 
     private void populate(UserList list) {

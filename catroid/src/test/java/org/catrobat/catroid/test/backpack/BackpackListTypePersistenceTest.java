@@ -22,6 +22,8 @@
  */
 package org.catrobat.catroid.test.backpack;
 
+import com.google.gson.Gson;
+
 import org.catrobat.catroid.common.Backpack;
 import org.catrobat.catroid.content.Scope;
 import org.catrobat.catroid.content.Sprite;
@@ -37,6 +39,7 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 
 import static org.catrobat.catroid.formulaeditor.FormulaElement.ElementType.FUNCTION;
@@ -81,6 +84,59 @@ public class BackpackListTypePersistenceTest {
         assertEquals(Arrays.asList("2", "007"), list.getValue());
         assertEquals(2.0, argument(scope, 1));
         assertEquals("007", argument(scope, 2));
+    }
+
+    @Test
+    public void snapshotWithoutValuesPreservesAnExistingList() {
+        UserList list = new UserList("items", Collections.singletonList("keep"));
+        UserListSnapshot snapshot = new Gson().fromJson("{\"numericItems\":[true]}", UserListSnapshot.class);
+
+        snapshot.restoreTo(list);
+
+        assertEquals(Collections.singletonList("keep"), list.getValue());
+    }
+
+    @Test
+    public void snapshotWithNullValuesPreservesAnExistingList() {
+        UserList list = new UserList("items", Collections.singletonList("keep"));
+        UserListSnapshot snapshot = new Gson().fromJson("{\"values\":null}", UserListSnapshot.class);
+
+        snapshot.restoreTo(list);
+
+        assertEquals(Collections.singletonList("keep"), list.getValue());
+    }
+
+    @Test
+    public void explicitEmptySnapshotRestoresAnEmptyList() {
+        UserList list = new UserList("items", Collections.singletonList("replace"));
+        UserListSnapshot snapshot = new Gson().fromJson("{\"values\":[]}", UserListSnapshot.class);
+
+        snapshot.restoreTo(list);
+
+        assertEquals(Collections.emptyList(), list.getValue());
+    }
+
+    @Test
+    public void backpackJsonPreservesNonFiniteNumbersWithoutParsingExplicitStrings() throws Exception {
+        UserList list = new UserList("items", Arrays.asList(Double.NaN, "NaN",
+                Double.POSITIVE_INFINITY, "Infinity", Double.NEGATIVE_INFINITY, "-Infinity"));
+        Backpack backpack = new Backpack();
+        HashMap<String, UserListSnapshot> snapshots = new HashMap<>();
+        snapshots.put("items", new UserListSnapshot(list));
+        backpack.backpackedListSnapshots.put("group", snapshots);
+        BackpackSerializer serializer = new BackpackSerializer(temporaryFolder.newFile());
+
+        assertTrue(serializer.saveBackpack(backpack));
+        Backpack restored = serializer.loadBackpack();
+        list.reset();
+        restored.backpackedListSnapshots.get("group").get("items").restoreTo(list);
+
+        assertTrue(Double.isNaN((Double) list.getValue().get(0)));
+        assertEquals("NaN", list.getValue().get(1));
+        assertEquals(Double.POSITIVE_INFINITY, list.getValue().get(2));
+        assertEquals("Infinity", list.getValue().get(3));
+        assertEquals(Double.NEGATIVE_INFINITY, list.getValue().get(4));
+        assertEquals("-Infinity", list.getValue().get(5));
     }
 
     private Object argument(Scope scope, int index) {

@@ -2,6 +2,7 @@ package org.catrobat.catroid.content.actions
 
 import android.util.Log
 import com.badlogic.gdx.scenes.scene2d.actions.TemporalAction
+import com.google.gson.Gson
 import org.catrobat.catroid.ProjectManager
 import org.catrobat.catroid.content.Scene
 import org.catrobat.catroid.content.Scope
@@ -99,6 +100,7 @@ class LoadGameAction : TemporalAction() {
             restored.add(when (raw) {
                 JSONObject.NULL -> null
                 is Number -> raw.toDouble()
+                is JSONObject -> Gson().fromJson(raw.toString(), Map::class.java)
                 else -> raw
             })
             if (aligned) {

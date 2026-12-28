@@ -142,6 +142,34 @@ public class DeviceListTypePersistenceTest {
         assertEquals("007", argument(2));
     }
 
+    @Test
+    public void deviceJsonRestoresNumericNanWithoutChangingExplicitText() {
+        sprite.addUserList(list);
+        list.addListItem(Double.NaN);
+        list.addListItem("NaN");
+        DeviceListAccessor accessor = new DeviceListAccessor(temporaryFolder.getRoot());
+        accessor.writeUserData(list);
+        list.reset();
+
+        assertTrue(accessor.readUserData(list));
+
+        assertTrue(Double.isNaN((Double) argument(1)));
+        assertEquals("NaN", argument(2));
+    }
+
+    @Test
+    public void encodedNumberShapeWithoutNumericMetadataRemainsPlainData() throws Exception {
+        sprite.addUserList(list);
+        Map<String, String> encoded = Collections.singletonMap("nonFiniteNumber", "NaN");
+        Map<String, Object> stored = new HashMap<>();
+        stored.put("values", Collections.singletonList(encoded));
+        stored.put("numericItems", Collections.singletonList(false));
+
+        restoreStored(stored);
+
+        assertEquals(encoded, list.getValue().get(0));
+    }
+
     private void restoreStored(Map<String, Object> stored) throws Exception {
         File file = temporaryFolder.newFile();
         String json = new Gson().toJson(Collections.singletonMap(list.getDeviceKey(), stored));

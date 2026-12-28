@@ -547,9 +547,7 @@ class ScriptController {
             is UserListBrick -> brick.userList?.let { list ->
                 val originalName = renamedUserLists.entries.find { it.value == list.name }?.key ?: list.name
                 val snapshot = backpackedListSnapshots[originalName]
-                if (snapshot != null) {
-                    snapshot.restoreTo(list)
-                } else if (backpackedListValues.containsKey(originalName)) {
+                if (snapshot?.restoreTo(list) != true && backpackedListValues.containsKey(originalName)) {
                     val savedValue = backpackedListValues[originalName]!!
                     if (savedValue.isNotEmpty()) {
                         list.setValue(parseCsvList(savedValue))
