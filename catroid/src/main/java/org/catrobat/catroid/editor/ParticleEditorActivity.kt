@@ -25,7 +25,6 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import com.badlogic.gdx.Gdx
 import com.flask.colorpicker.ColorPickerView
 import com.flask.colorpicker.builder.ColorPickerDialogBuilder
 import org.catrobat.catroid.ProjectManager
@@ -148,6 +147,8 @@ class ParticleEditorActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         updateHandler.removeCallbacksAndMessages(null)
+        pendingUpdate?.run()
+        pendingLegacyUpdate?.run()
         super.onDestroy()
     }
 
@@ -1364,38 +1365,40 @@ class ParticleEditorActivity : AppCompatActivity() {
     }
 
     private fun updatePS3D() {
-        if (pendingUpdate != null) updateHandler.removeCallbacks(pendingUpdate!!)
-        pendingUpdate = Runnable {
-            val go = gameObject ?: return@Runnable
-            val ps = particleSystem3D ?: return@Runnable
-            val threeDManager = SceneManager.getInstance()?.engine ?: return@Runnable
-            Gdx.app.postRunnable {
-                threeDManager.updateParticleEffect3D(go.id, ps, go.transform.worldTransform)
-            }
-        }
-        updateHandler.postDelayed(pendingUpdate!!, 300)
+        pendingUpdate?.let { updateHandler.removeCallbacks(it) }
+        val update = Runnable { updatePS3DImmediate() }
+        pendingUpdate = update
+        updateHandler.postDelayed(update, 300)
     }
 
     private fun updatePS3DImmediate() {
+        pendingUpdate?.let { updateHandler.removeCallbacks(it) }
+        pendingUpdate = null
         val go = gameObject ?: return
         val ps = particleSystem3D ?: return
-        val threeDManager = SceneManager.getInstance()?.engine ?: return
-        Gdx.app.postRunnable {
-            threeDManager.updateParticleEffect3D(go.id, ps, go.transform.worldTransform)
+        val scene = SceneManager.getInstance() ?: return
+        scene.postForObject(go) {
+            if (go.getComponent(ParticleSystem3DComponent::class.java) === ps) {
+                scene.engine.updateParticleEffect3D(go.id, ps, go.transform.worldTransform)
+            }
         }
     }
 
     private fun updateParticles() {
-        if (pendingLegacyUpdate != null) updateHandler.removeCallbacks(pendingLegacyUpdate!!)
-        pendingLegacyUpdate = Runnable {
+        pendingLegacyUpdate?.let { updateHandler.removeCallbacks(it) }
+        val update = Runnable {
+            pendingLegacyUpdate = null
             val go = gameObject ?: return@Runnable
             val p = legacyParticle ?: return@Runnable
-            val threeDManager = SceneManager.getInstance()?.engine ?: return@Runnable
-            Gdx.app.postRunnable {
-                threeDManager.updateParticleEffect(go.id, p, go.transform.worldTransform)
+            val scene = SceneManager.getInstance() ?: return@Runnable
+            scene.postForObject(go) {
+                if (go.getComponent(ParticleComponent::class.java) === p) {
+                    scene.engine.updateParticleEffect(go.id, p, go.transform.worldTransform)
+                }
             }
         }
-        updateHandler.postDelayed(pendingLegacyUpdate!!, 300)
+        pendingLegacyUpdate = update
+        updateHandler.postDelayed(update, 300)
     }
 
     private fun showSubEmitterPicker(entry: ParticleSystem3DComponent.SubEmitterEntry) {

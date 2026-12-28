@@ -391,25 +391,18 @@ public class EditorListener extends ApplicationAdapter {
 
         DebugDrawer dd = threeDManager.getDebugDrawer();
         Map<String, GameObject> allObjects = sceneManager.getAllGameObjects();
-        if (dd != null) {
-            dd.begin(threeDManager.getCamera());
-
-            for (GameObject go : allObjects.values()) {
-                CameraComponent camComp = go.getComponent(CameraComponent.class);
-                if (camComp != null && sceneManager.isObjectActiveInHierarchy(go)) {
-                    threeDManager.renderCameraFrustum(go.transform.worldTransform, camComp.fieldOfView, camComp.farPlane);
-                }
-            }
-
-            dd.end();
-        }
-
         Map<String, ModelInstance> proxies = threeDManager.getEditorProxies();
+        if (dd != null) dd.begin(threeDManager.getCamera());
         for (GameObject go : allObjects.values()) {
+            CameraComponent camComp = go.getComponent(CameraComponent.class);
+            if (dd != null && camComp != null && sceneManager.isObjectActiveInHierarchy(go)) {
+                threeDManager.renderCameraFrustum(go.transform.worldTransform, camComp.fieldOfView, camComp.farPlane);
+            }
             if (go.hasComponent(AudioComponent.class) && !proxies.containsKey(go.id)) {
                 proxies.put(go.id, new ModelInstance(audioProxyModel));
             }
         }
+        if (dd != null) dd.end();
         if (!proxies.isEmpty()) {
             gizmoBatch.begin(threeDManager.getCamera());
             for (Map.Entry<String, ModelInstance> entry : proxies.entrySet()) {

@@ -100,6 +100,7 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
     private Thread.UncaughtExceptionHandler installedCrashHandler;
     private static final String AUTOSAVE_FILE_NAME = "_recovery_autosave.rscene";
     private String currentSceneFileName = null;
+    private int sceneReadRequest;
 
     private enum EditorSceneMode { LEGACY, NEO3D }
 
@@ -767,6 +768,7 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
                     .setTitle(R.string.editor_3d_clear_scene_title)
                     .setMessage(R.string.editor_3d_clear_scene_msg)
                     .setPositiveButton(R.string.editor_3d_clear_btn, (dialog, which) -> {
+                        sceneReadRequest++;
                         deleteRecoveryFile();
                         currentSceneFileName = null;
                         if (editorListener != null) {
@@ -988,6 +990,7 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
                         .setMessage("Applying these settings requires reloading the 3D editor. Unsaved changes might be lost. Continue?")
                         .setPositiveButton("Restart", (d, which) -> {
                             if (editorListener != null) {
+                                sceneReadRequest++;
                                 editorListener.changeSettings(newSettings);
                                 Toast.makeText(this, "3D Engine restarted with new settings.", Toast.LENGTH_SHORT).show();
                                 dialog.dismiss();
@@ -1149,6 +1152,7 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
                 }
                 final boolean success = saved;
                 runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || manager != sceneManager || manager.engine.isDisposed()) return;
                     if (success) {
                         currentSceneFileName = fileNameWithExt;
                         deleteRecoveryFile();
@@ -1253,16 +1257,24 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
     }
 
     private void loadSceneFile(File selectedFile) {
-        FileHandle fileHandle = Gdx.files.absolute(selectedFile.getAbsolutePath());
+        SceneManager previous = sceneManager;
+        EditorSceneMode mode = editorSceneMode;
+        int request = ++sceneReadRequest;
+        Toast.makeText(this, getString(R.string.editor_3d_loading_scene, selectedFile.getName()), Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            SceneData data = SceneManager.readScene(new FileHandle(selectedFile));
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || request != sceneReadRequest || previous != sceneManager
+                        || previous == null || previous.engine.isDisposed() || mode != editorSceneMode) return;
+                if (data == null) onSceneReadFailed();
+                else openSceneFile(selectedFile, data);
+            });
+        }, "editor-scene-read").start();
+    }
 
+    private void openSceneFile(File selectedFile, SceneData data) {
         EditorFragment fragment = (EditorFragment) getSupportFragmentManager().findFragmentById(R.id.fragment_container);
         if (fragment != null && fragment.getListener() != null) {
-            SceneData data = SceneManager.readScene(fileHandle);
-            if (data == null) {
-                onSceneReadFailed();
-                return;
-            }
-
             fragment.getListener().resetWithScene(data, data.renderSettings);
             currentSceneFileName = selectedFile.getName();
             setEditorSceneMode(EditorSceneMode.LEGACY);
@@ -1270,7 +1282,6 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
 
             updateHierarchy();
             onObjectSelected(null);
-            Toast.makeText(this, getString(R.string.editor_3d_loading_scene, selectedFile.getName()), Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -1638,6 +1649,7 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
                         onSceneReadFailed();
                         return;
                     }
+                    sceneReadRequest++;
                     editorListener.resetWithScene(data, data.renderSettings);
                     Toast.makeText(this, R.string.editor_3d_recovered_success, Toast.LENGTH_LONG).show();
                 })
