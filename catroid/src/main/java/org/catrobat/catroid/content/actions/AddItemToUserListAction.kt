@@ -26,6 +26,7 @@ import com.badlogic.gdx.scenes.scene2d.actions.TemporalAction
 
 import org.catrobat.catroid.content.Scope
 import org.catrobat.catroid.formulaeditor.Formula
+import org.catrobat.catroid.formulaeditor.FormulaEvaluation
 import org.catrobat.catroid.formulaeditor.UserList
 
 class AddItemToUserListAction : TemporalAction() {
@@ -35,10 +36,10 @@ class AddItemToUserListAction : TemporalAction() {
     var userList: UserList? = null
 
     override fun update(percent: Float) {
-        var value = formulaItemToAdd?.interpretObject(scope) ?: 0.0
+        var value = formulaItemToAdd?.interpretWithType(scope) ?: FormulaEvaluation.of(0.0)
         if (formulaItemToAdd != null && formulaItemToAdd?.root?.isBoolean(scope) == true) {
-            value = value as Double != 0.0
+            value = FormulaEvaluation.of(value.value as Double != 0.0)
         }
-        userList?.addListItem(value)
+        userList?.addEvaluatedItem(value)
     }
 }

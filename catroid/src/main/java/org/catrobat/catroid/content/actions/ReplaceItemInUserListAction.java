@@ -26,10 +26,9 @@ import com.badlogic.gdx.scenes.scene2d.actions.TemporalAction;
 
 import org.catrobat.catroid.content.Scope;
 import org.catrobat.catroid.formulaeditor.Formula;
+import org.catrobat.catroid.formulaeditor.FormulaEvaluation;
 import org.catrobat.catroid.formulaeditor.InterpretationException;
 import org.catrobat.catroid.formulaeditor.UserList;
-
-import java.util.ArrayList;
 
 public class ReplaceItemInUserListAction extends TemporalAction {
 
@@ -46,8 +45,8 @@ public class ReplaceItemInUserListAction extends TemporalAction {
 			return;
 		}
 
-		Object value = formulaItemToInsert == null ? Double.valueOf(0d)
-				: formulaItemToInsert.interpretObject(scope);
+		FormulaEvaluation value = formulaItemToInsert == null ? FormulaEvaluation.of(0d)
+				: formulaItemToInsert.interpretWithType(scope);
 		int indexToReplace;
 
 		try {
@@ -63,7 +62,7 @@ public class ReplaceItemInUserListAction extends TemporalAction {
 			return;
 		}
 
-		((ArrayList<Object>) userList.getValue()).set(indexToReplace, value);
+		userList.replaceEvaluatedItem(indexToReplace, value);
 	}
 
 	public void setUserList(UserList userVariable) {

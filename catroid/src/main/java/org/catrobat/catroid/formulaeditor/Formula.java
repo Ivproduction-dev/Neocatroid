@@ -301,6 +301,10 @@ public class Formula implements Serializable {
 		return formulaTree.interpretRecursive(scope);
 	}
 
+	public FormulaEvaluation interpretWithType(Scope scope) {
+		return FormulaEvaluation.interpret(formulaTree, scope);
+	}
+
 	public Object interpretObjectForLuno(Scope scope) {
 		return FormulaLunoBridge.interpretArgument(formulaTree, scope);
 	}
