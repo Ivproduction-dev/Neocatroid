@@ -2,7 +2,7 @@ name: Unit tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, debug-chat]
     paths-ignore:
       - '**/*.md'
       - 'docs/**'
@@ -42,6 +42,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+
+      - name: Test CI wait script
+        shell: pwsh
+        run: ./scripts/tests/WaitDebugChatTest.ps1
 
       - name: Test Box2D and JNI
         run: |
