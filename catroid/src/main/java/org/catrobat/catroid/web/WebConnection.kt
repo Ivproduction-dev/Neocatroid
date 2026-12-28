@@ -102,9 +102,9 @@ class WebConnection(private val okHttpClient: OkHttpClient?, listener: WebReques
                 if (response.isSuccessful) {
                     listener.onRequestSuccess(response)
                 } else {
-                    listener.onRequestError(response.code.toString())
                     Log.d("WebConnectionCallback", "Closing response body for unsuccessful request. URL: $url, Code: ${response.code}")
                     response.close()
+                    listener.onRequestError(response.code.toString())
                 }
             }
         }

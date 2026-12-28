@@ -23,17 +23,22 @@
 package org.catrobat.catroid.test.web
 
 import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import org.catrobat.catroid.common.Constants.ERROR_BAD_REQUEST
 import org.catrobat.catroid.web.WebConnection
 import org.catrobat.catroid.web.WebConnection.WebRequestListener
 import org.junit.Before
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.JUnit4
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyString
+import org.mockito.ArgumentCaptor
+import org.mockito.Mockito.doAnswer
 import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
 import org.powermock.api.mockito.PowerMockito.doNothing
@@ -75,5 +80,25 @@ class WebConnectionTest {
 
         WebConnection(okHttpClient, listener, BASE_URL_TEST_HTTPS).sendWebRequest()
         verify(call, times(1)).enqueue(any())
+    }
+
+    @Test
+    fun unsuccessfulResponseClosesBeforePublishingTheError() {
+        val call = mock(Call::class.java)
+        val response = mock(Response::class.java)
+        val callback = ArgumentCaptor.forClass(Callback::class.java)
+        var closed = false
+        doReturn(call).`when`(okHttpClient).newCall(any(Request::class.java))
+        doReturn(false).`when`(response).isSuccessful
+        doReturn(404).`when`(response).code
+        doAnswer { closed = true; null }.`when`(response).close()
+        doAnswer { assertTrue(closed); null }.`when`(listener).onRequestError("404")
+        WebConnection(okHttpClient, listener, BASE_URL_TEST_HTTPS).sendWebRequest()
+        verify(call).enqueue(callback.capture())
+
+        callback.value.onResponse(call, response)
+
+        verify(response).close()
+        verify(listener).onRequestError("404")
     }
 }
