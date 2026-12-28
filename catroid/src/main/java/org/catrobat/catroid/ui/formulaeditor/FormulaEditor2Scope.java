@@ -47,7 +47,10 @@ public final class FormulaEditor2Scope {
         if (definition == null) {
             Sprite sprite = ProjectManager.getInstance().getCurrentSprite();
             if (sprite != null) {
-                definition = sprite.getUserDefinedBrickByID(((UserDefinedScript) script).getUserDefinedBrickID());
+                Brick registered = sprite.getUserDefinedBrickByID(((UserDefinedScript) script).getUserDefinedBrickID());
+                if (registered instanceof UserDefinedBrick) {
+                    definition = (UserDefinedBrick) registered;
+                }
             }
         }
         if (definition != null) {

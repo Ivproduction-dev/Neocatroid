@@ -233,6 +233,22 @@ public class FormulaEditor2ActivityTest {
         assertSame(floating, child.getParent());
     }
 
+    @Test
+    public void ownBrickInputsAreResolvedFromSpriteBeforeReceiverViewExists() {
+        UserDefinedBrick definition = new UserDefinedBrick();
+        UserDefinedBrickInput input = new UserDefinedBrickInput("speed");
+        input.setValue(new Formula(2));
+        definition.getUserDefinedBrickDataList().add(input);
+        scope.getSprite().addUserDefinedBrick(definition);
+        UserDefinedScript script = new UserDefinedScript(definition.getUserDefinedBrickID());
+        WaitBrick brick = new WaitBrick(2);
+        script.addBrick(brick);
+        script.setParents();
+
+        assertEquals(Collections.singletonMap("speed", "2"),
+                FormulaEditor2Scope.captureInputs(RuntimeEnvironment.getApplication(), brick));
+    }
+
 	private FormulaEditor2Activity open(Formula formula) {
 		Intent intent = new Intent(RuntimeEnvironment.getApplication(), FormulaEditor2Activity.class)
 				.putExtra(FormulaEditor2Activity.EXTRA_FORMULA, formula);
