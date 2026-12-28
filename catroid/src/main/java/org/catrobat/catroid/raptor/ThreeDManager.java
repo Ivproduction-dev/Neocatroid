@@ -4948,8 +4948,8 @@ public class ThreeDManager implements Disposable {
     public void setPosition(String objectId, float x, float y, float z) {
         GameObject go = manager == null ? null : manager.findGameObject(objectId);
         if (go != null) {
-            manager.setPosition(go, tmpPos.set(x, y, z));
-            return;
+            go.transform.position.set(x, y, z);
+            go.transform.blockPose = true;
         }
         ModelInstance instance = sceneObjects.get(objectId);
         if (instance == null) return;
@@ -4965,8 +4965,8 @@ public class ThreeDManager implements Disposable {
         Quaternion rotation = tmpRot.setEulerAngles(yaw, pitch, roll);
         GameObject go = manager == null ? null : manager.findGameObject(objectId);
         if (go != null) {
-            manager.setRotation(go, rotation);
-            return;
+            go.transform.rotation.set(rotation);
+            go.transform.blockPose = true;
         }
         setRotation(objectId, rotation);
     }
@@ -5255,13 +5255,10 @@ public class ThreeDManager implements Disposable {
     }
 
     public void setScale(String objectId, float scaleX, float scaleY, float scaleZ) {
-        GameObject go = manager == null ? null : manager.findGameObject(objectId);
-        if (go != null) {
-            manager.setScale(go, tmpScale.set(scaleX, scaleY, scaleZ));
-            return;
-        }
         ModelInstance instance = sceneObjects.get(objectId);
         if (instance == null) return;
+        GameObject go = manager == null ? null : manager.findGameObject(objectId);
+        if (go != null) go.transform.blockPose = true;
         instance.transform.getRotation(tmpRot, true);
         instance.transform.getTranslation(tmpPos);
         instance.transform.set(tmpPos, tmpRot, tmpScale.set(scaleX, scaleY, scaleZ));
@@ -5914,7 +5911,6 @@ public class ThreeDManager implements Disposable {
             instance.transform.set(worldTransform);
             instance.calculateTransforms();
         }
-        applyBodyScale(objectId, worldTransform);
         btRigidBody body = physicsBodies.get(objectId);
         if (body == null || editorMode || body.isDisposed()) return;
         worldTransform.getTranslation(tmpPos);
