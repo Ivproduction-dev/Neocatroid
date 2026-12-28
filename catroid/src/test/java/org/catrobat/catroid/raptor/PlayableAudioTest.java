@@ -66,6 +66,20 @@ public class PlayableAudioTest {
     }
 
     @Test
+    public void defaultOneShotUsesFiveSecondsFromPlayEvenBeforeFirstAudibleFrame() {
+        Sound sound = mock(Sound.class);
+        when(sound.play(1f, 0.5f, 0f)).thenReturn(5L);
+        SoundWrapper clip = new SoundWrapper(sound, 1f, 0.5f, false);
+        clip.play();
+        clip.update3D(0f, 0f, 4f);
+        clip.update3D(1f, 0f, 0.5f);
+        assertTrue(clip.isPlaying());
+        clip.update3D(1f, 0f, 0.5f);
+        assertFalse(clip.isPlaying());
+        verify(sound).stop(5L);
+    }
+
+    @Test
     public void oneShotTimerIncludesInaudibleFramesAndIgnoresPitch() {
         Sound sound = mock(Sound.class);
         SoundWrapper clip = new SoundWrapper(sound, 1f, 2f, false, 1f);
