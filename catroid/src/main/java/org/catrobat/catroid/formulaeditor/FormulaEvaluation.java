@@ -81,6 +81,12 @@ public final class FormulaEvaluation implements Serializable {
                 FormulaElement child = element.additionalChildren.isEmpty() ? element.rightChild
                         : element.additionalChildren.get(element.additionalChildren.size() - 1);
                 return child != null ? interpret(child, scope) : of(0.0);
+            case USER_LIST:
+                UserList list = UserDataWrapper.getUserList(element.getRawValue(), scope);
+                if (list != null && list.getValue().size() == 1) {
+                    return list.getItemWithType(0).normalized();
+                }
+                break;
             case FUNCTION:
                 Functions function = Functions.getFunctionByValue(element.getValue());
                 if (function == Functions.IF_THEN_ELSE) {

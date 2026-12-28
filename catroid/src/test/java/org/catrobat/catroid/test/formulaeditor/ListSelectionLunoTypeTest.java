@@ -29,6 +29,7 @@ import org.catrobat.catroid.formulaeditor.Formula;
 import org.catrobat.catroid.formulaeditor.FormulaElement;
 import org.catrobat.catroid.formulaeditor.Functions;
 import org.catrobat.catroid.formulaeditor.UserList;
+import org.catrobat.catroid.utils.lunoscript.LunoValue;
 import org.junit.Test;
 
 import static org.catrobat.catroid.formulaeditor.FormulaElement.ElementType.FUNCTION;
@@ -36,6 +37,7 @@ import static org.catrobat.catroid.formulaeditor.FormulaElement.ElementType.NUMB
 import static org.catrobat.catroid.formulaeditor.FormulaElement.ElementType.STRING;
 import static org.catrobat.catroid.formulaeditor.FormulaElement.ElementType.USER_LIST;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 public class ListSelectionLunoTypeTest {
     private final Sprite sprite = new Sprite("sprite");
@@ -74,18 +76,100 @@ public class ListSelectionLunoTypeTest {
         assertEquals("007", randomItem().interpretObjectForLuno(scope));
     }
 
+    @Test
+    public void bareSingleNumberKeepsItsLexicalValueAndLunoNumberType() {
+        add(new Formula(2));
+        Formula bare = bareList();
+
+        assertEquals("2", bare.interpretObject(scope));
+        assertEquals("2", bare.interpretWithType(scope).getValue());
+        LunoValue argument = LunoValue.Companion.fromKotlin(bare.interpretObjectForLuno(scope));
+        assertTrue(argument instanceof LunoValue.Number);
+        assertEquals(2.0, ((LunoValue.Number) argument).getValue(), 0.0);
+    }
+
+    @Test
+    public void bareSingleExplicitNumericStringStaysText() {
+        add(new Formula("007"));
+        Formula bare = bareList();
+
+        assertEquals("007", bare.interpretObject(scope));
+        LunoValue argument = LunoValue.Companion.fromKotlin(bare.interpretObjectForLuno(scope));
+        assertTrue(argument instanceof LunoValue.String);
+        assertEquals("007", ((LunoValue.String) argument).getValue());
+    }
+
+    @Test
+    public void bareSingleNumberCanBeAddedToAnotherListWithoutLosingItsType() {
+        add(new Formula(2));
+        UserList copy = new UserList("copy");
+        sprite.addUserList(copy);
+
+        add(copy, bareList());
+
+        assertEquals(1, copy.getValue().size());
+        assertEquals("2", copy.getValue().get(0));
+        assertEquals(2.0, getItem(copy, 1).interpretObjectForLuno(scope));
+    }
+
+    @Test
+    public void bareEmptyAndMultipleItemListsKeepTheirPocketCodeText() {
+        Formula bare = bareList();
+        assertEquals("", bare.interpretObject(scope));
+        assertEquals("", bare.interpretObjectForLuno(scope));
+        add(new Formula(2));
+        add(new Formula(3));
+        assertEquals("23", bare.interpretObject(scope));
+        assertEquals("23", bare.interpretObjectForLuno(scope));
+        list.getValue().clear();
+        add(new Formula(2));
+        add(new Formula("007"));
+        assertEquals("2 007", bare.interpretObject(scope));
+        assertEquals("2 007", bare.interpretObjectForLuno(scope));
+    }
+
+    @Test
+    public void bareListLookupUsesTheRawListName() {
+        list.setName("1.0");
+        sprite.addUserList(new UserList("1"));
+        add(new Formula(2));
+
+        assertEquals("2", bareList().interpretObject(scope));
+        assertEquals(2.0, bareList().interpretObjectForLuno(scope));
+    }
+
+    @Test
+    public void bareMissingListKeepsThePocketCodeFallback() {
+        sprite.getUserLists().clear();
+
+        assertEquals(0.0, bareList().interpretObjectForLuno(scope));
+        assertEquals(0.0, bareList().interpretObjectForLuno(null));
+    }
+
     private void add(Formula formula) {
+        add(list, formula);
+    }
+
+    private void add(UserList target, Formula formula) {
         AddItemToUserListAction action = new AddItemToUserListAction();
         action.setScope(scope);
-        action.setUserList(list);
+        action.setUserList(target);
         action.setFormulaItemToAdd(formula);
         action.act(1f);
     }
 
     private Formula getItem(int index) {
+        return getItem(list, index);
+    }
+
+    private Formula getItem(UserList target, int index) {
         return new Formula(new FormulaElement(FUNCTION, Functions.GET_ITEM.name(), null,
                 new FormulaElement(NUMBER, Integer.toString(index), null),
-                new FormulaElement(STRING, list.getName(), null)));
+                new FormulaElement(STRING, target.getName(), null)));
+    }
+
+    private Formula bareList() {
+        return new Formula(new FormulaElement(USER_LIST, list.getName(), null));
     }
 
     private Formula randomItem() {
