@@ -764,8 +764,7 @@ class FormulaEditor2Activity : AppCompatActivity() {
             .setTitle(R.string.formula_editor_string)
             .setView(layout)
             .setPositiveButton(android.R.string.ok) { _, _ ->
-                val value = input.text.toString().replace("\\", "\\\\").replace("'", "\\'")
-                insertAtCursor("'$value'")
+                insertAtCursor(FormulaEditor2Parser.quoteString(input.text.toString()))
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
@@ -784,7 +783,7 @@ class FormulaEditor2Activity : AppCompatActivity() {
 
         ColorPickerDialog(this, currentColor) { color ->
             val hex = String.format("#%08X", color)
-            insertAtCursor(hex)
+            insertAtCursor(FormulaEditor2Parser.quoteString(hex))
         }.show()
     }
 

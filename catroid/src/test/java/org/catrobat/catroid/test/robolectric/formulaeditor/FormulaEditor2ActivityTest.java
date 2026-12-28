@@ -3,6 +3,7 @@ package org.catrobat.catroid.test.robolectric.formulaeditor;
 import android.content.Intent;
 import android.widget.EditText;
 import android.widget.TextView;
+import android.view.View;
 
 import org.catrobat.catroid.ProjectManager;
 import org.catrobat.catroid.R;
@@ -22,6 +23,8 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.Shadows;
 import org.robolectric.shadows.ShadowDialog;
+
+import java.util.ArrayList;
 
 import static org.catrobat.catroid.formulaeditor.FormulaElement.ElementType.NUMBER;
 import static org.catrobat.catroid.formulaeditor.FormulaElement.ElementType.OPERATOR;
@@ -127,6 +130,25 @@ public class FormulaEditor2ActivityTest {
 		activity.onSupportNavigateUp();
 
 		assertFalse(activity.isFinishing());
+	}
+
+	@Test
+	public void selectedColorIsReturnedAsStringFormula() throws Exception {
+		FormulaEditor2Activity activity = open(new Formula(0));
+		((EditText) activity.findViewById(R.id.formula_editor_edit_field)).setText("");
+		activity.findViewById(R.id.formula_editor_keyboard_color_picker).performClick();
+		android.app.Dialog picker = ShadowDialog.getLatestDialog();
+		ArrayList<View> buttons = new ArrayList<>();
+		picker.getWindow().getDecorView().findViewsWithText(buttons,
+				activity.getString(R.string.neopaint_text_ok), View.FIND_VIEWS_WITH_TEXT);
+
+		buttons.get(0).performClick();
+		activity.onSupportNavigateUp();
+
+		Formula result = (Formula) Shadows.shadowOf(activity).getResultIntent()
+				.getSerializableExtra(FormulaEditor2Activity.EXTRA_RESULT_FORMULA);
+		assertEquals(FormulaElement.ElementType.STRING, result.getRoot().getElementType());
+		assertEquals("#FFFFFFFF", result.interpretString(scope));
 	}
 
 	private FormulaEditor2Activity open(Formula formula) {

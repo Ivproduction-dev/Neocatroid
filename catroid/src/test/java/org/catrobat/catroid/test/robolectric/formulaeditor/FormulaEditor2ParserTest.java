@@ -7,6 +7,12 @@ import org.catrobat.catroid.content.Project;
 import org.catrobat.catroid.content.Scope;
 import org.catrobat.catroid.content.Sprite;
 import org.catrobat.catroid.formulaeditor.Formula;
+import org.catrobat.catroid.formulaeditor.FormulaElement;
+import org.catrobat.catroid.formulaeditor.CustomFormula;
+import org.catrobat.catroid.formulaeditor.CustomFormulaManager;
+import org.catrobat.catroid.formulaeditor.Functions;
+import org.catrobat.catroid.formulaeditor.InternTokenType;
+import org.catrobat.catroid.formulaeditor.Operators;
 import org.catrobat.catroid.formulaeditor.UserVariable;
 import org.catrobat.catroid.ui.formulaeditor.FormulaEditor2Parser;
 import org.junit.After;
@@ -16,6 +22,10 @@ import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 import static org.catrobat.catroid.formulaeditor.FormulaElement.ElementType.OPERATOR;
 import static org.catrobat.catroid.formulaeditor.FormulaElement.ElementType.STRING;
@@ -27,6 +37,7 @@ public class FormulaEditor2ParserTest {
 
 	private Context context;
 	private Scope scope;
+	private List<CustomFormula> originalCustomFormulas;
 
 	@Before
 	public void setUp() {
@@ -38,10 +49,13 @@ public class FormulaEditor2ParserTest {
 		ProjectManager.getInstance().setCurrentSprite(sprite);
 		ProjectManager.getInstance().setCurrentlyEditedScene(project.getDefaultScene());
 		scope = new Scope(project, sprite, null);
+		originalCustomFormulas = new ArrayList<>(CustomFormulaManager.INSTANCE.getFormulas());
 	}
 
 	@After
 	public void tearDown() {
+		CustomFormulaManager.INSTANCE.getFormulas().clear();
+		CustomFormulaManager.INSTANCE.getFormulas().addAll(originalCustomFormulas);
 		ProjectManager.getInstance().resetProjectManager();
 	}
 
@@ -89,6 +103,53 @@ public class FormulaEditor2ParserTest {
 		Formula formula = FormulaEditor2Parser.parse(context, "abs(-5) + 2", scope);
 
 		assertEquals(7d, formula.interpretDouble(scope), 0d);
+	}
+
+	@Test
+	public void editingAnotherArgumentPreservesQuotesAndBackslashes() throws Exception {
+		String value = "it's \\\\ a path";
+		Formula original = new Formula(new FormulaElement(FormulaElement.ElementType.FUNCTION,
+				Functions.JOIN.name(), null, new FormulaElement(STRING, value, null),
+				new FormulaElement(STRING, "x", null)));
+		String text = FormulaEditor2Parser.textFor(context, original).replace("'x'", "'y'");
+
+		Formula edited = FormulaEditor2Parser.parse(context, text, scope);
+
+		assertEquals(value + "y", edited.interpretString(scope));
+		assertEquals(value, original.getRoot().getLeftChild().getValue());
+	}
+
+	@Test
+	public void quotedVariableNamesRoundTripWithoutChangingIdentity() throws Exception {
+		String name = "my \"score\"\\\\path";
+		scope.getSprite().addUserVariable(new UserVariable(name, 2d));
+		Formula original = new Formula(new FormulaElement(OPERATOR, Operators.PLUS.name(), null,
+				new FormulaElement(FormulaElement.ElementType.USER_VARIABLE, name, null),
+				new FormulaElement(FormulaElement.ElementType.NUMBER, "3", null)));
+
+		Formula parsed = FormulaEditor2Parser.parse(context, FormulaEditor2Parser.textFor(context, original), scope);
+
+		assertEquals(5d, parsed.interpretDouble(scope), 0d);
+		assertEquals(name, parsed.getRoot().getLeftChild().getValue());
+	}
+
+	@Test
+	public void customFunctionArgumentCanBeEditedByDisplayOrUniqueName() {
+		CustomFormula custom = new CustomFormula("compat_numeric", "my custom number", 1,
+				Collections.singletonList("2"), Collections.singletonList(InternTokenType.NUMBER),
+				"compatFn", "test-lib");
+		CustomFormulaManager.INSTANCE.addFormula(custom);
+		Formula original = new Formula(new FormulaElement(FormulaElement.ElementType.FUNCTION,
+				custom.getUniqueName(), null, new FormulaElement(FormulaElement.ElementType.NUMBER, "2", null), null));
+		String edited = FormulaEditor2Parser.textFor(context, original).replace("2", "3");
+
+		Formula displayParsed = FormulaEditor2Parser.parse(context, edited, scope);
+		Formula uniqueParsed = FormulaEditor2Parser.parse(context, "compat_numeric(4)", scope);
+
+		assertEquals(custom.getUniqueName(), displayParsed.getRoot().getValue());
+		assertEquals("3", displayParsed.getRoot().getLeftChild().getValue());
+		assertEquals(custom.getUniqueName(), uniqueParsed.getRoot().getValue());
+		assertEquals("4", uniqueParsed.getRoot().getLeftChild().getValue());
 	}
 
 	@Test(expected = IllegalArgumentException.class)

@@ -4,6 +4,8 @@ import android.content.Context;
 
 import org.catrobat.catroid.content.Scope;
 import org.catrobat.catroid.formulaeditor.Formula;
+import org.catrobat.catroid.formulaeditor.CustomFormula;
+import org.catrobat.catroid.formulaeditor.CustomFormulaManager;
 import org.catrobat.catroid.formulaeditor.FormulaElement;
 import org.catrobat.catroid.formulaeditor.Functions;
 import org.catrobat.catroid.formulaeditor.InternFormulaParser;
@@ -57,6 +59,11 @@ public final class FormulaEditor2Parser {
 		for (Operators operator : Operators.values()) {
 			register(operator, OPERATOR);
 		}
+		for (CustomFormula formula : CustomFormulaManager.INSTANCE.getFormulas()) {
+			InternToken token = new InternToken(FUNCTION_NAME, formula.getUniqueName());
+			symbols.put(formula.getUniqueName(), token);
+			symbols.putIfAbsent(formula.getDisplayName(), token);
+		}
 		alias("*", Operators.MULT);
 		alias("/", Operators.DIVIDE);
 		alias("%", Operators.MOD);
@@ -80,9 +87,25 @@ public final class FormulaEditor2Parser {
 	}
 
 	public static String textFor(Context context, Formula formula) {
+		List<InternToken> tokens = new ArrayList<>();
+		for (InternToken source : formula.getRoot().getInternTokenList()) {
+			InternToken token = source.deepCopy();
+			if (token.isString() || token.isUserVariable()) {
+				token.setTokenStringValue(escape(token.getTokenStringValue(), token.isString() ? '\'' : '"'));
+			}
+			tokens.add(token);
+		}
 		InternToExternGenerator generator = new InternToExternGenerator(context);
-		generator.generateExternStringAndMapping(formula.getRoot().getInternTokenList());
+		generator.generateExternStringAndMapping(tokens);
 		return generator.getGeneratedExternFormulaString().trim();
+	}
+
+	public static String quoteString(String value) {
+		return "'" + escape(value, '\'') + "'";
+	}
+
+	private static String escape(String value, char quote) {
+		return value.replace("\\", "\\\\").replace(String.valueOf(quote), "\\" + quote);
 	}
 
 	private void register(Enum<?> symbol, InternTokenType type) {
