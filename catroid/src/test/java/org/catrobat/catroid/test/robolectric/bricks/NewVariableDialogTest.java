@@ -1,10 +1,12 @@
 package org.catrobat.catroid.test.robolectric.bricks;
 
 import android.view.View;
-import android.view.MotionEvent;
+import android.os.Looper;
 import android.widget.EditText;
 import android.widget.RadioButton;
 import android.widget.Spinner;
+import android.widget.ListPopupWindow;
+import android.widget.ListView;
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
@@ -26,6 +28,7 @@ import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowDialog;
+import org.robolectric.shadows.ShadowListPopupWindow;
 
 import java.util.ArrayList;
 
@@ -34,6 +37,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertSame;
+import static org.robolectric.Shadows.shadowOf;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 28)
@@ -108,13 +112,17 @@ public class NewVariableDialogTest {
 	@Test
 	public void variableChangedEventCanCreateItsFirstVariable() {
 		WhenVariableChangedBrick brick = new WhenVariableChangedBrick();
-		Spinner spinner = brick.getView(activity).findViewById(R.id.when_var_changed_spinner);
-		MotionEvent down = MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, 0, 0, 0);
-		MotionEvent up = MotionEvent.obtain(0, 1, MotionEvent.ACTION_UP, 0, 0, 0);
-		spinner.dispatchTouchEvent(down);
-		spinner.dispatchTouchEvent(up);
-		down.recycle();
-		up.recycle();
+		View brickView = brick.getView(activity);
+		activity.setContentView(brickView);
+		Spinner spinner = brickView.findViewById(R.id.when_var_changed_spinner);
+		shadowOf(Looper.getMainLooper()).idle();
+		spinner.performClick();
+		shadowOf(Looper.getMainLooper()).idle();
+		ListPopupWindow popup = ShadowListPopupWindow.getLatestListPopupWindow();
+		ListView list = popup != null && popup.isShowing() ? popup.getListView()
+				: ((android.app.AlertDialog) ShadowDialog.getLatestDialog()).getListView();
+		list.performItemClick(list.getAdapter().getView(0, null, list), 0, list.getItemIdAtPosition(0));
+		shadowOf(Looper.getMainLooper()).idle();
 		AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
 		assertNotNull(dialog);
 		((EditText) dialog.findViewById(R.id.input_edit_text)).setText("watched");

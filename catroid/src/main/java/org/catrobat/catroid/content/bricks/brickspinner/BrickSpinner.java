@@ -26,11 +26,11 @@ package org.catrobat.catroid.content.bricks.brickspinner;
 import android.content.Context;
 import android.graphics.PorterDuff;
 import android.view.LayoutInflater;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
+import android.widget.ListView;
 import android.widget.Spinner;
 import android.widget.TextView;
 
@@ -78,15 +78,6 @@ public class BrickSpinner<T extends Nameable> implements AdapterView.OnItemSelec
 			}
 		}
 		spinner.setSelection(0);
-		spinner.setOnTouchListener((v, event) -> {
-			if (adapter.getCount() == 1 && adapter.getItem(0) instanceof NewOption) {
-				if (event.getActionMasked() == MotionEvent.ACTION_UP && onItemSelectedListener != null) {
-					onItemSelectedListener.onNewOptionSelected(spinnerid);
-				}
-				return true;
-			}
-			return false;
-		});
 		spinner.setOnItemSelectedListener(this);
 	}
 
@@ -266,16 +257,15 @@ public class BrickSpinner<T extends Nameable> implements AdapterView.OnItemSelec
 			if (item != null) {
 				((TextView) convertView).setText(item.getName());
 			}
-			convertView.setOnTouchListener((view, event) -> {
-				if (event.getActionMasked() == MotionEvent.ACTION_DOWN && onItemSelectedListener != null) {
-					if (item instanceof NewOption) {
-						onItemSelectedListener.onNewOptionSelected(spinnerid);
-					} else if (item instanceof EditOption) {
-						onItemSelectedListener.onEditOptionSelected(spinnerid);
-					}
+			if (parent instanceof ListView) {
+				ListView list = (ListView) parent;
+				AdapterView.OnItemClickListener clickListener = list.getOnItemClickListener();
+				if (clickListener instanceof DropdownItemClickListener) {
+					((DropdownItemClickListener) clickListener).brickSpinner = BrickSpinner.this;
+				} else {
+					list.setOnItemClickListener(new DropdownItemClickListener(clickListener, BrickSpinner.this));
 				}
-				return false;
-			});
+			}
 			return convertView;
 		}
 
@@ -322,6 +312,32 @@ public class BrickSpinner<T extends Nameable> implements AdapterView.OnItemSelec
 				}
 			}
 			return false;
+		}
+	}
+
+	private static class DropdownItemClickListener implements AdapterView.OnItemClickListener {
+		private final AdapterView.OnItemClickListener clickListener;
+		private BrickSpinner<?> brickSpinner;
+
+		DropdownItemClickListener(AdapterView.OnItemClickListener clickListener, BrickSpinner<?> brickSpinner) {
+			this.clickListener = clickListener;
+			this.brickSpinner = brickSpinner;
+		}
+
+		@Override
+		public void onItemClick(AdapterView<?> parent, View view, int position, long id) {
+			BrickSpinner<?> control = brickSpinner;
+			Object item = parent.getItemAtPosition(position);
+			if (clickListener != null) {
+				clickListener.onItemClick(parent, view, position, id);
+			}
+			if (control.onItemSelectedListener != null) {
+				if (item instanceof NewOption) {
+					control.onItemSelectedListener.onNewOptionSelected(control.spinnerid);
+				} else if (item instanceof EditOption) {
+					control.onItemSelectedListener.onEditOptionSelected(control.spinnerid);
+				}
+			}
 		}
 	}
 
