@@ -28,6 +28,15 @@
                 android:id="@+id/action_exit"
                 android:title="Exit"
                 app:showAsAction="never" />
+            <item
+                android:id="@+id/action_grid_snap"
+                android:title="@string/editor_3d_grid_snap"
+                android:checkable="true"
+                app:showAsAction="never" />
+            <item
+                android:id="@+id/action_grid_step"
+                android:title="@string/editor_3d_grid_step"
+                app:showAsAction="never" />
         </menu>
     </item>
 </menu>

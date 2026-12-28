@@ -508,6 +508,11 @@
     <string name="editor_3d_load_scene">Загрузить сцену</string>
     <string name="editor_3d_no_scenes_found">Не найдено сохраненных сцен (.rscene).</string>
     <string name="editor_3d_loading_scene">Загрузка сцены: %1$s</string>
+    <string name="editor_3d_grid_snap">Привязка к сетке</string>
+    <string name="editor_3d_grid_step">Шаг сетки</string>
+    <string name="editor_3d_grid_step_message">Укажите шаг в метрах, чтобы включить привязку при перемещении и масштабировании. Шаг поворота — 15°.</string>
+    <string name="editor_3d_grid_step_hint">Шаг в метрах, например 0,5</string>
+    <string name="editor_3d_grid_step_error">Введите число больше нуля</string>
     <string name="editor_3d_neo3d_entry">Neo3D-объекты текущей сцены</string>
     <string name="editor_3d_neo3d_unavailable">Neo3D-движок недоступен</string>
     <string name="editor_3d_choose_sky_color">Выбери цвет неба</string>

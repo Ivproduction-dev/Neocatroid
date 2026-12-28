@@ -85,6 +85,9 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
 
     public EditorListener editorListener;
     private Gizmo gizmo;
+    final GridSnap gridSnap = new GridSnap();
+    private MenuItem gridToggle;
+    private MenuItem gridStep;
 
     private ItemTouchHelper touchHelper;
     private HierarchyDragCallback hierarchyDragCallback;
@@ -722,6 +725,9 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
     public boolean onCreateOptionsMenu(Menu menu) {
         getMenuInflater().inflate(R.menu.editor_tools_menu, menu);
         getMenuInflater().inflate(R.menu.editor_toolbar_menu, menu);
+        gridToggle = menu.findItem(R.id.action_grid_snap);
+        gridStep = menu.findItem(R.id.action_grid_step);
+        updateGridMenu();
         MenuItem translateItem = menu.findItem(R.id.tool_translate);
         if (translateItem != null) {
             translateItem.setChecked(true);
@@ -751,7 +757,14 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
                 return true;
             }
         }
-        if (id == R.id.action_save_scene) {
+        if (id == R.id.action_grid_snap) {
+            gridSnap.enabled = !gridSnap.enabled;
+            item.setChecked(gridSnap.enabled);
+            return true;
+        } else if (id == R.id.action_grid_step) {
+            showGridStepDialog();
+            return true;
+        } else if (id == R.id.action_save_scene) {
             showSaveSceneDialog();
             return true;
         } else if (id == R.id.action_load_scene) {
@@ -784,6 +797,38 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
             return true;
         }
         return super.onOptionsItemSelected(item);
+    }
+
+    private void updateGridMenu() {
+        if (gridToggle == null || gridStep == null) return;
+        boolean visible = editorSceneMode == EditorSceneMode.LEGACY;
+        gridToggle.setVisible(visible).setChecked(gridSnap.enabled);
+        gridStep.setVisible(visible);
+    }
+
+    private void showGridStepDialog() {
+        AlertDialog.Builder builder = new AlertDialog.Builder(this, R.style.Theme_NeoCatroid_Dialog);
+        EditText input = new EditText(builder.getContext());
+        input.setSingleLine();
+        input.setKeyListener(android.text.method.DigitsKeyListener.getInstance("0123456789.,"));
+        input.setRawInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        input.setHint(R.string.editor_3d_grid_step_hint);
+        input.setText(gridSnap.stepText());
+        input.selectAll();
+        AlertDialog dialog = builder.setTitle(R.string.editor_3d_grid_step)
+                .setMessage(R.string.editor_3d_grid_step_message)
+                .setView(input)
+                .setPositiveButton(R.string.editor_3d_apply, null)
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (!gridSnap.apply(input.getText().toString())) {
+                input.setError(getString(R.string.editor_3d_grid_step_error));
+                return;
+            }
+            updateGridMenu();
+            dialog.dismiss();
+        });
     }
 
     private void showSaveSceneDialog() {
@@ -1327,6 +1372,7 @@ public class EditorActivity extends AppCompatActivity implements AndroidFragment
 
     private void setEditorSceneMode(EditorSceneMode mode) {
         editorSceneMode = mode;
+        updateGridMenu();
         EditorFragment fragment = (EditorFragment) getSupportFragmentManager().findFragmentById(R.id.fragment_container);
         View legacyView = fragment != null ? fragment.getView() : null;
         boolean neo3d = mode == EditorSceneMode.NEO3D;

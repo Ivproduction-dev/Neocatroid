@@ -494,6 +494,11 @@
     <string name="editor_3d_load_scene">Load Scene</string>
     <string name="editor_3d_no_scenes_found">No saved scenes (.rscene) found.</string>
     <string name="editor_3d_loading_scene">Loading scene: %1$s</string>
+    <string name="editor_3d_grid_snap">Snap to grid</string>
+    <string name="editor_3d_grid_step">Grid spacing</string>
+    <string name="editor_3d_grid_step_message">Set the spacing in meters to enable snapping for movement and scale. Rotation snaps to 15°.</string>
+    <string name="editor_3d_grid_step_hint">Spacing in meters, e.g. 0.5</string>
+    <string name="editor_3d_grid_step_error">Enter a number greater than zero</string>
     <string name="editor_3d_neo3d_entry">Neo3D objects of current scene</string>
     <string name="editor_3d_neo3d_unavailable">Neo3D engine is not available</string>
     <string name="editor_3d_choose_sky_color">Choose Sky Color</string>

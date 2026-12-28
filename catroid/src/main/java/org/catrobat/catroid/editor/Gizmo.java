@@ -251,10 +251,6 @@ public class Gizmo {
         return true;
     }
 
-    private static float snap(float value, float step) {
-        return Math.round(value / step) * step;
-    }
-
     public void touchDragged(Ray pickRay) {
         if (selectedAxis == Axis.NONE || selectedObject == null) return;
         if (sceneManager.findGameObject(selectedObject.id) != selectedObject) {
@@ -344,7 +340,8 @@ public class Gizmo {
                 }
             }
         } else {
-            boolean snapEnabled = Gdx.input.isKeyPressed(Input.Keys.CONTROL_LEFT)
+            GridSnap grid = activity.gridSnap;
+            boolean snapEnabled = grid.enabled || Gdx.input.isKeyPressed(Input.Keys.CONTROL_LEFT)
                     || Gdx.input.isKeyPressed(Input.Keys.CONTROL_RIGHT);
             dragVector.set(dragCurrentPoint).sub(initialTouchPoint);
             switch (currentTool) {
@@ -355,7 +352,7 @@ public class Gizmo {
                         startVector.set(dragStartPos);
                         if (parent != null) startVector.mul(parent.transform.worldTransform);
                         float start = startVector.dot(axisVector);
-                        projection = snap(start + projection, 1f) - start;
+                        projection = grid.snap(start + projection) - start;
                     }
                     worldTranslation.set(axisVector).scl(projection);
                     if (!toLocalDelta(parent, worldTranslation)) return;
@@ -367,7 +364,7 @@ public class Gizmo {
                     float scaleAmount = projection * 0.1f;
                     if (snapEnabled) {
                         float start = dragStartScale.dot(axisVector);
-                        scaleAmount = snap(start + scaleAmount, 1f) - start;
+                        scaleAmount = grid.snap(start + scaleAmount) - start;
                     }
                     newScale.set(dragStartScale).mulAdd(axisVector, scaleAmount);
 
@@ -389,7 +386,7 @@ public class Gizmo {
                             crossVector.set(projectedStart).crs(projectedCurrent).dot(axisVector),
                             projectedStart.dot(projectedCurrent)));
                     if (!Float.isFinite(angle)) break;
-                    axisRotation.set(axisVector, snapEnabled ? snap(angle, 15f) : angle);
+                    axisRotation.set(axisVector, snapEnabled ? Math.round(angle / 15f) * 15f : angle);
 
                     GameObject parent = selectedObject.parentId == null ? null
                             : sceneManager.findGameObject(selectedObject.parentId);
