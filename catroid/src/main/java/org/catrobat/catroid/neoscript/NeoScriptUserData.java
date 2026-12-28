@@ -21,11 +21,11 @@ import org.catrobat.catroid.content.Sprite;
 import org.catrobat.catroid.content.bricks.Brick;
 import org.catrobat.catroid.content.bricks.CompositeBrick;
 import org.catrobat.catroid.formulaeditor.UserList;
+import org.catrobat.catroid.formulaeditor.UserListSnapshot;
 import org.catrobat.catroid.formulaeditor.UserVariable;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -72,6 +72,12 @@ public final class NeoScriptUserData {
 
 	public static void relink(org.catrobat.catroid.content.Script script, Project project, Sprite sprite,
 			Map<String, Object> variableValues, Map<String, List<Object>> listValues) {
+		relink(script, project, sprite, variableValues, listValues, null);
+	}
+
+	public static void relink(org.catrobat.catroid.content.Script script, Project project, Sprite sprite,
+			Map<String, Object> variableValues, Map<String, List<Object>> listValues,
+			Map<String, UserListSnapshot> listSnapshots) {
 		Scene scene = findScene(project, sprite);
 		VariableResolver relinker = new VariableResolver() {
 			@Override
@@ -121,16 +127,16 @@ public final class NeoScriptUserData {
 				}
 				if (existing == null) {
 					existing = new UserList(list.getName());
-					List<Object> restored = null;
-					if (listValues != null && listValues.containsKey(list.getName())
-							&& listValues.get(list.getName()) != null) {
-						restored = new ArrayList<>(listValues.get(list.getName()));
-					} else if (list.getValue() != null) {
-						restored = new ArrayList<>(list.getValue());
-					} else {
-						restored = new ArrayList<>();
+					UserListSnapshot snapshot = listSnapshots != null ? listSnapshots.get(list.getName()) : null;
+					if (snapshot == null || !snapshot.restoreTo(existing)) {
+						List<Object> restored = listValues != null ? listValues.get(list.getName()) : null;
+						if (restored == null) {
+							restored = list.getValue();
+						}
+						if (restored != null) {
+							existing.setValue(restored);
+						}
 					}
-					existing.setValue(restored);
 					if (!sprite.addUserList(existing)) {
 						project.addUserList(existing);
 					}

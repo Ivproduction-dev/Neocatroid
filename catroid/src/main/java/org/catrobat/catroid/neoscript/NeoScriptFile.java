@@ -17,6 +17,7 @@ package org.catrobat.catroid.neoscript;
 
 import org.catrobat.catroid.content.Script;
 import org.catrobat.catroid.formulaeditor.UserList;
+import org.catrobat.catroid.formulaeditor.UserListSnapshot;
 import org.catrobat.catroid.formulaeditor.UserVariable;
 
 import java.io.Serializable;
@@ -46,6 +47,7 @@ public class NeoScriptFile implements Serializable {
 	private List<UserList> userLists = new ArrayList<>();
 	private Map<String, Object> userVariableValues = new HashMap<>();
 	private Map<String, List<Object>> userListValues = new HashMap<>();
+	private Map<String, UserListSnapshot> userListSnapshots = new HashMap<>();
 
 	public NeoScriptFile() {
 	}
@@ -126,5 +128,16 @@ public class NeoScriptFile implements Serializable {
 
 	public void setUserListValues(Map<String, List<Object>> userListValues) {
 		this.userListValues = userListValues;
+	}
+
+	public Map<String, UserListSnapshot> getUserListSnapshots() {
+		if (userListSnapshots == null) {
+			userListSnapshots = new HashMap<>();
+		}
+		return userListSnapshots;
+	}
+
+	public void setUserListSnapshots(Map<String, UserListSnapshot> userListSnapshots) {
+		this.userListSnapshots = userListSnapshots;
 	}
 }

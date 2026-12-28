@@ -20,6 +20,7 @@ import org.catrobat.catroid.content.Project;
 import org.catrobat.catroid.content.Script;
 import org.catrobat.catroid.content.Sprite;
 import org.catrobat.catroid.formulaeditor.UserList;
+import org.catrobat.catroid.formulaeditor.UserListSnapshot;
 import org.catrobat.catroid.formulaeditor.UserVariable;
 
 import java.util.ArrayList;
@@ -63,6 +64,7 @@ public final class NeoScriptExporter {
 				List<Object> items = list.getValue();
 				file.getUserListValues().put(list.getName(),
 						items != null ? new ArrayList<>(items) : new ArrayList<>());
+				file.getUserListSnapshots().put(list.getName(), new UserListSnapshot(list));
 			}
 		}
 		return file;

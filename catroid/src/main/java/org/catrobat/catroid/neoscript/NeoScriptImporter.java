@@ -34,6 +34,7 @@ import org.catrobat.catroid.content.bricks.UnknownBrick;
 import org.catrobat.catroid.content.bricks.UserListBrick;
 import org.catrobat.catroid.content.bricks.UserVariableBrickWithFormula;
 import org.catrobat.catroid.formulaeditor.Formula;
+import org.catrobat.catroid.formulaeditor.UserListSnapshot;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -77,13 +78,14 @@ public final class NeoScriptImporter {
 
 		java.util.Map<String, Object> variableValues = file.getUserVariableValues();
 		java.util.Map<String, java.util.List<Object>> listValues = file.getUserListValues();
+		java.util.Map<String, UserListSnapshot> listSnapshots = file.getUserListSnapshots();
 
 		if (strategy == ImportStrategy.REPLACE_ALL) {
 			List<Script> imported = new ArrayList<>();
 			try {
 				for (Script original : file.getScripts()) {
 					Script clone = original.clone();
-					NeoScriptUserData.relink(clone, project, targetSprite, variableValues, listValues);
+					NeoScriptUserData.relink(clone, project, targetSprite, variableValues, listValues, listSnapshots);
 					clone.setParents();
 					imported.add(clone);
 				}
@@ -125,7 +127,7 @@ public final class NeoScriptImporter {
 			try {
 				for (Script original : file.getScripts()) {
 					Script clone = original.clone();
-					NeoScriptUserData.relink(clone, project, targetSprite, variableValues, listValues);
+					NeoScriptUserData.relink(clone, project, targetSprite, variableValues, listValues, listSnapshots);
 					clone.setParents();
 					cloned.add(clone);
 				}
@@ -147,7 +149,7 @@ public final class NeoScriptImporter {
 		try {
 			for (Script original : file.getScripts()) {
 				Script clone = original.clone();
-				NeoScriptUserData.relink(clone, project, targetSprite, variableValues, listValues);
+				NeoScriptUserData.relink(clone, project, targetSprite, variableValues, listValues, listSnapshots);
 				clone.setParents();
 				prepared.add(clone);
 			}

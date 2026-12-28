@@ -18,6 +18,7 @@ package org.catrobat.catroid.neoscript;
 import com.google.common.io.Files;
 import com.thoughtworks.xstream.XStream;
 
+import org.catrobat.catroid.formulaeditor.UserListSnapshot;
 import org.catrobat.catroid.io.StorageOperations;
 import org.catrobat.catroid.io.XstreamSerializer;
 
@@ -40,8 +41,10 @@ public final class NeoScriptSerializer {
 				if (!listenerRegistered) {
 					XstreamSerializer.pluginListeners.add(xstream -> {
 						xstream.alias(NeoScriptFile.ROOT_ELEMENT, NeoScriptFile.class);
+						xstream.alias("userListSnapshot", UserListSnapshot.class);
 						xstream.processAnnotations(NeoScriptFile.class);
 						xstream.allowTypes(new Class[] {
+								UserListSnapshot.class,
 								java.util.HashMap.class,
 								java.util.ArrayList.class,
 								String.class,
@@ -62,6 +65,7 @@ public final class NeoScriptSerializer {
 		registerListenerOnce();
 		XStream xstream = XstreamSerializer.getInstance().getXstream();
 		xstream.alias(NeoScriptFile.ROOT_ELEMENT, NeoScriptFile.class);
+		xstream.alias("userListSnapshot", UserListSnapshot.class);
 		xstream.processAnnotations(NeoScriptFile.class);
 		return xstream;
 	}
