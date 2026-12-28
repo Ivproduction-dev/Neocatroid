@@ -1,6 +1,7 @@
 package org.catrobat.catroid.test.robolectric.formulaeditor;
 
 import android.content.Intent;
+import android.os.Parcel;
 import android.widget.EditText;
 import android.widget.TextView;
 import android.view.View;
@@ -10,13 +11,14 @@ import org.catrobat.catroid.R;
 import org.catrobat.catroid.content.Project;
 import org.catrobat.catroid.content.Scope;
 import org.catrobat.catroid.content.Sprite;
-import org.catrobat.catroid.content.Script;
+import org.catrobat.catroid.content.UserDefinedScript;
 import org.catrobat.catroid.content.bricks.UserDefinedBrick;
 import org.catrobat.catroid.content.bricks.UserDefinedReceiverBrick;
 import org.catrobat.catroid.content.bricks.WaitBrick;
 import org.catrobat.catroid.formulaeditor.Formula;
 import org.catrobat.catroid.formulaeditor.FormulaElement;
 import org.catrobat.catroid.formulaeditor.Operators;
+import org.catrobat.catroid.formulaeditor.UserVariable;
 import org.catrobat.catroid.ui.formulaeditor.FormulaEditor2Activity;
 import org.catrobat.catroid.ui.formulaeditor.FormulaEditor2Scope;
 import org.catrobat.catroid.userbrick.UserDefinedBrickData;
@@ -32,6 +34,7 @@ import org.robolectric.Shadows;
 import org.robolectric.shadows.ShadowDialog;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 
 import static org.catrobat.catroid.formulaeditor.FormulaElement.ElementType.NUMBER;
@@ -163,8 +166,11 @@ public class FormulaEditor2ActivityTest {
     public void editedUserDefinedInputKeepsItsIdentityAndEditorScope() throws Exception {
         UserDefinedBrickInput input = new UserDefinedBrickInput("speed");
         input.setValue(new Formula(2));
-        UserDefinedBrick definition = new UserDefinedBrick(Collections.<UserDefinedBrickData>singletonList(input));
-        Script script = new UserDefinedReceiverBrick(definition).getScript();
+        UserDefinedBrickInput label = new UserDefinedBrickInput("label");
+        label.setValue(new Formula("007 путь \\ 'text'"));
+        UserDefinedBrick definition = new UserDefinedBrick(Arrays.<UserDefinedBrickData>asList(input, label));
+        UserDefinedScript script = (UserDefinedScript) new UserDefinedReceiverBrick(definition).getScript();
+        script.setUserDefinedBrickInputs(Collections.<Object>singletonList(new UserVariable("speed", 99d)));
         Formula original = new Formula(new FormulaElement(OPERATOR, Operators.PLUS.name(), null,
                 new FormulaElement(FormulaElement.ElementType.USER_DEFINED_BRICK_INPUT, "speed", null),
                 new FormulaElement(NUMBER, "1", null)));
@@ -175,6 +181,7 @@ public class FormulaEditor2ActivityTest {
                 .putExtra(FormulaEditor2Activity.EXTRA_FORMULA, original)
                 .putExtra(FormulaEditor2Scope.EXTRA_INPUTS,
                         FormulaEditor2Scope.captureInputs(RuntimeEnvironment.getApplication(), brick));
+        intent = parcelRoundTrip(intent);
         FormulaEditor2Activity activity = Robolectric.buildActivity(FormulaEditor2Activity.class, intent).setup().get();
         EditText text = activity.findViewById(R.id.formula_editor_edit_field);
 
@@ -184,9 +191,30 @@ public class FormulaEditor2ActivityTest {
         Formula result = (Formula) Shadows.shadowOf(activity).getResultIntent()
                 .getSerializableExtra(FormulaEditor2Activity.EXTRA_RESULT_FORMULA);
         assertEquals(FormulaElement.ElementType.USER_DEFINED_BRICK_INPUT, result.getRoot().leftChild.getElementType());
-        assertEquals("speed", result.getRoot().leftChild.getRawValue());
+        assertEquals("speed", result.getRoot().leftChild.getInternTokenList().get(0).getTokenStringValue());
         Scope editorScope = FormulaEditor2Scope.fromIntent(intent, scope.getProject(), scope.getSprite());
         assertEquals(5d, result.interpretDouble(editorScope), 0d);
+        Formula labelFormula = new Formula(new FormulaElement(
+                FormulaElement.ElementType.USER_DEFINED_BRICK_INPUT, "label", null));
+        assertEquals("007 путь \\ 'text'", labelFormula.interpretString(editorScope));
+        assertEquals(99d, script.getUserDefinedBrickInput("speed").getValue());
+    }
+
+    private Intent parcelRoundTrip(Intent intent) {
+        Parcel output = Parcel.obtain();
+        Parcel input = Parcel.obtain();
+        try {
+            intent.writeToParcel(output, 0);
+            byte[] encoded = output.marshall();
+            input.unmarshall(encoded, 0, encoded.length);
+            input.setDataPosition(0);
+            Intent restored = Intent.CREATOR.createFromParcel(input);
+            restored.setExtrasClassLoader(FormulaEditor2Activity.class.getClassLoader());
+            return restored;
+        } finally {
+            output.recycle();
+            input.recycle();
+        }
     }
 
 	private FormulaEditor2Activity open(Formula formula) {

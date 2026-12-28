@@ -18,7 +18,9 @@ import org.catrobat.catroid.userbrick.UserDefinedBrickInput;
 import org.catrobat.catroid.utils.ShowTextUtils.AndroidStringProvider;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 public final class FormulaEditor2Scope {
     public static final String EXTRA_INPUTS = "extra_formula_inputs";
@@ -26,8 +28,8 @@ public final class FormulaEditor2Scope {
     private FormulaEditor2Scope() {
     }
 
-    public static ArrayList<UserVariable> captureInputs(Context context, FormulaBrick formulaBrick) {
-        ArrayList<UserVariable> inputs = new ArrayList<>();
+    public static HashMap<String, String> captureInputs(Context context, FormulaBrick formulaBrick) {
+        HashMap<String, String> inputs = new HashMap<>();
         Script script = formulaBrick.getScript();
         if (!(script instanceof UserDefinedScript)) {
             return inputs;
@@ -41,8 +43,8 @@ public final class FormulaEditor2Scope {
         }
         if (definition != null) {
             for (UserDefinedBrickInput input : definition.getUserDefinedBrickInputs()) {
-                inputs.add(new UserVariable(input.getName(),
-                        input.getValue().getUserFriendlyString(new AndroidStringProvider(context), null)));
+                inputs.putIfAbsent(input.getName(),
+                        input.getValue().getUserFriendlyString(new AndroidStringProvider(context), null));
             }
         }
         return inputs;
@@ -50,13 +52,13 @@ public final class FormulaEditor2Scope {
 
     public static Scope fromIntent(Intent intent, Project project, Sprite sprite) {
         Object captured = intent.getSerializableExtra(EXTRA_INPUTS);
-        if (!(captured instanceof List)) {
+        if (!(captured instanceof Map)) {
             return new Scope(project, sprite, null);
         }
         List<Object> inputs = new ArrayList<>();
-        for (Object input : (List<?>) captured) {
-            if (input instanceof UserVariable) {
-                inputs.add(new UserVariable((UserVariable) input));
+        for (Map.Entry<?, ?> input : ((Map<?, ?>) captured).entrySet()) {
+            if (input.getKey() instanceof String && input.getValue() instanceof String) {
+                inputs.add(new UserVariable((String) input.getKey(), input.getValue()));
             }
         }
         if (inputs.isEmpty()) {
