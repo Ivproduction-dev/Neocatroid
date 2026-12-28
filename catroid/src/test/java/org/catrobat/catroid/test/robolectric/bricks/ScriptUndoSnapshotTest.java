@@ -68,6 +68,27 @@ public class ScriptUndoSnapshotTest {
 	}
 
 	@Test
+	public void unchangedProjectStillCreatesSnapshot() throws Exception {
+		Project project = new Project(RuntimeEnvironment.getApplication(), "unchanged-undo-test");
+		project.setDirectory(temporaryFolder.newFolder());
+		Sprite sprite = new Sprite("sprite");
+		project.getDefaultScene().addSprite(sprite);
+		ProjectManager.getInstance().setCurrentProject(project);
+		ProjectManager.getInstance().setCurrentSprite(sprite);
+		ProjectManager.getInstance().setCurrentlyEditedScene(project.getDefaultScene());
+		XstreamSerializer serializer = XstreamSerializer.getInstance();
+		assertTrue(serializer.saveProject(project));
+		assertFalse(serializer.saveProject(project));
+
+		assertTrue(new ScriptFragment().copyProjectForUndoOption());
+
+		File undoFile = new File(project.getDirectory(), UNDO_CODE_XML_FILE_NAME);
+		assertTrue(undoFile.isFile());
+		assertEquals(new String(Files.readAllBytes(new File(project.getDirectory(), "code.xml").toPath()),
+				StandardCharsets.UTF_8), new String(Files.readAllBytes(undoFile.toPath()), StandardCharsets.UTF_8));
+	}
+
+	@Test
 	public void failedSaveDoesNotCreateSnapshotFromStaleCode() throws Exception {
 		Project project = new Project(RuntimeEnvironment.getApplication(), "failed-undo-test");
 		project.setDirectory(temporaryFolder.newFolder());

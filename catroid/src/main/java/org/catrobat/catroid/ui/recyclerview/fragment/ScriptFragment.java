@@ -1980,7 +1980,7 @@ case R.string.brick_context_dialog_system_info:
 		currentSceneName = projectManager.getCurrentlyEditedScene().getName();
 
 		Project project = projectManager.getCurrentProject();
-		if (!XstreamSerializer.getInstance().saveProject(project)) {
+		if (!XstreamSerializer.getInstance().saveProjectForSnapshot(project)) {
 			return false;
 		}
 		File currentCodeFile = new File(project.getDirectory(), CODE_XML_FILE_NAME);

@@ -1430,16 +1430,24 @@ public final class XstreamSerializer {
 	}
 
 	public boolean saveProject(Project project) {
+		return saveProject(project, false);
+	}
+
+	public boolean saveProjectForSnapshot(Project project) {
+		return saveProject(project, true);
+	}
+
+	private boolean saveProject(Project project, boolean acceptUnchanged) {
 		if (project == null) {
 			return false;
 		}
 		if (loadSaveLock.isHeldByCurrentThread()) {
-			return saveProjectLocked(project);
+			return saveProjectLocked(project, acceptUnchanged);
 		}
-		return ProjectSaveQueue.save(() -> saveProjectLocked(project));
+		return ProjectSaveQueue.save(() -> saveProjectLocked(project, acceptUnchanged));
 	}
 
-	private boolean saveProjectLocked(Project project) {
+	private boolean saveProjectLocked(Project project, boolean acceptUnchanged) {
 		loadSaveLock.lock();
 		try {
 			cleanUpTmpCodeFile(project.getDirectory());
@@ -1459,7 +1467,7 @@ public final class XstreamSerializer {
 
 					if (previousXml.equals(currentXml)) {
 						Log.d(TAG, "Project version is the same. Do not update " + currentCodeFile.getName());
-						return false;
+						return acceptUnchanged;
 					} else {
 						String languageRegex = "<catrobatLanguageVersion>.*</catrobatLanguageVersion>";
 						Pattern languagePattern = Pattern.compile(languageRegex, Pattern.CASE_INSENSITIVE);
